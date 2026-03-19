@@ -8,31 +8,19 @@
   gap: 18px;
 }
 
-.hero-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) auto;
-  gap: 24px;
-  padding: 28px;
-  align-items: center;
-}
-
-.hero-copy {
-  max-width: 60ch;
-  line-height: 1.7;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: flex-end;
-}
-
 .section-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
+}
+
+.section-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 .book-grid {
@@ -537,7 +525,6 @@
 }
 
 @media (max-width: 960px) {
-  .hero-card,
   .settings-form {
     grid-template-columns: 1fr;
   }
@@ -548,7 +535,6 @@
     overflow: visible;
   }
 
-  .hero-actions,
   .section-header,
   .reader-toolbar-inline {
     justify-content: flex-start;

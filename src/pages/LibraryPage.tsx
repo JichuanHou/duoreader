@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import type { BookRecord } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { humanBytes } from "../services/utils";
@@ -69,34 +69,6 @@ export function LibraryPage() {
 
   return (
     <div className="page-stack">
-      <section className="hero-card app-card fade-in">
-        <div className="stack">
-          <span className="pill">Local-first bilingual reading workspace</span>
-          <h1 className="section-title">Read any EPUB in aligned original and translated columns.</h1>
-          <p className="muted hero-copy">
-            Import books, preserve chapter structure, remember your place, and stream chapter-level
-            AI translation with retryable failures.
-          </p>
-        </div>
-
-        <div className="hero-actions">
-          <button className="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-            {busy ? "Importing EPUB…" : "Import EPUB"}
-          </button>
-          <Link className="button secondary" to="/settings">
-            Configure Translation
-          </Link>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".epub,application/epub+zip"
-          hidden
-          onChange={(event) => void handleFileChange(event)}
-        />
-      </section>
-
       {error ? (
         <section className="app-card info-banner error-banner">
           <strong>Import error</strong>
@@ -110,7 +82,12 @@ export function LibraryPage() {
             <h2 className="section-title">Your Library</h2>
             <p className="muted">Books stay on this device, including progress and translation cache.</p>
           </div>
-          <span className="pill">{books.length} books</span>
+          <div className="section-header-actions">
+            <button className="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+              {busy ? "Importing EPUB…" : "Import EPUB"}
+            </button>
+            <span className="pill">{books.length} books</span>
+          </div>
         </div>
 
         {loading ? (
@@ -159,6 +136,14 @@ export function LibraryPage() {
           </div>
         )}
       </section>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".epub,application/epub+zip"
+        hidden
+        onChange={(event) => void handleFileChange(event)}
+      />
     </div>
   );
 }
