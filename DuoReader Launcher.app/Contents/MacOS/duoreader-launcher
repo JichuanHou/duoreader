@@ -1,0 +1,7 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+APP_DIR="/Users/jichuan/00_Projects/personal/duoreader"
+cd "$APP_DIR"
+exec ./start-duoreader.sh

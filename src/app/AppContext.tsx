@@ -3,6 +3,7 @@ import type { AppSettings } from "./types";
 import { EpubIngestService } from "../services/epub";
 import { TranslationOrchestrator } from "../services/translation";
 import {
+  BookEntityAnalysisRepository,
   GlossaryRepository,
   LibraryRepository,
   ReaderProgressRepository,
@@ -15,6 +16,7 @@ export interface AppContextValue {
   saveSettings: (settings: AppSettings) => Promise<void>;
   libraryRepository: LibraryRepository;
   glossaryRepository: GlossaryRepository;
+  bookEntityAnalysisRepository: BookEntityAnalysisRepository;
   progressRepository: ReaderProgressRepository;
   settingsRepository: SettingsRepository;
   translationRepository: TranslationRepository;

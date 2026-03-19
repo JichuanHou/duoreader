@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  BookEntityAnalysisRecord,
   BookRecord,
   ChapterRecord,
   GlossaryEntry,
@@ -14,12 +15,13 @@ type StoreMap = {
   progress: ProgressRecord;
   settings: AppSettings;
   glossaryEntries: GlossaryEntry;
+  bookEntityAnalyses: BookEntityAnalysisRecord;
   translationJobs: TranslationJobRecord;
   translationSegments: TranslationSegmentRecord;
 };
 
 const DB_NAME = "duoreader-db";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | undefined;
 let activeDb: IDBDatabase | undefined;
@@ -64,6 +66,12 @@ export function openDatabase(): Promise<IDBDatabase> {
           store.createIndex("scope", "scope", { unique: false });
           store.createIndex("bookId", "bookId", { unique: false });
           store.createIndex("scope_bookId", ["scope", "bookId"], { unique: false });
+        }
+
+        if (!db.objectStoreNames.contains("bookEntityAnalyses")) {
+          const store = db.createObjectStore("bookEntityAnalyses", { keyPath: "id" });
+          store.createIndex("bookId", "bookId", { unique: false });
+          store.createIndex("analysisLookup", ["bookId", "targetLanguage", "model"], { unique: false });
         }
 
         if (!db.objectStoreNames.contains("translationJobs")) {

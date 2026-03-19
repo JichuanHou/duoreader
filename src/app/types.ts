@@ -92,6 +92,33 @@ export interface GlossaryEntry {
   updatedAt: string;
 }
 
+export type BookEntityCategory = "person" | "place" | "organization" | "artifact" | "concept" | "other";
+
+export interface BookEntityRecord {
+  sourceTerm: string;
+  targetTerm: string;
+  category: BookEntityCategory;
+  summary: string;
+  aliases?: string[];
+  confidenceHits: number;
+}
+
+export type BookEntityAnalysisStatus = "idle" | "running" | "completed" | "failed";
+
+export interface BookEntityAnalysisRecord {
+  id: string;
+  bookId: string;
+  targetLanguage: string;
+  model: string;
+  status: BookEntityAnalysisStatus;
+  summary: string;
+  entities: BookEntityRecord[];
+  processedChunks: number;
+  totalChunks: number;
+  lastError?: string;
+  updatedAt: string;
+}
+
 export interface ProgressRecord {
   bookId: string;
   chapterId: string;
@@ -104,6 +131,8 @@ export interface AppSettings {
   id: "global";
   fontFamily: string;
   fontSize: number;
+  lineHeight: number;
+  pagePadding: number;
   theme: ThemeId;
   targetLanguage: string;
   baseUrl: string;
@@ -195,6 +224,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
   fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
   fontSize: 18,
+  lineHeight: 1.75,
+  pagePadding: 24,
   theme: "paper",
   targetLanguage: "Chinese (Simplified)",
   baseUrl: "https://api.openai.com/v1",

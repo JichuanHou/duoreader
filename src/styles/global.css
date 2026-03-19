@@ -79,6 +79,14 @@ button {
   padding: 20px;
 }
 
+.reader-shell {
+  padding: 0 0 10px;
+}
+
+.reader-shell main {
+  padding: 0 20px;
+}
+
 .app-card {
   background: var(--panel);
   border: 1px solid var(--panel-border);
@@ -184,5 +192,13 @@ button {
 @media (max-width: 960px) {
   .app-shell {
     padding: 14px;
+  }
+
+  .reader-shell {
+    padding: 0 0 8px;
+  }
+
+  .reader-shell main {
+    padding: 0 14px;
   }
 }

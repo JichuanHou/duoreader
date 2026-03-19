@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
+  type BookEntityAnalysisRecord,
   type BookRecord,
   type ChapterRecord,
   type GlossaryEntry,
@@ -52,6 +53,7 @@ export class LibraryRepository {
     await dbDeleteWhere("chapters", (chapter) => chapter.bookId === bookId);
     await dbDeleteWhere("progress", (progress) => progress.bookId === bookId);
     await dbDeleteWhere("glossaryEntries", (entry) => entry.bookId === bookId);
+    await dbDeleteWhere("bookEntityAnalyses", (analysis) => analysis.bookId === bookId);
     await dbDeleteWhere("translationJobs", (job) => job.bookId === bookId);
     await dbDeleteWhere("translationSegments", (segment) => segment.bookId === bookId);
   }
@@ -69,11 +71,20 @@ export class ReaderProgressRepository {
 
 export class SettingsRepository {
   async getSettings(): Promise<AppSettings> {
-    return (await dbGet("settings", "global")) ?? DEFAULT_SETTINGS;
+    const stored = await dbGet("settings", "global");
+    return {
+      ...DEFAULT_SETTINGS,
+      ...stored,
+      updatedAt: stored?.updatedAt ?? DEFAULT_SETTINGS.updatedAt,
+    };
   }
 
   async saveSettings(settings: AppSettings): Promise<void> {
-    await dbPut("settings", { ...settings, updatedAt: nowIso() });
+    await dbPut("settings", {
+      ...DEFAULT_SETTINGS,
+      ...settings,
+      updatedAt: nowIso(),
+    });
   }
 }
 
@@ -122,6 +133,24 @@ export class TranslationRepository {
       await dbDelete("translationSegments", record.id);
     }
   }
+
+  async listSegmentsForBookContext(input: {
+    bookId: string;
+    targetLanguage: string;
+    model: string;
+    promptHash: string;
+  }): Promise<TranslationSegmentRecord[]> {
+    const all = await dbGetAll("translationSegments");
+    return all
+      .filter(
+        (segment) =>
+          segment.bookId === input.bookId &&
+          segment.targetLanguage === input.targetLanguage &&
+          segment.model === input.model &&
+          segment.promptHash === input.promptHash,
+      )
+      .sort((left, right) => left.blockId.localeCompare(right.blockId));
+  }
 }
 
 export class GlossaryRepository {
@@ -155,5 +184,24 @@ export class GlossaryRepository {
     for (const entry of entries) {
       await dbPut("glossaryEntries", entry);
     }
+  }
+}
+
+export class BookEntityAnalysisRepository {
+  async getAnalysis(input: {
+    bookId: string;
+    targetLanguage: string;
+    model: string;
+  }): Promise<BookEntityAnalysisRecord | undefined> {
+    const records = await dbGetAllByIndex(
+      "bookEntityAnalyses",
+      "analysisLookup",
+      IDBKeyRange.only([input.bookId, input.targetLanguage, input.model]),
+    );
+    return records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+  }
+
+  async saveAnalysis(record: BookEntityAnalysisRecord): Promise<void> {
+    await dbPut("bookEntityAnalyses", { ...record, updatedAt: nowIso() });
   }
 }

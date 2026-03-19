@@ -1,6 +1,8 @@
-import { startTransition, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type {
+  BookEntityAnalysisRecord,
   BookRecord,
   ChapterRecord,
   GlossaryEntry,
@@ -12,25 +14,33 @@ import type {
 import { useAppContext } from "../app/AppContext";
 import { ReaderBlock } from "../components/ReaderBlock";
 import {
+  appendAnalysisEntitiesToGlossaryText,
   createGlossaryEntries,
+  mergeGlossaryWithAnalysis,
+  deriveCandidateSuggestions,
   detectGlossaryConflicts,
   extractGlossaryCandidates,
   parseGlossaryText,
   serializeGlossaryText,
   type GlossaryCandidate,
   type GlossaryConflict,
+  type GlossaryCandidateSuggestion,
 } from "../services/glossary";
+import { BookEntityAnalyzer } from "../services/entityAnalysis";
 import { sha256Hex, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
+
+const bookEntityAnalyzer = new BookEntityAnalyzer();
+const SIDEBAR_PREFERENCE_KEY = "duoreader:reader-sidebar-open";
 
 export function ReaderPage() {
   const { bookId = "", chapterId = "" } = useParams();
   const navigate = useNavigate();
   const {
     settings,
-    saveSettings,
     libraryRepository,
     glossaryRepository,
+    bookEntityAnalysisRepository,
     progressRepository,
     translationRepository,
     translationOrchestrator,
@@ -39,6 +49,7 @@ export function ReaderPage() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const restoreProgressRef = useRef<ProgressRecord | null>(null);
+  const lastScrollTopRef = useRef(0);
   const [book, setBook] = useState<BookRecord | null>(null);
   const [chapters, setChapters] = useState<ChapterRecord[]>([]);
   const [currentChapter, setCurrentChapter] = useState<ChapterRecord | null>(null);
@@ -53,13 +64,35 @@ export function ReaderPage() {
   const [savingGlossary, setSavingGlossary] = useState(false);
   const [resolvedGlossaryEntries, setResolvedGlossaryEntries] = useState<GlossaryEntry[]>([]);
   const [candidateTerms, setCandidateTerms] = useState<GlossaryCandidate[]>([]);
+  const [candidateSuggestions, setCandidateSuggestions] = useState<Record<string, GlossaryCandidateSuggestion>>({});
   const [glossaryConflicts, setGlossaryConflicts] = useState<GlossaryConflict[]>([]);
+  const [bookSegmentsByBlockId, setBookSegmentsByBlockId] = useState<Record<string, TranslationSegmentRecord>>({});
+  const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
+  const [headerHidden, setHeaderHidden] = useState(false);
 
   const currentIndex = chapters.findIndex((chapter) => chapter.chapterId === currentChapter?.chapterId);
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
   const nextChapter = currentIndex >= 0 ? chapters[currentIndex + 1] : undefined;
   const failedCount = Object.values(segmentsByBlockId).filter((segment) => segment.status === "failed").length;
   const totalTranslatableBlocks = currentChapter?.blocks.filter((block) => block.translatable).length ?? 0;
+
+  useEffect(() => {
+    setHeaderSlot(document.getElementById("reader-header-slot"));
+  }, []);
+
+  useEffect(() => {
+    document.body.dataset.readerHeader = headerHidden ? "hidden" : "visible";
+    return () => {
+      delete document.body.dataset.readerHeader;
+    };
+  }, [headerHidden]);
+
+  useEffect(() => {
+    writeSidebarPreference(sidebarOpen);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -155,21 +188,28 @@ export function ReaderPage() {
     if (!bookId) {
       setBookGlossaryText("");
       setResolvedGlossaryEntries([]);
+      setBookAnalysis(null);
       return;
     }
     void Promise.all([
       glossaryRepository.listBookEntries(bookId),
       glossaryRepository.listResolvedEntries(bookId),
-    ]).then(([entries, resolvedEntries]) => {
+      bookEntityAnalysisRepository.getAnalysis({
+        bookId,
+        targetLanguage: settings.targetLanguage,
+        model: settings.model,
+      }),
+    ]).then(([entries, resolvedEntries, analysis]) => {
       if (!cancelled) {
         setBookGlossaryText(serializeGlossaryText(entries));
         setResolvedGlossaryEntries(resolvedEntries);
+        setBookAnalysis(analysis ?? null);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [bookId, glossaryRepository]);
+  }, [bookEntityAnalysisRepository, bookId, glossaryRepository, settings.model, settings.targetLanguage]);
 
   useEffect(() => {
     setCandidateTerms(extractGlossaryCandidates(chapters, resolvedGlossaryEntries));
@@ -178,6 +218,35 @@ export function ReaderPage() {
   useEffect(() => {
     setGlossaryConflicts(detectGlossaryConflicts(resolvedGlossaryEntries, currentChapter, segmentsByBlockId));
   }, [currentChapter, resolvedGlossaryEntries, segmentsByBlockId]);
+
+  useEffect(() => {
+    if (!bookId || !promptHash) {
+      setBookSegmentsByBlockId({});
+      return;
+    }
+
+    let cancelled = false;
+    void translationRepository
+      .listSegmentsForBookContext({
+        bookId,
+        targetLanguage: settings.targetLanguage,
+        model: settings.model,
+        promptHash,
+      })
+      .then((segments) => {
+        if (!cancelled) {
+          setBookSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId, promptHash, settings.model, settings.targetLanguage, translationRepository]);
+
+  useEffect(() => {
+    setCandidateSuggestions(deriveCandidateSuggestions(candidateTerms, chapters, bookSegmentsByBlockId));
+  }, [bookSegmentsByBlockId, candidateTerms, chapters]);
 
   useEffect(() => {
     if (!currentChapter || !promptHash) {
@@ -240,10 +309,13 @@ export function ReaderPage() {
     translationRepository,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!currentChapter || !scrollRef.current) {
       return;
     }
+
+    lastScrollTopRef.current = 0;
+    setHeaderHidden(false);
 
     const progress = restoreProgressRef.current;
     if (!progress || progress.chapterId !== currentChapter.chapterId) {
@@ -266,6 +338,17 @@ export function ReaderPage() {
     }
 
     const handleScroll = () => {
+      const nextTop = container.scrollTop;
+      const delta = nextTop - lastScrollTopRef.current;
+      if (nextTop < 36) {
+        setHeaderHidden(false);
+      } else if (delta > 14) {
+        setHeaderHidden(true);
+      } else if (delta < -10) {
+        setHeaderHidden(false);
+      }
+      lastScrollTopRef.current = nextTop;
+
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -331,7 +414,11 @@ export function ReaderPage() {
     }
 
     setError(null);
-    const glossaryEntries = await glossaryRepository.listResolvedEntries(bookId);
+    const glossaryEntries = mergeGlossaryWithAnalysis(
+      await glossaryRepository.listResolvedEntries(bookId),
+      bookAnalysis,
+      bookId,
+    );
     setResolvedGlossaryEntries(glossaryEntries);
     await translationOrchestrator.translateChapter({
       bookId,
@@ -375,8 +462,63 @@ export function ReaderPage() {
     }
   }
 
+  async function analyzeBookEntities(): Promise<void> {
+    if (!bookId || !chapters.length) {
+      return;
+    }
+    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
+      setError("Please configure Base URL, API key, and model in Settings before running entity analysis.");
+      return;
+    }
+
+    setAnalysisBusy(true);
+    setError(null);
+    try {
+      const analysis = await bookEntityAnalyzer.analyzeBook({
+        bookId,
+        chapters,
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        targetLanguage: settings.targetLanguage,
+        onProgress: setBookAnalysis,
+      });
+      setBookAnalysis(analysis);
+    } catch (analysisError) {
+      setError(analysisError instanceof Error ? analysisError.message : "Book entity analysis failed.");
+    } finally {
+      setAnalysisBusy(false);
+    }
+  }
+
+  async function importAnalyzedEntitiesToGlossary(): Promise<void> {
+    if (!bookAnalysis?.entities.length) {
+      return;
+    }
+
+    const nextText = appendAnalysisEntitiesToGlossaryText(bookGlossaryText, bookAnalysis.entities);
+    setBookGlossaryText(nextText);
+    setSavingGlossary(true);
+    try {
+      await glossaryRepository.replaceEntries(
+        "book",
+        createGlossaryEntries({
+          lines: parseGlossaryText(nextText),
+          scope: "book",
+          bookId,
+          now: new Date().toISOString(),
+        }),
+        bookId,
+      );
+      setResolvedGlossaryEntries(await glossaryRepository.listResolvedEntries(bookId));
+    } finally {
+      setSavingGlossary(false);
+    }
+  }
+
   function addCandidateToGlossary(candidate: GlossaryCandidate): void {
-    const line = `${candidate.sourceTerm} = `;
+    const suggested = candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm;
+    const line = `${candidate.sourceTerm} = ${suggested ?? ""}`.trimEnd();
     setBookGlossaryText((current) => {
       const trimmed = current.trimEnd();
       if (trimmed.includes(`${candidate.sourceTerm} =`) || trimmed.includes(`${candidate.sourceTerm} =>`)) {
@@ -384,6 +526,49 @@ export function ReaderPage() {
       }
       return trimmed ? `${trimmed}\n${line}` : line;
     });
+  }
+
+  async function addCandidateToGlossaryAndSave(candidate: GlossaryCandidate): Promise<void> {
+    const suggested = candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm;
+    if (!suggested) {
+      addCandidateToGlossary(candidate);
+      return;
+    }
+
+    const currentEntries = parseGlossaryText(bookGlossaryText);
+    const filtered = currentEntries.filter(
+      (entry) => entry.sourceTerm.toLowerCase() !== candidate.sourceTerm.toLowerCase(),
+    );
+    filtered.push({
+      sourceTerm: candidate.sourceTerm,
+      targetTerm: suggested,
+    });
+    const nextText = filtered
+      .sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm))
+      .map((entry) =>
+        entry.note
+          ? `${entry.sourceTerm} = ${entry.targetTerm} | ${entry.note}`
+          : `${entry.sourceTerm} = ${entry.targetTerm}`,
+      )
+      .join("\n");
+    setBookGlossaryText(nextText);
+
+    setSavingGlossary(true);
+    try {
+      await glossaryRepository.replaceEntries(
+        "book",
+        createGlossaryEntries({
+          lines: filtered,
+          scope: "book",
+          bookId,
+          now: new Date().toISOString(),
+        }),
+        bookId,
+      );
+      setResolvedGlossaryEntries(await glossaryRepository.listResolvedEntries(bookId));
+    } finally {
+      setSavingGlossary(false);
+    }
   }
 
   async function reloadChapterState(targetChapterId: string): Promise<void> {
@@ -407,11 +592,6 @@ export function ReaderPage() {
     setJob(translationJob ? toSnapshot(translationJob) : null);
   }
 
-  async function updateTargetLanguage(value: string): Promise<void> {
-    const nextSettings = { ...settings, targetLanguage: value, updatedAt: new Date().toISOString() };
-    await saveSettings(nextSettings);
-  }
-
   if (bootLoading) {
     return <div className="app-card empty-state">Loading reader…</div>;
   }
@@ -428,12 +608,95 @@ export function ReaderPage() {
   }
 
   return (
-    <div className="reader-page">
-      <aside className="reader-sidebar app-card">
+    <div className={sidebarOpen ? "reader-page" : "reader-page sidebar-collapsed"}>
+      {headerSlot
+        ? createPortal(
+            <div className="reader-toolbar-inline">
+              <div className="reader-toolbar-meta">
+                <div className="reader-toolbar-group reader-status-group" aria-live="polite">
+                  <span className={`reader-status-chip ${job?.status === "running" ? "active" : ""}`}>
+                    {compactStatusLabel(job?.status)}
+                  </span>
+                  <span className="reader-status-chip subtle">
+                    {job?.completedBlocks ?? 0}/{job?.totalBlocks ?? totalTranslatableBlocks}
+                  </span>
+                  {!!failedCount && <span className="reader-status-chip warning">{failedCount}</span>}
+                </div>
+              </div>
+
+              <div className="reader-toolbar-actions-wrap">
+                <div className="reader-toolbar-group reader-toolbar-sidebar-group">
+                  <button
+                    className="icon-button compact symbol-button sidebar-symbol-button"
+                    type="button"
+                    onClick={() => setSidebarOpen((current) => !current)}
+                    aria-expanded={sidebarOpen}
+                    aria-controls="reader-sidebar"
+                    aria-label={sidebarOpen ? "Hide contents" : "Show contents"}
+                    title={sidebarOpen ? "Hide contents" : "Show contents"}
+                  >
+                    <span aria-hidden="true">{sidebarOpen ? "≡" : "☰"}</span>
+                  </button>
+                </div>
+
+                <div className="reader-toolbar-group reader-toolbar-nav-group">
+                  <button
+                    className="icon-button compact symbol-button"
+                    onClick={() => previousChapter && navigateChapter(previousChapter.chapterId)}
+                    disabled={!previousChapter}
+                    aria-label="Previous chapter"
+                    title="Previous chapter"
+                  >
+                    <span aria-hidden="true">←</span>
+                  </button>
+                  <button
+                    className="icon-button compact symbol-button"
+                    onClick={() => nextChapter && navigateChapter(nextChapter.chapterId)}
+                    disabled={!nextChapter}
+                    aria-label="Next chapter"
+                    title="Next chapter"
+                  >
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+
+                <div className="reader-toolbar-group reader-toolbar-translate-group">
+                  <button
+                    className="button compact"
+                    onClick={() => void runTranslation(false)}
+                    disabled={job?.status === "running"}
+                  >
+                    {job?.status === "running" ? "Translating…" : "Translate"}
+                  </button>
+                  {job?.status === "running" ? (
+                    <button
+                      className="button secondary compact"
+                      onClick={() => translationOrchestrator.cancel(jobId)}
+                      disabled={!jobId}
+                    >
+                      Stop
+                    </button>
+                  ) : null}
+                  {failedCount && job?.status !== "running" ? (
+                    <button
+                      className="button ghost compact"
+                      onClick={() => void runTranslation(true)}
+                    >
+                      Retry Failed
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>,
+            headerSlot,
+          )
+        : null}
+
+      <aside
+        id="reader-sidebar"
+        className={sidebarOpen ? "reader-sidebar app-card" : "reader-sidebar app-card hidden"}
+      >
         <div className="stack reader-sidebar-top">
-          <Link to="/library" className="reader-back-link">
-            Back
-          </Link>
           <div className="reader-title-stack">
             <h1 className="section-title reader-book-title">{book?.title ?? "Reader"}</h1>
             <p className="muted reader-chapter-meta">
@@ -443,18 +706,61 @@ export function ReaderPage() {
           </div>
         </div>
 
-        <nav className="toc-list">
-          {chapters.map((chapter) => (
-            <button
-              className={chapter.chapterId === currentChapter?.chapterId ? "toc-item active" : "toc-item"}
-              key={chapter.id}
-              onClick={() => navigateChapter(chapter.chapterId)}
-            >
-              <span>{chapter.order + 1}</span>
-              <span>{chapter.title}</span>
-            </button>
-          ))}
-        </nav>
+        <details className="reader-glossary-panel">
+          <summary>Book Entity Map</summary>
+          <div className="reader-glossary-content">
+            <p className="muted">
+              Run a one-time whole-book scan before translating to build stable names, places, factions, and world terms.
+            </p>
+            <div className="glossary-card-actions">
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => void analyzeBookEntities()}
+                disabled={analysisBusy}
+              >
+                {analysisBusy || bookAnalysis?.status === "running" ? "Analyzing…" : bookAnalysis ? "Refresh Analysis" : "Analyze Book"}
+              </button>
+              {bookAnalysis?.entities.length ? (
+                <button
+                  className="button ghost"
+                  type="button"
+                  onClick={() => void importAnalyzedEntitiesToGlossary()}
+                  disabled={savingGlossary}
+                >
+                  Import Suggestions
+                </button>
+              ) : null}
+            </div>
+            {bookAnalysis?.summary ? <p className="muted">{bookAnalysis.summary}</p> : null}
+            {bookAnalysis?.lastError ? <p className="muted">{bookAnalysis.lastError}</p> : null}
+            {bookAnalysis?.processedChunks || bookAnalysis?.totalChunks ? (
+              <p className="muted">
+                {bookAnalysis.processedChunks}/{bookAnalysis.totalChunks} excerpt chunk(s) processed
+              </p>
+            ) : null}
+            {bookAnalysis?.entities.length ? (
+              bookAnalysis.entities.map((entity) => (
+                <div className="glossary-card" key={entity.sourceTerm}>
+                  <div className="glossary-card-top">
+                    <strong>{entity.sourceTerm}</strong>
+                    <span className="pill">{entity.category}</span>
+                  </div>
+                  <p className="muted">
+                    Suggested: <strong>{entity.targetTerm}</strong>
+                    {entity.confidenceHits > 1 ? ` · seen in ${entity.confidenceHits} chunk(s)` : ""}
+                  </p>
+                  {entity.summary ? <p className="muted glossary-card-sample">{entity.summary}</p> : null}
+                  {entity.aliases?.length ? (
+                    <p className="muted">Aliases: {entity.aliases.join(", ")}</p>
+                  ) : null}
+                </div>
+              ))
+            ) : (
+              <p className="muted">No saved entity analysis for this book and target language yet.</p>
+            )}
+          </div>
+        </details>
 
         <details className="reader-glossary-panel">
           <summary>Book Glossary</summary>
@@ -484,10 +790,38 @@ export function ReaderPage() {
                     <strong>{candidate.sourceTerm}</strong>
                     <span className="pill">{candidate.count} hits</span>
                   </div>
+                  {candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm ? (
+                    <p className="muted">
+                      Suggested:{" "}
+                      <strong>{candidateSuggestions[candidate.sourceTerm].suggestedTargetTerm}</strong>
+                      {candidateSuggestions[candidate.sourceTerm].confidenceHits
+                        ? ` · ${candidateSuggestions[candidate.sourceTerm].confidenceHits} translated match(es)`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="muted">No translation suggestion yet. Insert it into the glossary and fill it manually.</p>
+                  )}
+                  {candidateSuggestions[candidate.sourceTerm]?.alternatives?.length ? (
+                    <p className="muted">
+                      Alternatives: {candidateSuggestions[candidate.sourceTerm].alternatives.join(", ")}
+                    </p>
+                  ) : null}
                   <p className="muted glossary-card-sample">{candidate.sample}</p>
-                  <button className="button ghost" type="button" onClick={() => addCandidateToGlossary(candidate)}>
-                    Add to Book Glossary
-                  </button>
+                  <div className="glossary-card-actions">
+                    <button className="button ghost" type="button" onClick={() => addCandidateToGlossary(candidate)}>
+                      {candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm
+                        ? "Insert Suggested"
+                        : "Insert Blank Entry"}
+                    </button>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => void addCandidateToGlossaryAndSave(candidate)}
+                      disabled={savingGlossary || !candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm}
+                    >
+                      Add & Save
+                    </button>
+                  </div>
                 </div>
               ))
             ) : (
@@ -524,56 +858,24 @@ export function ReaderPage() {
             )}
           </div>
         </details>
+
+        <nav className="toc-list">
+          {chapters.map((chapter) => (
+            <button
+              className={chapter.chapterId === currentChapter?.chapterId ? "toc-item active" : "toc-item"}
+              key={chapter.id}
+              onClick={() => navigateChapter(chapter.chapterId)}
+            >
+              <span>{chapter.order + 1}</span>
+              <span>{chapter.title}</span>
+            </button>
+          ))}
+        </nav>
       </aside>
 
       <section className="reader-main">
-        <header className="reader-toolbar app-card">
-          <div className="reader-toolbar-primary">
-            <label className="field compact reader-target-field">
-              <span>Target</span>
-              <input
-                className="input"
-                value={settings.targetLanguage}
-                onChange={(event) => void updateTargetLanguage(event.target.value)}
-              />
-            </label>
-            <span className="reader-status-chip">{job?.status ?? "idle"}</span>
-            <span className="reader-status-chip">
-              {job?.completedBlocks ?? 0}/{job?.totalBlocks ?? totalTranslatableBlocks} blocks
-            </span>
-            {!!failedCount && <span className="reader-status-chip warning">{failedCount} failed</span>}
-          </div>
-
-          <div className="reader-toolbar-actions">
-            <button className="icon-button" onClick={() => previousChapter && navigateChapter(previousChapter.chapterId)} disabled={!previousChapter}>
-              Prev
-            </button>
-            <button className="icon-button" onClick={() => nextChapter && navigateChapter(nextChapter.chapterId)} disabled={!nextChapter}>
-              Next
-            </button>
-            <button className="button" onClick={() => void runTranslation(false)} disabled={job?.status === "running"}>
-              {job?.status === "running" ? "Translating…" : "Translate"}
-            </button>
-            <button
-              className="button secondary"
-              onClick={() => translationOrchestrator.cancel(jobId)}
-              disabled={job?.status !== "running" || !jobId}
-            >
-              Stop
-            </button>
-            <button
-              className="button ghost"
-              onClick={() => void runTranslation(true)}
-              disabled={!failedCount || job?.status === "running"}
-            >
-              Retry Failed
-            </button>
-          </div>
-        </header>
-
-        {(job?.lastError || error || chapterLoading) && (
+        {(job?.lastError || error) && (
           <section className="reader-inline-status">
-            {chapterLoading ? <span className="muted">Refreshing chapter…</span> : null}
             {job?.lastError ? <span className="muted">{job.lastError}</span> : null}
             {error ? <span className="muted">{error}</span> : null}
           </section>
@@ -640,6 +942,27 @@ function toSnapshot(job: TranslationJobRecord): TranslationProgressSnapshot {
     status: job.status,
     lastError: job.lastError,
   };
+}
+
+function compactStatusLabel(status: TranslationProgressSnapshot["status"] | undefined): string {
+  if (!status) {
+    return "Idle";
+  }
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function readSidebarPreference(): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  return window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY) !== "false";
+}
+
+function writeSidebarPreference(isOpen: boolean): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(isOpen));
 }
 
 function cssEscape(value: string): string {

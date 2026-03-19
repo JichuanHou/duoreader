@@ -6,9 +6,9 @@ export function AppShell({ children }: PropsWithChildren) {
   const isReader = location.pathname.startsWith("/reader/");
 
   return (
-    <div className="app-shell">
-      <div className="app-shell-layout">
-        <header className={isReader ? "app-shell-header app-card compact" : "app-shell-header app-card"}>
+    <div className={isReader ? "app-shell reader-shell" : "app-shell"}>
+      <div className={isReader ? "app-shell-layout reader-layout" : "app-shell-layout"}>
+        <header className={isReader ? "app-shell-header compact reader-header-flat" : "app-shell-header app-card"}>
           <Link to="/library" className="brand-lockup">
             <span className="brand-mark">D</span>
             <div>
@@ -17,7 +17,9 @@ export function AppShell({ children }: PropsWithChildren) {
             </div>
           </Link>
 
-          <nav className="top-nav">
+          {isReader ? <div id="reader-header-slot" className="reader-header-slot" /> : null}
+
+          <nav className={isReader ? "top-nav reader-nav" : "top-nav"}>
             <NavLink to="/library" className={({ isActive }) => navClassName(isActive)}>
               Library
             </NavLink>

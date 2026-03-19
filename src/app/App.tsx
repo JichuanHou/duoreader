@@ -10,6 +10,7 @@ import { EpubIngestService } from "../services/epub";
 import { TranslationOrchestrator } from "../services/translation";
 import { applyTheme } from "../services/utils";
 import {
+  BookEntityAnalysisRepository,
   GlossaryRepository,
   LibraryRepository,
   ReaderProgressRepository,
@@ -21,6 +22,7 @@ import "../styles/pages.css";
 
 const libraryRepository = new LibraryRepository();
 const glossaryRepository = new GlossaryRepository();
+const bookEntityAnalysisRepository = new BookEntityAnalysisRepository();
 const progressRepository = new ReaderProgressRepository();
 const settingsRepository = new SettingsRepository();
 const translationRepository = new TranslationRepository();
@@ -98,6 +100,7 @@ export function App() {
         saveSettings,
         libraryRepository,
         glossaryRepository,
+        bookEntityAnalysisRepository,
         progressRepository,
         settingsRepository,
         translationRepository,
