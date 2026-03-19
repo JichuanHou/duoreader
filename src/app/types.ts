@@ -1,0 +1,205 @@
+export type ThemeId = "paper" | "night" | "forest";
+
+export type BlockKind =
+  | "h1"
+  | "h2"
+  | "h3"
+  | "h4"
+  | "h5"
+  | "h6"
+  | "p"
+  | "li"
+  | "blockquote"
+  | "pre"
+  | "img"
+  | "hr"
+  | "table"
+  | "figure"
+  | "generic";
+
+export interface TocItem {
+  id: string;
+  label: string;
+  chapterId: string;
+  order: number;
+}
+
+export interface TableMeta {
+  rows: string[][];
+}
+
+export interface ImageMeta {
+  src: string;
+  alt?: string;
+}
+
+export interface NormalizedBlock {
+  blockId: string;
+  kind: BlockKind;
+  tagName: string;
+  sourceHtml: string;
+  sourceText: string;
+  translatable: boolean;
+  order: number;
+  sentenceIds?: string[];
+  meta?: TableMeta | ImageMeta;
+}
+
+export interface BookRecord {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  fileBlob: Blob;
+  title: string;
+  author: string;
+  language?: string;
+  coverDataUrl?: string;
+  toc: TocItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChapterRecord {
+  id: string;
+  bookId: string;
+  chapterId: string;
+  href: string;
+  title: string;
+  order: number;
+  styleText: string;
+  bodyClassName?: string;
+  bodyStyle?: string;
+  bodyDir?: string;
+  bodyLang?: string;
+  blocks: NormalizedBlock[];
+}
+
+export interface SentenceToken {
+  id: string;
+  text: string;
+  order: number;
+}
+
+export type GlossaryScope = "global" | "book";
+
+export interface GlossaryEntry {
+  id: string;
+  scope: GlossaryScope;
+  bookId?: string;
+  sourceTerm: string;
+  targetTerm: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface ProgressRecord {
+  bookId: string;
+  chapterId: string;
+  blockId: string;
+  intraBlockOffset: number;
+  updatedAt: string;
+}
+
+export interface AppSettings {
+  id: "global";
+  fontFamily: string;
+  fontSize: number;
+  theme: ThemeId;
+  targetLanguage: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  updatedAt: string;
+}
+
+export type TranslationSegmentStatus = "pending" | "completed" | "failed";
+export type TranslationJobStatus =
+  | "idle"
+  | "running"
+  | "completed"
+  | "partial"
+  | "cancelled"
+  | "failed";
+
+export interface TranslationJobRecord {
+  id: string;
+  bookId: string;
+  chapterId: string;
+  targetLanguage: string;
+  model: string;
+  promptHash: string;
+  totalBatches: number;
+  completedBatches: number;
+  totalBlocks: number;
+  completedBlocks: number;
+  failedBlocks: number;
+  status: TranslationJobStatus;
+  activeBatchIndex: number;
+  lastError?: string;
+  updatedAt: string;
+}
+
+export interface TranslationSegmentRecord {
+  id: string;
+  bookId: string;
+  chapterId: string;
+  targetLanguage: string;
+  model: string;
+  promptHash: string;
+  blockId: string;
+  translatedText: string;
+  status: TranslationSegmentStatus;
+  error?: string;
+  updatedAt: string;
+}
+
+export interface TranslationBlockInput {
+  blockId: string;
+  kind: BlockKind;
+  sourceText: string;
+}
+
+export interface TranslationBatchResult {
+  blockId: string;
+  translatedText: string;
+}
+
+export interface TranslationProgressSnapshot {
+  totalBatches: number;
+  completedBatches: number;
+  totalBlocks: number;
+  completedBlocks: number;
+  failedBlocks: number;
+  activeBatchIndex: number;
+  status: TranslationJobStatus;
+  lastError?: string;
+  streamText?: string;
+}
+
+export interface TranslationBatchUpdate {
+  segments: TranslationSegmentRecord[];
+  job: TranslationProgressSnapshot;
+}
+
+export const DEFAULT_PROMPT = `You are a precise literary translator.
+Translate the provided blocks into the target language while preserving the tone and paragraph boundaries.
+Return valid JSON only using this shape: [{"blockId":"...", "translatedText":"..."}].
+Rules:
+- Preserve the order and number of items exactly.
+- Do not merge, omit, or split blocks.
+- Do not add commentary, explanations, notes, or markdown fences.
+- For headings, lists, quotations, and code-like excerpts, preserve their style and intent.`;
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  id: "global",
+  fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
+  fontSize: 18,
+  theme: "paper",
+  targetLanguage: "Chinese (Simplified)",
+  baseUrl: "https://api.openai.com/v1",
+  apiKey: "",
+  model: "gpt-4.1-mini",
+  prompt: DEFAULT_PROMPT,
+  updatedAt: new Date(0).toISOString(),
+};

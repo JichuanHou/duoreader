@@ -1,0 +1,599 @@
+import type {
+  GlossaryEntry,
+  NormalizedBlock,
+  TranslationBatchResult,
+  TranslationBatchUpdate,
+  TranslationBlockInput,
+  TranslationJobRecord,
+  TranslationProgressSnapshot,
+  TranslationSegmentRecord,
+} from "../app/types";
+import { TranslationRepository } from "../storage/repositories";
+import { buildGlossaryPrompt, filterRelevantGlossary } from "./glossary";
+import { nowIso, sha256Hex, translationKey } from "./utils";
+
+interface TranslateBatchArgs {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  targetLanguage: string;
+  prompt: string;
+  glossaryEntries: GlossaryEntry[];
+  blocks: TranslationBlockInput[];
+  signal: AbortSignal;
+  onDelta?: (value: string) => void;
+}
+
+interface TestConnectionArgs {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+interface TranslateChapterArgs {
+  bookId: string;
+  chapterId: string;
+  blocks: NormalizedBlock[];
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  targetLanguage: string;
+  prompt: string;
+  glossaryEntries?: GlossaryEntry[];
+  retryFailedOnly?: boolean;
+  onProgress?: (snapshot: TranslationProgressSnapshot) => void;
+  onBatchComplete?: (update: TranslationBatchUpdate) => void;
+}
+
+const MAX_BATCH_CHARS = 2400;
+
+export class TranslationAdapter {
+  async testConnection(args: TestConnectionArgs): Promise<{ ok: true; message: string }> {
+    const trimmedBaseUrl = args.baseUrl.trim().replace(/\/$/, "");
+    const apiKey = args.apiKey.trim();
+    const model = args.model.trim();
+
+    if (!trimmedBaseUrl || !apiKey || !model) {
+      throw new Error("Base URL, API key, and model are required.");
+    }
+
+    const response = await fetch(`${trimmedBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        temperature: 0,
+        max_tokens: 8,
+        messages: [
+          {
+            role: "user",
+            content: "Reply with OK only.",
+          },
+        ],
+      }),
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`Connection test failed (${response.status}): ${body || response.statusText}`);
+    }
+
+    return {
+      ok: true,
+      message: "Connection succeeded.",
+    };
+  }
+
+  async translateBatch(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
+    try {
+      const streamedText = await this.requestStreamingTranslation(args);
+      return parseModelJson(streamedText, args.blocks);
+    } catch {
+      const text = await this.requestNonStreamingTranslation(args);
+      return parseModelJson(text, args.blocks);
+    }
+  }
+
+  private async requestStreamingTranslation(args: TranslateBatchArgs): Promise<string> {
+    const response = await this.sendChatCompletionRequest(args, true);
+    if (!response.body) {
+      throw new Error("Translation response body is empty.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let streamedText = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) {
+          continue;
+        }
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === "[DONE]") {
+          continue;
+        }
+
+        const parsed = JSON.parse(payload) as {
+          choices?: Array<{
+            delta?: { content?: string | Array<{ type?: string; text?: string }> };
+          }>;
+        };
+        const content = parsed.choices?.[0]?.delta?.content;
+        const chunk = contentToText(content);
+        if (chunk) {
+          streamedText = mergeStreamContent(streamedText, chunk);
+          args.onDelta?.(streamedText);
+        }
+      }
+    }
+
+    if (!streamedText.trim()) {
+      throw new Error("Streaming translation returned empty content.");
+    }
+
+    return streamedText;
+  }
+
+  private async requestNonStreamingTranslation(args: TranslateBatchArgs): Promise<string> {
+    const response = await this.sendChatCompletionRequest(args, false);
+    const payload = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }>;
+        };
+      }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    const text = contentToText(content);
+    if (!text.trim()) {
+      throw new Error("Non-streaming translation returned empty content.");
+    }
+    return text;
+  }
+
+  private async sendChatCompletionRequest(
+    args: TranslateBatchArgs,
+    stream: boolean,
+  ): Promise<Response> {
+    const requestBody = {
+      model: args.model,
+      stream,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content: [
+            args.prompt,
+            `Target language: ${args.targetLanguage}.`,
+            buildGlossaryPrompt(filterRelevantGlossary(args.glossaryEntries, args.blocks.map((block) => block.sourceText))),
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            instruction:
+              "Translate each block and return a JSON object with a single 'items' array. Every item must include blockId and translatedText.",
+            items: args.blocks,
+          }),
+        },
+      ],
+    };
+
+    const response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${args.apiKey}`,
+      },
+      body: JSON.stringify(requestBody),
+      signal: args.signal,
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`Translation request failed (${response.status}): ${body || response.statusText}`);
+    }
+
+    return response;
+  }
+}
+
+export class TranslationOrchestrator {
+  private readonly repository = new TranslationRepository();
+  private readonly adapter = new TranslationAdapter();
+  private readonly activeControllers = new Map<string, AbortController>();
+
+  async translateChapter(args: TranslateChapterArgs): Promise<void> {
+    const promptHash = (await sha256Hex(args.prompt)).slice(0, 16);
+    const jobId = translationKey({
+      bookId: args.bookId,
+      chapterId: args.chapterId,
+      targetLanguage: args.targetLanguage,
+      model: args.model,
+      promptHash,
+    });
+
+    const controller = new AbortController();
+    this.activeControllers.set(jobId, controller);
+    const allTranslatableBlocks = args.blocks
+      .filter((block) => block.translatable && block.sourceText.trim())
+      .map<TranslationBlockInput>((block) => ({
+        blockId: block.blockId,
+        kind: block.kind,
+        sourceText: block.sourceText,
+      }));
+
+    const existingSegments = await this.repository.getSegments({
+      bookId: args.bookId,
+      chapterId: args.chapterId,
+      targetLanguage: args.targetLanguage,
+      model: args.model,
+      promptHash,
+    });
+    const existingMap = new Map(existingSegments.map((segment) => [segment.blockId, segment]));
+    const blocksToTranslate = allTranslatableBlocks.filter((block) => {
+      const existing = existingMap.get(block.blockId);
+      if (!existing) {
+        return true;
+      }
+      if (args.retryFailedOnly) {
+        return existing.status === "failed";
+      }
+      return existing.status !== "completed";
+    });
+
+    const batches = buildBatches(blocksToTranslate);
+    const baseJob: TranslationJobRecord = {
+      id: jobId,
+      bookId: args.bookId,
+      chapterId: args.chapterId,
+      targetLanguage: args.targetLanguage,
+      model: args.model,
+      promptHash,
+      totalBatches: batches.length,
+      completedBatches: 0,
+      totalBlocks: blocksToTranslate.length,
+      completedBlocks: 0,
+      failedBlocks: 0,
+      status: batches.length ? "running" : "completed",
+      activeBatchIndex: 0,
+      updatedAt: nowIso(),
+    };
+    await this.repository.saveJob(baseJob);
+    args.onProgress?.(toSnapshot(baseJob));
+
+    if (!blocksToTranslate.length) {
+      this.activeControllers.delete(jobId);
+      return;
+    }
+
+    let completedBlocks = 0;
+    let failedBlocks = 0;
+
+    try {
+      for (const [index, batch] of batches.entries()) {
+        const currentJob = {
+          ...baseJob,
+          completedBatches: index,
+          completedBlocks,
+          failedBlocks,
+          activeBatchIndex: index + 1,
+          status: "running" as const,
+        };
+        await this.repository.saveJob(currentJob);
+        args.onProgress?.(toSnapshot(currentJob));
+
+        try {
+          const results = await this.adapter.translateBatch({
+            baseUrl: args.baseUrl,
+            apiKey: args.apiKey,
+            model: args.model,
+            targetLanguage: args.targetLanguage,
+            prompt: args.prompt,
+            glossaryEntries: args.glossaryEntries ?? [],
+            blocks: batch,
+            signal: controller.signal,
+            onDelta: (streamText) => {
+              args.onProgress?.(
+                toSnapshot({
+                  ...currentJob,
+                  lastError: undefined,
+                }, streamText),
+              );
+            },
+          });
+
+          const segmentMap = new Map(results.map((result) => [result.blockId, result.translatedText]));
+          const completedSegments = batch.map<TranslationSegmentRecord>((block) => ({
+            id: `${jobId}::${block.blockId}`,
+            bookId: args.bookId,
+            chapterId: args.chapterId,
+            targetLanguage: args.targetLanguage,
+            model: args.model,
+            promptHash,
+            blockId: block.blockId,
+            translatedText: segmentMap.get(block.blockId) ?? "",
+            status: "completed",
+            updatedAt: nowIso(),
+          }));
+
+          await this.repository.saveSegments(completedSegments);
+          completedBlocks += completedSegments.length;
+          const completedJob = {
+            ...baseJob,
+            completedBatches: index + 1,
+            completedBlocks,
+            failedBlocks,
+            activeBatchIndex: index + 1,
+            status: "running" as const,
+            lastError: undefined,
+          };
+          await this.repository.saveJob(completedJob);
+          args.onBatchComplete?.({
+            segments: completedSegments,
+            job: toSnapshot(completedJob),
+          });
+          args.onProgress?.(toSnapshot(completedJob));
+        } catch (error) {
+          if (controller.signal.aborted) {
+            const cancelledJob = {
+              ...baseJob,
+              completedBatches: index,
+              completedBlocks,
+              failedBlocks,
+              activeBatchIndex: index + 1,
+              status: "cancelled" as const,
+              lastError: "Translation cancelled.",
+            };
+            await this.repository.saveJob(cancelledJob);
+            args.onProgress?.(toSnapshot(cancelledJob));
+            return;
+          }
+
+          const message = error instanceof Error ? error.message : "Unknown translation error.";
+          const failedSegments = batch.map<TranslationSegmentRecord>((block) => ({
+            id: `${jobId}::${block.blockId}`,
+            bookId: args.bookId,
+            chapterId: args.chapterId,
+            targetLanguage: args.targetLanguage,
+            model: args.model,
+            promptHash,
+            blockId: block.blockId,
+            translatedText: "",
+            status: "failed",
+            error: message,
+            updatedAt: nowIso(),
+          }));
+          await this.repository.saveSegments(failedSegments);
+          failedBlocks += failedSegments.length;
+          const failedJob = {
+            ...baseJob,
+            completedBatches: index + 1,
+            completedBlocks,
+            failedBlocks,
+            activeBatchIndex: index + 1,
+            status: "partial" as const,
+            lastError: message,
+          };
+          await this.repository.saveJob(failedJob);
+          args.onBatchComplete?.({
+            segments: failedSegments,
+            job: toSnapshot(failedJob),
+          });
+          args.onProgress?.(toSnapshot(failedJob));
+        }
+      }
+
+      const finalStatus: TranslationJobRecord["status"] = failedBlocks > 0 ? "partial" : "completed";
+      const finalJob = {
+        ...baseJob,
+        completedBatches: batches.length,
+        completedBlocks,
+        failedBlocks,
+        activeBatchIndex: batches.length,
+        status: finalStatus,
+        lastError: failedBlocks > 0 ? "Some blocks failed to translate." : undefined,
+      };
+      await this.repository.saveJob(finalJob);
+      args.onProgress?.(toSnapshot(finalJob));
+    } finally {
+      this.activeControllers.delete(jobId);
+    }
+  }
+
+  cancel(jobId: string): void {
+    this.activeControllers.get(jobId)?.abort();
+  }
+}
+
+function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][] {
+  const batches: TranslationBlockInput[][] = [];
+  let currentBatch: TranslationBlockInput[] = [];
+  let currentChars = 0;
+
+  for (const block of blocks) {
+    const size = block.sourceText.length;
+    if (currentBatch.length && currentChars + size > MAX_BATCH_CHARS) {
+      batches.push(currentBatch);
+      currentBatch = [];
+      currentChars = 0;
+    }
+    currentBatch.push(block);
+    currentChars += size;
+  }
+
+  if (currentBatch.length) {
+    batches.push(currentBatch);
+  }
+
+  return batches;
+}
+
+function parseModelJson(
+  rawText: string,
+  requestedBlocks: TranslationBlockInput[],
+): TranslationBatchResult[] {
+  const parsed = extractStructuredPayload(rawText) as
+    | { items?: TranslationBatchResult[] }
+    | TranslationBatchResult[];
+  const items = Array.isArray(parsed) ? parsed : parsed.items;
+  if (!items || !Array.isArray(items)) {
+    throw new Error("Model response did not contain an items array.");
+  }
+
+  const requestedIds = new Set(requestedBlocks.map((block) => block.blockId));
+  const resultIds = new Set(items.map((item) => item.blockId));
+  for (const blockId of requestedIds) {
+    if (!resultIds.has(blockId)) {
+      throw new Error(`Model omitted block ${blockId}.`);
+    }
+  }
+
+  return items
+    .filter((item) => requestedIds.has(item.blockId))
+    .map((item) => ({
+      blockId: item.blockId,
+      translatedText: item.translatedText ?? "",
+    }));
+}
+
+function contentToText(
+  content: string | Array<{ type?: string; text?: string }> | undefined,
+): string {
+  if (typeof content === "string") {
+    return content;
+  }
+
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part.text === "string" ? part.text : ""))
+      .join("");
+  }
+
+  return "";
+}
+
+function mergeStreamContent(current: string, incoming: string): string {
+  if (!current) {
+    return incoming;
+  }
+
+  if (incoming.startsWith(current)) {
+    return incoming;
+  }
+
+  if (current.endsWith(incoming)) {
+    return current;
+  }
+
+  return `${current}${incoming}`;
+}
+
+function extractStructuredPayload(rawText: string): unknown {
+  const normalized = rawText
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(normalized);
+  } catch {
+    const candidates = collectJsonCandidates(normalized);
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  throw new Error("Model returned text that could not be parsed as JSON.");
+}
+
+function collectJsonCandidates(value: string): string[] {
+  const candidates: string[] = [];
+  const stack: string[] = [];
+  let startIndex = -1;
+  let inString = false;
+  let escaping = false;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+
+    if (inString) {
+      if (escaping) {
+        escaping = false;
+        continue;
+      }
+      if (char === "\\") {
+        escaping = true;
+        continue;
+      }
+      if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+
+    if (char === "{" || char === "[") {
+      if (!stack.length) {
+        startIndex = index;
+      }
+      stack.push(char);
+      continue;
+    }
+
+    if (char === "}" || char === "]") {
+      const expected = char === "}" ? "{" : "[";
+      if (stack[stack.length - 1] === expected) {
+        stack.pop();
+        if (!stack.length && startIndex >= 0) {
+          candidates.push(value.slice(startIndex, index + 1));
+          startIndex = -1;
+        }
+      }
+    }
+  }
+
+  return candidates.sort((left, right) => right.length - left.length);
+}
+
+function toSnapshot(job: TranslationJobRecord, streamText?: string): TranslationProgressSnapshot {
+  return {
+    totalBatches: job.totalBatches,
+    completedBatches: job.completedBatches,
+    totalBlocks: job.totalBlocks,
+    completedBlocks: job.completedBlocks,
+    failedBlocks: job.failedBlocks,
+    activeBatchIndex: job.activeBatchIndex,
+    status: job.status,
+    lastError: job.lastError,
+    streamText,
+  };
+}
