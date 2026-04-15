@@ -21,6 +21,7 @@ interface TranslateBatchArgs {
   glossaryEntries: GlossaryEntry[];
   blocks: TranslationBlockInput[];
   signal: AbortSignal;
+  timeoutMs?: number;
   onDelta?: (value: string) => void;
 }
 
@@ -39,6 +40,8 @@ interface TranslateChapterArgs {
   model: string;
   targetLanguage: string;
   prompt: string;
+  promptHash?: string;
+  requestTimeoutMs?: number;
   glossaryEntries?: GlossaryEntry[];
   retryFailedOnly?: boolean;
   onProgress?: (snapshot: TranslationProgressSnapshot) => void;
@@ -46,6 +49,7 @@ interface TranslateChapterArgs {
 }
 
 const MAX_BATCH_CHARS = 2400;
+const TRANSLATION_REQUEST_TIMEOUT_MS = 120_000;
 
 export class TranslationAdapter {
   async testConnection(args: TestConnectionArgs): Promise<{ ok: true; message: string }> {
@@ -197,15 +201,29 @@ export class TranslationAdapter {
       ],
     };
 
-    const response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${args.apiKey}`,
-      },
-      body: JSON.stringify(requestBody),
-      signal: args.signal,
-    });
+    const timeoutMs = args.timeoutMs ?? TRANSLATION_REQUEST_TIMEOUT_MS;
+    const timeoutController = new AbortController();
+    const timeoutId = window.setTimeout(() => timeoutController.abort(), timeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${args.apiKey}`,
+        },
+        body: JSON.stringify(requestBody),
+        signal: combineAbortSignals(args.signal, timeoutController.signal),
+      });
+    } catch (error) {
+      if (timeoutController.signal.aborted && !args.signal.aborted) {
+        throw new Error(`Translation request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
@@ -219,10 +237,17 @@ export class TranslationAdapter {
 export class TranslationOrchestrator {
   private readonly repository = new TranslationRepository();
   private readonly adapter = new TranslationAdapter();
-  private readonly activeControllers = new Map<string, AbortController>();
+  private readonly activeJobs = new Map<
+    string,
+    {
+      controller: AbortController;
+      getCurrentJob: () => TranslationJobRecord;
+      onProgress?: (snapshot: TranslationProgressSnapshot) => void;
+    }
+  >();
 
   async translateChapter(args: TranslateChapterArgs): Promise<void> {
-    const promptHash = (await sha256Hex(args.prompt)).slice(0, 16);
+    const promptHash = args.promptHash?.trim() ? args.promptHash : (await sha256Hex(args.prompt)).slice(0, 16);
     const jobId = translationKey({
       bookId: args.bookId,
       chapterId: args.chapterId,
@@ -232,7 +257,6 @@ export class TranslationOrchestrator {
     });
 
     const controller = new AbortController();
-    this.activeControllers.set(jobId, controller);
     const allTranslatableBlocks = args.blocks
       .filter((block) => block.translatable && block.sourceText.trim())
       .map<TranslationBlockInput>((block) => ({
@@ -277,11 +301,17 @@ export class TranslationOrchestrator {
       activeBatchIndex: 0,
       updatedAt: nowIso(),
     };
+    let latestJob = baseJob;
+    this.activeJobs.set(jobId, {
+      controller,
+      getCurrentJob: () => latestJob,
+      onProgress: args.onProgress,
+    });
     await this.repository.saveJob(baseJob);
     args.onProgress?.(toSnapshot(baseJob));
 
     if (!blocksToTranslate.length) {
-      this.activeControllers.delete(jobId);
+      this.activeJobs.delete(jobId);
       return;
     }
 
@@ -298,6 +328,7 @@ export class TranslationOrchestrator {
           activeBatchIndex: index + 1,
           status: "running" as const,
         };
+        latestJob = currentJob;
         await this.repository.saveJob(currentJob);
         args.onProgress?.(toSnapshot(currentJob));
 
@@ -308,6 +339,7 @@ export class TranslationOrchestrator {
             model: args.model,
             targetLanguage: args.targetLanguage,
             prompt: args.prompt,
+            timeoutMs: args.requestTimeoutMs,
             glossaryEntries: args.glossaryEntries ?? [],
             blocks: batch,
             signal: controller.signal,
@@ -346,6 +378,7 @@ export class TranslationOrchestrator {
             status: "running" as const,
             lastError: undefined,
           };
+          latestJob = completedJob;
           await this.repository.saveJob(completedJob);
           args.onBatchComplete?.({
             segments: completedSegments,
@@ -355,14 +388,11 @@ export class TranslationOrchestrator {
         } catch (error) {
           if (controller.signal.aborted) {
             const cancelledJob = {
-              ...baseJob,
-              completedBatches: index,
-              completedBlocks,
-              failedBlocks,
-              activeBatchIndex: index + 1,
+              ...latestJob,
               status: "cancelled" as const,
               lastError: "Translation cancelled.",
             };
+            latestJob = cancelledJob;
             await this.repository.saveJob(cancelledJob);
             args.onProgress?.(toSnapshot(cancelledJob));
             return;
@@ -393,6 +423,7 @@ export class TranslationOrchestrator {
             status: "partial" as const,
             lastError: message,
           };
+          latestJob = failedJob;
           await this.repository.saveJob(failedJob);
           args.onBatchComplete?.({
             segments: failedSegments,
@@ -412,16 +443,45 @@ export class TranslationOrchestrator {
         status: finalStatus,
         lastError: failedBlocks > 0 ? "Some blocks failed to translate." : undefined,
       };
+      latestJob = finalJob;
       await this.repository.saveJob(finalJob);
       args.onProgress?.(toSnapshot(finalJob));
     } finally {
-      this.activeControllers.delete(jobId);
+      this.activeJobs.delete(jobId);
     }
   }
 
-  cancel(jobId: string): void {
-    this.activeControllers.get(jobId)?.abort();
+  async cancel(jobId: string): Promise<boolean> {
+    const activeJob = this.activeJobs.get(jobId);
+    if (!activeJob) {
+      return false;
+    }
+
+    activeJob.controller.abort();
+    const cancelledJob = {
+      ...activeJob.getCurrentJob(),
+      status: "cancelled" as const,
+      lastError: "Translation cancelled.",
+    };
+    await this.repository.saveJob(cancelledJob);
+    activeJob.onProgress?.(toSnapshot(cancelledJob));
+    return true;
   }
+}
+
+function combineAbortSignals(...signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort();
+      break;
+    }
+    signal.addEventListener("abort", abort, { once: true });
+  }
+
+  return controller.signal;
 }
 
 function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][] {

@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type {
   BookEntityAnalysisRecord,
   BookRecord,
@@ -27,7 +27,7 @@ import {
   type GlossaryCandidateSuggestion,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
-import { sha256Hex, translationKey } from "../services/utils";
+import { resolvePath, sha256Hex, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 
 const bookEntityAnalyzer = new BookEntityAnalyzer();
@@ -35,6 +35,7 @@ const SIDEBAR_PREFERENCE_KEY = "duoreader:reader-sidebar-open";
 
 export function ReaderPage() {
   const { bookId = "", chapterId = "" } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const {
     settings,
@@ -72,6 +73,8 @@ export function ReaderPage() {
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
   const [headerHidden, setHeaderHidden] = useState(false);
+  const [translationRequested, setTranslationRequested] = useState(false);
+  const [translationStopping, setTranslationStopping] = useState(false);
 
   const currentIndex = chapters.findIndex((chapter) => chapter.chapterId === currentChapter?.chapterId);
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
@@ -317,6 +320,14 @@ export function ReaderPage() {
     lastScrollTopRef.current = 0;
     setHeaderHidden(false);
 
+    const fragment = decodeFragment(location.hash);
+    if (fragment) {
+      requestAnimationFrame(() => {
+        scrollToFragment(scrollRef.current, fragment);
+      });
+      return;
+    }
+
     const progress = restoreProgressRef.current;
     if (!progress || progress.chapterId !== currentChapter.chapterId) {
       scrollRef.current.scrollTo({ top: 0 });
@@ -329,7 +340,7 @@ export function ReaderPage() {
         top: node ? Math.max(0, node.offsetTop + progress.intraBlockOffset - 20) : 0,
       });
     });
-  }, [currentChapter]);
+  }, [currentChapter, location.hash]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -414,33 +425,103 @@ export function ReaderPage() {
     }
 
     setError(null);
+    setTranslationRequested(true);
+    setTranslationStopping(false);
     const glossaryEntries = mergeGlossaryWithAnalysis(
       await glossaryRepository.listResolvedEntries(bookId),
       bookAnalysis,
       bookId,
     );
     setResolvedGlossaryEntries(glossaryEntries);
-    await translationOrchestrator.translateChapter({
+    try {
+      await translationOrchestrator.translateChapter({
+        bookId,
+        chapterId: currentChapter.chapterId,
+        blocks: currentChapter.blocks,
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        targetLanguage: settings.targetLanguage,
+        prompt: settings.prompt,
+        promptHash,
+        requestTimeoutMs: 120_000,
+        glossaryEntries,
+        retryFailedOnly,
+        onProgress: (snapshot) => setJob(snapshot),
+        onBatchComplete: ({ segments, job: batchJob }) => {
+          setSegmentsByBlockId((current) => ({
+            ...current,
+            ...Object.fromEntries(segments.map((segment) => [segment.blockId, segment])),
+          }));
+          setJob(batchJob);
+        },
+      });
+      await reloadChapterState(currentChapter.chapterId);
+    } finally {
+      setTranslationStopping(false);
+      setTranslationRequested(false);
+    }
+  }
+
+  async function stopTranslation(): Promise<void> {
+    if (!jobId || !currentChapter || !promptHash) {
+      return;
+    }
+
+    setTranslationStopping(true);
+    setTranslationRequested(false);
+    const cancelledJobRecord: TranslationJobRecord = {
+      id: jobId,
       bookId,
       chapterId: currentChapter.chapterId,
-      blocks: currentChapter.blocks,
-      baseUrl: settings.baseUrl,
-      apiKey: settings.apiKey,
-      model: settings.model,
       targetLanguage: settings.targetLanguage,
-      prompt: settings.prompt,
-      glossaryEntries,
-      retryFailedOnly,
-      onProgress: (snapshot) => setJob(snapshot),
-      onBatchComplete: ({ segments, job: batchJob }) => {
-        setSegmentsByBlockId((current) => ({
-          ...current,
-          ...Object.fromEntries(segments.map((segment) => [segment.blockId, segment])),
-        }));
-        setJob(batchJob);
-      },
+      model: settings.model,
+      promptHash,
+      totalBatches: job?.totalBatches ?? 0,
+      completedBatches: job?.completedBatches ?? 0,
+      totalBlocks: job?.totalBlocks ?? totalTranslatableBlocks,
+      completedBlocks: job?.completedBlocks ?? 0,
+      failedBlocks: job?.failedBlocks ?? failedCount,
+      activeBatchIndex: job?.activeBatchIndex ?? 0,
+      status: "cancelled",
+      lastError: "Translation cancelled.",
+      updatedAt: new Date().toISOString(),
+    };
+    setJob(toSnapshot(cancelledJobRecord));
+    try {
+      await translationRepository.saveJob(cancelledJobRecord);
+      await translationOrchestrator.cancel(jobId);
+      await reloadChapterState(currentChapter.chapterId);
+    } finally {
+      setTranslationStopping(false);
+    }
+  }
+
+  function handleInternalLinkNavigation(rawHref: string): void {
+    if (!currentChapter) {
+      return;
+    }
+
+    const [pathPart, rawFragment = ""] = rawHref.split("#", 2);
+    const fragment = decodeURIComponent(rawFragment);
+    const resolvedHref = pathPart ? resolvePath(currentChapter.href, pathPart) : currentChapter.href;
+
+    if (stripFragment(resolvedHref) === stripFragment(currentChapter.href)) {
+      if (fragment) {
+        scrollToFragment(scrollRef.current, fragment);
+      }
+      return;
+    }
+
+    const destinationChapter = chapters.find((chapter) => stripFragment(chapter.href) === stripFragment(resolvedHref));
+    if (!destinationChapter) {
+      return;
+    }
+
+    const nextPath = `/reader/${bookId}/${encodeURIComponent(destinationChapter.chapterId)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`;
+    startTransition(() => {
+      navigate(nextPath);
     });
-    await reloadChapterState(currentChapter.chapterId);
   }
 
   async function saveBookGlossary(): Promise<void> {
@@ -664,15 +745,15 @@ export function ReaderPage() {
                   <button
                     className="button compact"
                     onClick={() => void runTranslation(false)}
-                    disabled={job?.status === "running"}
+                    disabled={job?.status === "running" || translationRequested || translationStopping}
                   >
-                    {job?.status === "running" ? "Translating…" : "Translate"}
+                    {translationStopping ? "Stopping…" : job?.status === "running" ? "Translating…" : "Translate"}
                   </button>
-                  {job?.status === "running" ? (
+                  {translationRequested || job?.status === "running" || translationStopping ? (
                     <button
                       className="button secondary compact"
-                      onClick={() => translationOrchestrator.cancel(jobId)}
-                      disabled={!jobId}
+                      onClick={() => void stopTranslation()}
+                      disabled={!jobId || translationStopping || job?.status === "cancelled"}
                     >
                       Stop
                     </button>
@@ -884,19 +965,21 @@ export function ReaderPage() {
         <div className="reader-scroll" ref={scrollRef}>
           <div className="reader-grid">
             <style>{currentChapter?.styleText ?? ""}</style>
+            <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
             {currentChapter?.blocks.map((block) => (
-              <ReaderBlock
-                key={block.blockId}
-                block={block}
+                  <ReaderBlock
+                    key={block.blockId}
+                    block={block}
                 chapterScopeId={currentChapter.chapterId}
                 bodyClassName={currentChapter.bodyClassName}
                 bodyDir={currentChapter.bodyDir}
                 bodyLang={currentChapter.bodyLang}
-                translation={segmentsByBlockId[block.blockId]}
-                activeSentenceId={activeSentenceId}
-                onSentenceEnter={setActiveSentenceId}
-                onSentenceLeave={() => setActiveSentenceId(undefined)}
-              />
+                    translation={segmentsByBlockId[block.blockId]}
+                    activeSentenceId={activeSentenceId}
+                    onSentenceEnter={setActiveSentenceId}
+                    onSentenceLeave={() => setActiveSentenceId(undefined)}
+                    onLinkActivate={handleInternalLinkNavigation}
+                  />
             ))}
           </div>
         </div>
@@ -963,6 +1046,73 @@ function writeSidebarPreference(isOpen: boolean): void {
     return;
   }
   window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(isOpen));
+}
+
+function decodeFragment(rawHash: string): string {
+  const value = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
+  if (!value) {
+    return "";
+  }
+
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function stripFragment(href: string): string {
+  return href.split("#", 1)[0];
+}
+
+function scrollToFragment(container: HTMLDivElement | null, fragment: string): void {
+  if (!container || !fragment) {
+    return;
+  }
+
+  const escaped = cssEscape(fragment);
+  const target =
+    container.querySelector<HTMLElement>(`#${escaped}`) ??
+    container.querySelector<HTMLElement>(`a[name="${escaped}"]`);
+
+  if (target) {
+    container.scrollTo({
+      top: Math.max(0, target.offsetTop - 20),
+    });
+  }
+}
+
+function buildReaderTypographyOverrides(chapterScopeId: string): string {
+  const scope = `.chapter-scope[data-chapter-scope="${chapterScopeId}"] .reader-block-html`;
+  return `
+${scope} {
+  font-size: var(--reader-font-size, 18px) !important;
+  line-height: var(--reader-line-height, 1.75) !important;
+}
+${scope} > p,
+${scope} > li,
+${scope} > div,
+${scope} > section,
+${scope} > article,
+${scope} > aside,
+${scope} > blockquote,
+${scope} > pre,
+${scope} > table,
+${scope} > figure {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+${scope} > * :not(img):not(svg):not(video):not(audio) {
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+${scope} > h1 { font-size: 1.9em !important; line-height: 1.25 !important; }
+${scope} > h2 { font-size: 1.55em !important; line-height: 1.25 !important; }
+${scope} > h3 { font-size: 1.35em !important; line-height: 1.25 !important; }
+${scope} > h4 { font-size: 1.2em !important; line-height: 1.25 !important; }
+${scope} > h5 { font-size: 1.08em !important; line-height: 1.25 !important; }
+${scope} > h6 { font-size: 1em !important; line-height: 1.25 !important; }
+`.trim();
 }
 
 function cssEscape(value: string): string {

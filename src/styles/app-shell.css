@@ -123,6 +123,27 @@ body[data-reader-header="hidden"] .reader-header-flat {
   color: var(--text);
 }
 
+.reader-block-html p,
+.reader-block-html li,
+.reader-block-html div,
+.reader-block-html section,
+.reader-block-html article,
+.reader-block-html aside,
+.reader-block-html blockquote,
+.reader-block-html pre,
+.reader-block-html table,
+.reader-block-html td,
+.reader-block-html th,
+.reader-block-html span,
+.reader-block-html a,
+.reader-block-html em,
+.reader-block-html strong,
+.reader-block-html i,
+.reader-block-html b {
+  font-size: 1em !important;
+  line-height: inherit !important;
+}
+
 .reader-block-html h1,
 .reader-block-html h2,
 .reader-block-html h3,
@@ -130,7 +151,31 @@ body[data-reader-header="hidden"] .reader-header-flat {
 .reader-block-html h5,
 .reader-block-html h6 {
   margin: 0 0 0.55em;
-  line-height: 1.25;
+  line-height: 1.25 !important;
+}
+
+.reader-block-html h1 {
+  font-size: 1.9em !important;
+}
+
+.reader-block-html h2 {
+  font-size: 1.55em !important;
+}
+
+.reader-block-html h3 {
+  font-size: 1.35em !important;
+}
+
+.reader-block-html h4 {
+  font-size: 1.2em !important;
+}
+
+.reader-block-html h5 {
+  font-size: 1.08em !important;
+}
+
+.reader-block-html h6 {
+  font-size: 1em !important;
 }
 
 .reader-block-html p,

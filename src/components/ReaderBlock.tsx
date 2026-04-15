@@ -15,6 +15,7 @@ interface ReaderBlockProps {
   activeSentenceId?: string;
   onSentenceEnter: (sentenceId: string) => void;
   onSentenceLeave: () => void;
+  onLinkActivate?: (href: string) => void;
 }
 
 export function ReaderBlock({
@@ -27,6 +28,7 @@ export function ReaderBlock({
   activeSentenceId,
   onSentenceEnter,
   onSentenceLeave,
+  onLinkActivate,
 }: ReaderBlockProps) {
   const sourceHtml = annotateSourceHtmlWithSentences(block.sourceHtml, block.sentenceIds, activeSentenceId);
   const translatedHtml = getTranslatedHtml(block, translation, activeSentenceId);
@@ -43,6 +45,18 @@ export function ReaderBlock({
     onSentenceLeave();
   };
 
+  const handleClick = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    const anchor = target.closest<HTMLAnchorElement>("a[href]");
+    const href = anchor?.getAttribute("href")?.trim();
+    if (!href || !shouldHandleInternalLink(href) || !onLinkActivate) {
+      return;
+    }
+
+    event.preventDefault();
+    onLinkActivate(href);
+  };
+
   return (
     <article className="reader-row" data-block-id={block.blockId}>
       <section
@@ -52,6 +66,7 @@ export function ReaderBlock({
         lang={bodyLang}
         onMouseOver={handleMouseOver}
         onMouseLeave={handleMouseLeave}
+        onClick={handleClick}
       >
         <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: sourceHtml }} />
       </section>
@@ -62,6 +77,7 @@ export function ReaderBlock({
         lang={bodyLang}
         onMouseOver={handleMouseOver}
         onMouseLeave={handleMouseLeave}
+        onClick={handleClick}
       >
         <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
         {translation?.status === "failed" ? (
@@ -89,4 +105,25 @@ function getTranslatedHtml(
     sentenceIds: block.sentenceIds,
     activeSentenceId,
   });
+}
+
+function shouldHandleInternalLink(href: string): boolean {
+  if (!href || href.startsWith("#")) {
+    return true;
+  }
+
+  const lower = href.toLowerCase();
+  if (
+    lower.startsWith("http:") ||
+    lower.startsWith("https:") ||
+    lower.startsWith("mailto:") ||
+    lower.startsWith("tel:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("blob:") ||
+    lower.startsWith("javascript:")
+  ) {
+    return false;
+  }
+
+  return !/^[a-z]+:/i.test(href);
 }
