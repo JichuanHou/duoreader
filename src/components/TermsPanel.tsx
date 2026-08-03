@@ -43,20 +43,35 @@ export function TermsPanel({
 
   const rows = buildTermRows(terms, conflicts);
   const dismissed = terms.filter((entry) => termStatus(entry) === "dismissed");
-  const needsAttention = rows.filter((row) => row.kind !== "confirmed").length;
+  // Only a conflict is a problem. Proposals already steer translation, so
+  // leaving one unreviewed is a valid way to skip it, not an outstanding task.
+  const conflictCount = rows.filter((row) => row.kind === "conflict").length;
+  const unreviewedCount = rows.filter((row) => termStatus(row.entry) === "proposed").length;
 
   return (
     <details className="reader-glossary-panel" open>
       <summary>
         Terms
-        {needsAttention ? <span className="term-badge">{needsAttention}</span> : null}
+        {conflictCount ? (
+          <span
+            className="term-badge"
+            title={`${conflictCount} term${conflictCount === 1 ? "" : "s"} the current translation does not follow`}
+          >
+            {conflictCount}
+          </span>
+        ) : null}
       </summary>
       <div className="reader-glossary-content">
         <div className="terms-toolbar">
           <span className="muted">
             {scanBusy
               ? `Scanning book… ${scan?.processedChunks ?? 0}/${scan?.totalChunks ?? 0}`
-              : `${rows.length} term${rows.length === 1 ? "" : "s"}`}
+              : [
+                  `${rows.length} term${rows.length === 1 ? "" : "s"}`,
+                  unreviewedCount ? `${unreviewedCount} unreviewed` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
           </span>
           <button className="button ghost compact" type="button" onClick={onScan} disabled={scanBusy}>
             {scan ? "Rescan" : "Scan book"}

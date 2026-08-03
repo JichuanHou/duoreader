@@ -341,7 +341,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+/* Let the button drop to its own line rather than squeezing into two. */
+.terms-toolbar > .muted {
+  white-space: nowrap;
+}
+
+.terms-toolbar > .button {
+  flex: none;
 }
 
 .terms-list {
