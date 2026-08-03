@@ -9,6 +9,7 @@ import type {
   ProgressRecord,
   TranslationJobRecord,
   TranslationProgressSnapshot,
+  TranslationRunMode,
   TranslationSegmentRecord,
 } from "../app/types";
 import { useAppContext } from "../app/AppContext";
@@ -81,7 +82,12 @@ export function ReaderPage() {
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
   const nextChapter = currentIndex >= 0 ? chapters[currentIndex + 1] : undefined;
   const failedCount = Object.values(segmentsByBlockId).filter((segment) => segment.status === "failed").length;
+  const translatedCount = Object.values(segmentsByBlockId).filter(
+    (segment) => segment.status === "completed" && !!segment.translatedText,
+  ).length;
   const totalTranslatableBlocks = currentChapter?.blocks.filter((block) => block.translatable).length ?? 0;
+  const translationBusy = job?.status === "running" || translationRequested || translationStopping;
+  const canRetranslate = translatedCount > 0 && !translationBusy;
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
@@ -417,12 +423,20 @@ export function ReaderPage() {
     });
   }
 
-  async function runTranslation(retryFailedOnly = false): Promise<void> {
+  async function runTranslation(mode: TranslationRunMode = "resume"): Promise<void> {
     if (!currentChapter) {
       return;
     }
     if (!settings.apiKey || !settings.baseUrl || !settings.model) {
       setError("Please configure Base URL, API key, and model in Settings before translating.");
+      return;
+    }
+    if (
+      mode === "retranslate" &&
+      !window.confirm(
+        `Retranslate "${currentChapter.title}"? Every block is sent to the model again and the current translation is replaced as results arrive.`,
+      )
+    ) {
       return;
     }
 
@@ -448,7 +462,7 @@ export function ReaderPage() {
         promptHash,
         requestTimeoutMs: 120_000,
         glossaryEntries,
-        retryFailedOnly,
+        mode,
         onProgress: (snapshot) => setJob(snapshot),
         onBatchComplete: ({ segments, job: batchJob }) => {
           setSegmentsByBlockId((current) => ({
@@ -746,12 +760,12 @@ export function ReaderPage() {
                 <div className="reader-toolbar-group reader-toolbar-translate-group">
                   <button
                     className="button compact"
-                    onClick={() => void runTranslation(false)}
-                    disabled={job?.status === "running" || translationRequested || translationStopping}
+                    onClick={() => void runTranslation("resume")}
+                    disabled={translationBusy}
                   >
                     {translationStopping ? "Stopping…" : job?.status === "running" ? "Translating…" : "Translate"}
                   </button>
-                  {translationRequested || job?.status === "running" || translationStopping ? (
+                  {translationBusy ? (
                     <button
                       className="button secondary compact"
                       onClick={() => void stopTranslation()}
@@ -760,10 +774,19 @@ export function ReaderPage() {
                       Stop
                     </button>
                   ) : null}
-                  {failedCount && job?.status !== "running" ? (
+                  {canRetranslate ? (
                     <button
                       className="button ghost compact"
-                      onClick={() => void runTranslation(true)}
+                      onClick={() => void runTranslation("retranslate")}
+                      title="Translate this chapter again, replacing the current translation"
+                    >
+                      Retranslate
+                    </button>
+                  ) : null}
+                  {failedCount && !translationBusy ? (
+                    <button
+                      className="button ghost compact"
+                      onClick={() => void runTranslation("retryFailed")}
                     >
                       Retry Failed
                     </button>

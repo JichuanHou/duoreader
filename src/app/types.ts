@@ -144,6 +144,11 @@ export interface AppSettings {
 }
 
 export type TranslationSegmentStatus = "pending" | "completed" | "failed";
+/**
+ * "resume" translates whatever is missing, "retryFailed" only the failures, and
+ * "retranslate" redoes every block even when a cached translation exists.
+ */
+export type TranslationRunMode = "resume" | "retryFailed" | "retranslate";
 export type TranslationJobStatus =
   | "idle"
   | "running"

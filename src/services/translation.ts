@@ -6,6 +6,7 @@ import type {
   TranslationBlockInput,
   TranslationJobRecord,
   TranslationProgressSnapshot,
+  TranslationRunMode,
   TranslationSegmentRecord,
 } from "../app/types";
 import { TranslationRepository } from "../storage/repositories";
@@ -43,7 +44,7 @@ interface TranslateChapterArgs {
   promptHash?: string;
   requestTimeoutMs?: number;
   glossaryEntries?: GlossaryEntry[];
-  retryFailedOnly?: boolean;
+  mode?: TranslationRunMode;
   onProgress?: (snapshot: TranslationProgressSnapshot) => void;
   onBatchComplete?: (update: TranslationBatchUpdate) => void;
 }
@@ -273,12 +274,17 @@ export class TranslationOrchestrator {
       promptHash,
     });
     const existingMap = new Map(existingSegments.map((segment) => [segment.blockId, segment]));
+    const mode = args.mode ?? "resume";
     const blocksToTranslate = allTranslatableBlocks.filter((block) => {
+      if (mode === "retranslate") {
+        return true;
+      }
+
       const existing = existingMap.get(block.blockId);
       if (!existing) {
         return true;
       }
-      if (args.retryFailedOnly) {
+      if (mode === "retryFailed") {
         return existing.status === "failed";
       }
       return existing.status !== "completed";
