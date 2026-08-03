@@ -17,6 +17,7 @@ import {
   dbGetAllByIndex,
   dbPut,
 } from "./db";
+import { selectForLanguage } from "../services/glossary";
 import { nowIso, translationKey } from "../services/utils";
 
 export class LibraryRepository {
@@ -134,40 +135,27 @@ export class TranslationRepository {
     }
   }
 
-  async listSegmentsForBookContext(input: {
-    bookId: string;
-    targetLanguage: string;
-    model: string;
-    promptHash: string;
-  }): Promise<TranslationSegmentRecord[]> {
-    const all = await dbGetAll("translationSegments");
-    return all
-      .filter(
-        (segment) =>
-          segment.bookId === input.bookId &&
-          segment.targetLanguage === input.targetLanguage &&
-          segment.model === input.model &&
-          segment.promptHash === input.promptHash,
-      )
-      .sort((left, right) => left.blockId.localeCompare(right.blockId));
-  }
 }
 
 export class GlossaryRepository {
-  async listGlobalEntries(): Promise<GlossaryEntry[]> {
+  async listGlobalEntries(targetLanguage: string): Promise<GlossaryEntry[]> {
     const entries = await dbGetAllByIndex("glossaryEntries", "scope", "global");
-    return entries.sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm));
+    return selectForLanguage(entries, targetLanguage).sort((left, right) =>
+      left.sourceTerm.localeCompare(right.sourceTerm),
+    );
   }
 
-  async listBookEntries(bookId: string): Promise<GlossaryEntry[]> {
+  async listBookEntries(bookId: string, targetLanguage: string): Promise<GlossaryEntry[]> {
     const entries = await dbGetAllByIndex("glossaryEntries", "scope_bookId", IDBKeyRange.only(["book", bookId]));
-    return entries.sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm));
+    return selectForLanguage(entries, targetLanguage).sort((left, right) =>
+      left.sourceTerm.localeCompare(right.sourceTerm),
+    );
   }
 
-  async listResolvedEntries(bookId: string): Promise<GlossaryEntry[]> {
+  async listResolvedEntries(bookId: string, targetLanguage: string): Promise<GlossaryEntry[]> {
     const [globalEntries, bookEntries] = await Promise.all([
-      this.listGlobalEntries(),
-      this.listBookEntries(bookId),
+      this.listGlobalEntries(targetLanguage),
+      this.listBookEntries(bookId, targetLanguage),
     ]);
     const merged = new Map(globalEntries.map((entry) => [entry.sourceTerm.toLowerCase(), entry]));
     for (const entry of bookEntries) {
@@ -176,10 +164,44 @@ export class GlossaryRepository {
     return Array.from(merged.values()).sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm));
   }
 
-  async replaceEntries(scope: "global" | "book", entries: GlossaryEntry[], bookId?: string): Promise<void> {
+  async saveEntry(entry: GlossaryEntry): Promise<void> {
+    await dbPut("glossaryEntries", { ...entry, updatedAt: nowIso() });
+  }
+
+  async deleteEntry(entryId: string): Promise<void> {
+    await dbDelete("glossaryEntries", entryId);
+  }
+
+  /**
+   * Writes scan results without touching terms the reader has already ruled on:
+   * a confirmed or dismissed entry keeps its wording and status.
+   */
+  async mergeProposals(entries: GlossaryEntry[]): Promise<number> {
+    let written = 0;
+    for (const entry of entries) {
+      const existing = await dbGet("glossaryEntries", entry.id);
+      if (existing && (existing.status ?? "confirmed") !== "proposed") {
+        continue;
+      }
+      await dbPut("glossaryEntries", { ...existing, ...entry, updatedAt: nowIso() });
+      written += 1;
+    }
+    return written;
+  }
+
+  /** Replaces only what the caller could see: the given scope and language. */
+  async replaceEntries(
+    scope: "global" | "book",
+    entries: GlossaryEntry[],
+    targetLanguage: string,
+    bookId?: string,
+  ): Promise<void> {
     await dbDeleteWhere(
       "glossaryEntries",
-      (entry) => entry.scope === scope && (scope === "global" ? true : entry.bookId === bookId),
+      (entry) =>
+        entry.scope === scope &&
+        (scope === "global" ? true : entry.bookId === bookId) &&
+        (!entry.targetLanguage || entry.targetLanguage === targetLanguage),
     );
     for (const entry of entries) {
       await dbPut("glossaryEntries", entry);

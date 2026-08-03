@@ -14,18 +14,14 @@ import type {
 } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { ReaderBlock } from "../components/ReaderBlock";
+import { TermsPanel } from "../components/TermsPanel";
+import { TermPopover, type TermDraft } from "../components/TermPopover";
 import {
-  appendAnalysisEntitiesToGlossaryText,
-  createGlossaryEntries,
-  mergeGlossaryWithAnalysis,
-  deriveCandidateSuggestions,
+  createTermEntry,
   detectGlossaryConflicts,
-  extractGlossaryCandidates,
-  parseGlossaryText,
-  serializeGlossaryText,
-  type GlossaryCandidate,
+  glossaryEntryId,
+  guessTargetTermInContext,
   type GlossaryConflict,
-  type GlossaryCandidateSuggestion,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
 import { PARSER_VERSION } from "../services/epub";
@@ -63,15 +59,12 @@ export function ReaderPage() {
   const [error, setError] = useState<string | null>(null);
   const [promptHash, setPromptHash] = useState("");
   const [activeSentenceId, setActiveSentenceId] = useState<string | undefined>();
-  const [bookGlossaryText, setBookGlossaryText] = useState("");
-  const [savingGlossary, setSavingGlossary] = useState(false);
+  const [bookTerms, setBookTerms] = useState<GlossaryEntry[]>([]);
   const [resolvedGlossaryEntries, setResolvedGlossaryEntries] = useState<GlossaryEntry[]>([]);
-  const [candidateTerms, setCandidateTerms] = useState<GlossaryCandidate[]>([]);
-  const [candidateSuggestions, setCandidateSuggestions] = useState<Record<string, GlossaryCandidateSuggestion>>({});
-  const [glossaryConflicts, setGlossaryConflicts] = useState<GlossaryConflict[]>([]);
-  const [bookSegmentsByBlockId, setBookSegmentsByBlockId] = useState<Record<string, TranslationSegmentRecord>>({});
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
+  const [fixingTerm, setFixingTerm] = useState<string | undefined>();
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
   const [headerHidden, setHeaderHidden] = useState(false);
@@ -88,6 +81,7 @@ export function ReaderPage() {
   const totalTranslatableBlocks = currentChapter?.blocks.filter((block) => block.translatable).length ?? 0;
   const translationBusy = job?.status === "running" || translationRequested || translationStopping;
   const canRetranslate = translatedCount > 0 && !translationBusy;
+  const glossaryConflicts = detectGlossaryConflicts(bookTerms, currentChapter, segmentsByBlockId);
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
@@ -197,67 +191,22 @@ export function ReaderPage() {
   useEffect(() => {
     let cancelled = false;
     if (!bookId) {
-      setBookGlossaryText("");
+      setBookTerms([]);
       setResolvedGlossaryEntries([]);
       setBookAnalysis(null);
       return;
     }
-    void Promise.all([
-      glossaryRepository.listBookEntries(bookId),
-      glossaryRepository.listResolvedEntries(bookId),
-      bookEntityAnalysisRepository.getAnalysis({
-        bookId,
-        targetLanguage: settings.targetLanguage,
-        model: settings.model,
-      }),
-    ]).then(([entries, resolvedEntries, analysis]) => {
+    void loadTerms().then((loaded) => {
       if (!cancelled) {
-        setBookGlossaryText(serializeGlossaryText(entries));
-        setResolvedGlossaryEntries(resolvedEntries);
-        setBookAnalysis(analysis ?? null);
+        setBookTerms(loaded.bookTerms);
+        setResolvedGlossaryEntries(loaded.resolvedEntries);
+        setBookAnalysis(loaded.analysis);
       }
     });
     return () => {
       cancelled = true;
     };
   }, [bookEntityAnalysisRepository, bookId, glossaryRepository, settings.model, settings.targetLanguage]);
-
-  useEffect(() => {
-    setCandidateTerms(extractGlossaryCandidates(chapters, resolvedGlossaryEntries));
-  }, [chapters, resolvedGlossaryEntries]);
-
-  useEffect(() => {
-    setGlossaryConflicts(detectGlossaryConflicts(resolvedGlossaryEntries, currentChapter, segmentsByBlockId));
-  }, [currentChapter, resolvedGlossaryEntries, segmentsByBlockId]);
-
-  useEffect(() => {
-    if (!bookId || !promptHash) {
-      setBookSegmentsByBlockId({});
-      return;
-    }
-
-    let cancelled = false;
-    void translationRepository
-      .listSegmentsForBookContext({
-        bookId,
-        targetLanguage: settings.targetLanguage,
-        model: settings.model,
-        promptHash,
-      })
-      .then((segments) => {
-        if (!cancelled) {
-          setBookSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [bookId, promptHash, settings.model, settings.targetLanguage, translationRepository]);
-
-  useEffect(() => {
-    setCandidateSuggestions(deriveCandidateSuggestions(candidateTerms, chapters, bookSegmentsByBlockId));
-  }, [bookSegmentsByBlockId, candidateTerms, chapters]);
 
   useEffect(() => {
     if (!currentChapter || !promptHash) {
@@ -423,7 +372,10 @@ export function ReaderPage() {
     });
   }
 
-  async function runTranslation(mode: TranslationRunMode = "resume"): Promise<void> {
+  async function runTranslation(
+    mode: TranslationRunMode = "resume",
+    options: { blockIds?: string[]; skipConfirm?: boolean } = {},
+  ): Promise<void> {
     if (!currentChapter) {
       return;
     }
@@ -433,6 +385,7 @@ export function ReaderPage() {
     }
     if (
       mode === "retranslate" &&
+      !options.skipConfirm &&
       !window.confirm(
         `Retranslate "${currentChapter.title}"? Every block is sent to the model again and the current translation is replaced as results arrive.`,
       )
@@ -443,11 +396,14 @@ export function ReaderPage() {
     setError(null);
     setTranslationRequested(true);
     setTranslationStopping(false);
-    const glossaryEntries = mergeGlossaryWithAnalysis(
-      await glossaryRepository.listResolvedEntries(bookId),
-      bookAnalysis,
-      bookId,
-    );
+
+    // A book's terms are what keep names stable, so the first translation
+    // earns them rather than making the reader remember to scan first.
+    if (!bookTerms.length && !bookAnalysis && mode !== "retranslate") {
+      await scanBook();
+    }
+
+    const glossaryEntries = await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage);
     setResolvedGlossaryEntries(glossaryEntries);
     try {
       await translationOrchestrator.translateChapter({
@@ -463,6 +419,7 @@ export function ReaderPage() {
         requestTimeoutMs: 120_000,
         glossaryEntries,
         mode,
+        onlyBlockIds: options.blockIds,
         onProgress: (snapshot) => setJob(snapshot),
         onBatchComplete: ({ segments, job: batchJob }) => {
           setSegmentsByBlockId((current) => ({
@@ -540,32 +497,70 @@ export function ReaderPage() {
     });
   }
 
-  async function saveBookGlossary(): Promise<void> {
-    setSavingGlossary(true);
-    try {
-      await glossaryRepository.replaceEntries(
-        "book",
-        createGlossaryEntries({
-          lines: parseGlossaryText(bookGlossaryText),
-          scope: "book",
-          bookId,
-          now: new Date().toISOString(),
-        }),
+  async function loadTerms(): Promise<{
+    bookTerms: GlossaryEntry[];
+    resolvedEntries: GlossaryEntry[];
+    analysis: BookEntityAnalysisRecord | null;
+  }> {
+    const [entries, resolvedEntries, analysis] = await Promise.all([
+      glossaryRepository.listBookEntries(bookId, settings.targetLanguage),
+      glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
+      bookEntityAnalysisRepository.getAnalysis({
         bookId,
-      );
-      setResolvedGlossaryEntries(await glossaryRepository.listResolvedEntries(bookId));
-    } finally {
-      setSavingGlossary(false);
-    }
+        targetLanguage: settings.targetLanguage,
+        model: settings.model,
+      }),
+    ]);
+    return { bookTerms: entries, resolvedEntries, analysis: analysis ?? null };
   }
 
-  async function analyzeBookEntities(): Promise<void> {
+  async function persistTerm(entry: GlossaryEntry): Promise<void> {
+    // Entries predating language scoping carry no language and no language in
+    // their key. Touching one adopts it into the language in effect and moves
+    // it to the canonical key, so it stops leaking into other languages.
+    const targetLanguage = entry.targetLanguage ?? settings.targetLanguage;
+    const canonicalId = glossaryEntryId(entry.scope, entry.sourceTerm, entry.bookId, targetLanguage);
+    await glossaryRepository.saveEntry({ ...entry, targetLanguage, id: canonicalId });
+    if (entry.id !== canonicalId) {
+      await glossaryRepository.deleteEntry(entry.id);
+    }
+
+    const loaded = await loadTerms();
+    setBookTerms(loaded.bookTerms);
+    setResolvedGlossaryEntries(loaded.resolvedEntries);
+  }
+
+  /** Correcting a proposal is itself an act of confirming it. */
+  async function retargetTerm(entry: GlossaryEntry, targetTerm: string): Promise<void> {
+    await persistTerm({ ...entry, targetTerm, status: "confirmed" });
+  }
+
+  async function setTermStatus(entry: GlossaryEntry, status: GlossaryEntry["status"]): Promise<void> {
+    await persistTerm({ ...entry, status });
+  }
+
+  async function pinTerm(sourceTerm: string, targetTerm: string): Promise<void> {
+    setTermDraft(null);
+    await persistTerm(
+      createTermEntry({
+        sourceTerm,
+        targetTerm,
+        bookId,
+        targetLanguage: settings.targetLanguage,
+        status: "confirmed",
+        origin: "selection",
+        now: new Date().toISOString(),
+      }),
+    );
+  }
+
+  async function scanBook(): Promise<BookEntityAnalysisRecord | null> {
     if (!bookId || !chapters.length) {
-      return;
+      return null;
     }
     if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      setError("Please configure Base URL, API key, and model in Settings before running entity analysis.");
-      return;
+      setError("Please configure Base URL, API key, and model in Settings before scanning.");
+      return null;
     }
 
     setAnalysisBusy(true);
@@ -580,92 +575,58 @@ export function ReaderPage() {
         targetLanguage: settings.targetLanguage,
         onProgress: setBookAnalysis,
       });
+      const loaded = await loadTerms();
+      setBookTerms(loaded.bookTerms);
+      setResolvedGlossaryEntries(loaded.resolvedEntries);
       setBookAnalysis(analysis);
-    } catch (analysisError) {
-      setError(analysisError instanceof Error ? analysisError.message : "Book entity analysis failed.");
+      return analysis;
+    } catch (scanError) {
+      setError(scanError instanceof Error ? scanError.message : "Book scan failed.");
+      return null;
     } finally {
       setAnalysisBusy(false);
     }
   }
 
-  async function importAnalyzedEntitiesToGlossary(): Promise<void> {
-    if (!bookAnalysis?.entities.length) {
+  /** Redoes only the blocks that ignored the agreed wording. */
+  async function fixConflict(conflict: GlossaryConflict): Promise<void> {
+    if (!currentChapter || !conflict.blockIds.length) {
       return;
     }
 
-    const nextText = appendAnalysisEntitiesToGlossaryText(bookGlossaryText, bookAnalysis.entities);
-    setBookGlossaryText(nextText);
-    setSavingGlossary(true);
+    setFixingTerm(conflict.sourceTerm);
     try {
-      await glossaryRepository.replaceEntries(
-        "book",
-        createGlossaryEntries({
-          lines: parseGlossaryText(nextText),
-          scope: "book",
-          bookId,
-          now: new Date().toISOString(),
-        }),
-        bookId,
-      );
-      setResolvedGlossaryEntries(await glossaryRepository.listResolvedEntries(bookId));
+      await runTranslation("retranslate", { blockIds: conflict.blockIds, skipConfirm: true });
     } finally {
-      setSavingGlossary(false);
+      setFixingTerm(undefined);
     }
   }
 
-  function addCandidateToGlossary(candidate: GlossaryCandidate): void {
-    const suggested = candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm;
-    const line = `${candidate.sourceTerm} = ${suggested ?? ""}`.trimEnd();
-    setBookGlossaryText((current) => {
-      const trimmed = current.trimEnd();
-      if (trimmed.includes(`${candidate.sourceTerm} =`) || trimmed.includes(`${candidate.sourceTerm} =>`)) {
-        return current;
-      }
-      return trimmed ? `${trimmed}\n${line}` : line;
-    });
-  }
-
-  async function addCandidateToGlossaryAndSave(candidate: GlossaryCandidate): Promise<void> {
-    const suggested = candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm;
-    if (!suggested) {
-      addCandidateToGlossary(candidate);
+  function handleSourceSelection(): void {
+    const selection = window.getSelection();
+    const sourceTerm = selection?.toString().trim() ?? "";
+    if (!sourceTerm || sourceTerm.length > 60 || !selection?.rangeCount) {
       return;
     }
 
-    const currentEntries = parseGlossaryText(bookGlossaryText);
-    const filtered = currentEntries.filter(
-      (entry) => entry.sourceTerm.toLowerCase() !== candidate.sourceTerm.toLowerCase(),
+    const anchor = selection.getRangeAt(0).startContainer.parentElement;
+    if (!anchor?.closest(".source-pane")) {
+      return;
+    }
+
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const existing = bookTerms.find(
+      (entry) => entry.sourceTerm.toLowerCase() === sourceTerm.toLowerCase(),
     );
-    filtered.push({
-      sourceTerm: candidate.sourceTerm,
-      targetTerm: suggested,
+    setTermDraft({
+      sourceTerm,
+      targetTerm:
+        existing?.targetTerm ??
+        guessTargetTermInContext(sourceTerm, currentChapter, segmentsByBlockId) ??
+        "",
+      x: Math.max(12, Math.min(window.innerWidth - 340, rect.left)),
+      y: rect.bottom + 8,
     });
-    const nextText = filtered
-      .sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm))
-      .map((entry) =>
-        entry.note
-          ? `${entry.sourceTerm} = ${entry.targetTerm} | ${entry.note}`
-          : `${entry.sourceTerm} = ${entry.targetTerm}`,
-      )
-      .join("\n");
-    setBookGlossaryText(nextText);
-
-    setSavingGlossary(true);
-    try {
-      await glossaryRepository.replaceEntries(
-        "book",
-        createGlossaryEntries({
-          lines: filtered,
-          scope: "book",
-          bookId,
-          now: new Date().toISOString(),
-        }),
-        bookId,
-      );
-      setResolvedGlossaryEntries(await glossaryRepository.listResolvedEntries(bookId));
-    } finally {
-      setSavingGlossary(false);
-    }
   }
 
   async function reloadChapterState(targetChapterId: string): Promise<void> {
@@ -812,158 +773,17 @@ export function ReaderPage() {
           </div>
         </div>
 
-        <details className="reader-glossary-panel">
-          <summary>Book Entity Map</summary>
-          <div className="reader-glossary-content">
-            <p className="muted">
-              Run a one-time whole-book scan before translating to build stable names, places, factions, and world terms.
-            </p>
-            <div className="glossary-card-actions">
-              <button
-                className="button secondary"
-                type="button"
-                onClick={() => void analyzeBookEntities()}
-                disabled={analysisBusy}
-              >
-                {analysisBusy || bookAnalysis?.status === "running" ? "Analyzing…" : bookAnalysis ? "Refresh Analysis" : "Analyze Book"}
-              </button>
-              {bookAnalysis?.entities.length ? (
-                <button
-                  className="button ghost"
-                  type="button"
-                  onClick={() => void importAnalyzedEntitiesToGlossary()}
-                  disabled={savingGlossary}
-                >
-                  Import Suggestions
-                </button>
-              ) : null}
-            </div>
-            {bookAnalysis?.summary ? <p className="muted">{bookAnalysis.summary}</p> : null}
-            {bookAnalysis?.lastError ? <p className="muted">{bookAnalysis.lastError}</p> : null}
-            {bookAnalysis?.processedChunks || bookAnalysis?.totalChunks ? (
-              <p className="muted">
-                {bookAnalysis.processedChunks}/{bookAnalysis.totalChunks} excerpt chunk(s) processed
-              </p>
-            ) : null}
-            {bookAnalysis?.entities.length ? (
-              bookAnalysis.entities.map((entity) => (
-                <div className="glossary-card" key={entity.sourceTerm}>
-                  <div className="glossary-card-top">
-                    <strong>{entity.sourceTerm}</strong>
-                    <span className="pill">{entity.category}</span>
-                  </div>
-                  <p className="muted">
-                    Suggested: <strong>{entity.targetTerm}</strong>
-                    {entity.confidenceHits > 1 ? ` · seen in ${entity.confidenceHits} chunk(s)` : ""}
-                  </p>
-                  {entity.summary ? <p className="muted glossary-card-sample">{entity.summary}</p> : null}
-                  {entity.aliases?.length ? (
-                    <p className="muted">Aliases: {entity.aliases.join(", ")}</p>
-                  ) : null}
-                </div>
-              ))
-            ) : (
-              <p className="muted">No saved entity analysis for this book and target language yet.</p>
-            )}
-          </div>
-        </details>
-
-        <details className="reader-glossary-panel">
-          <summary>Book Glossary</summary>
-          <div className="reader-glossary-content">
-            <textarea
-              className="textarea glossary-textarea compact"
-              value={bookGlossaryText}
-              onChange={(event) => setBookGlossaryText(event.target.value)}
-              placeholder={"Kelsier = 凯西尔\nSkaa = 司卡"}
-            />
-            <p className="muted">
-              One entry per line. Book glossary overrides matching global entries during translation.
-            </p>
-            <button className="button ghost" type="button" onClick={() => void saveBookGlossary()} disabled={savingGlossary}>
-              {savingGlossary ? "Saving…" : "Save Book Glossary"}
-            </button>
-          </div>
-        </details>
-
-        <details className="reader-glossary-panel">
-          <summary>Candidate Terms</summary>
-          <div className="reader-glossary-content">
-            {candidateTerms.length ? (
-              candidateTerms.map((candidate) => (
-                <div className="glossary-card" key={candidate.sourceTerm}>
-                  <div className="glossary-card-top">
-                    <strong>{candidate.sourceTerm}</strong>
-                    <span className="pill">{candidate.count} hits</span>
-                  </div>
-                  {candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm ? (
-                    <p className="muted">
-                      Suggested:{" "}
-                      <strong>{candidateSuggestions[candidate.sourceTerm].suggestedTargetTerm}</strong>
-                      {candidateSuggestions[candidate.sourceTerm].confidenceHits
-                        ? ` · ${candidateSuggestions[candidate.sourceTerm].confidenceHits} translated match(es)`
-                        : ""}
-                    </p>
-                  ) : (
-                    <p className="muted">No translation suggestion yet. Insert it into the glossary and fill it manually.</p>
-                  )}
-                  {candidateSuggestions[candidate.sourceTerm]?.alternatives?.length ? (
-                    <p className="muted">
-                      Alternatives: {candidateSuggestions[candidate.sourceTerm].alternatives.join(", ")}
-                    </p>
-                  ) : null}
-                  <p className="muted glossary-card-sample">{candidate.sample}</p>
-                  <div className="glossary-card-actions">
-                    <button className="button ghost" type="button" onClick={() => addCandidateToGlossary(candidate)}>
-                      {candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm
-                        ? "Insert Suggested"
-                        : "Insert Blank Entry"}
-                    </button>
-                    <button
-                      className="button secondary"
-                      type="button"
-                      onClick={() => void addCandidateToGlossaryAndSave(candidate)}
-                      disabled={savingGlossary || !candidateSuggestions[candidate.sourceTerm]?.suggestedTargetTerm}
-                    >
-                      Add & Save
-                    </button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted">No repeated proper-noun candidates detected yet.</p>
-            )}
-          </div>
-        </details>
-
-        <details className="reader-glossary-panel">
-          <summary>Consistency Check</summary>
-          <div className="reader-glossary-content">
-            {glossaryConflicts.length ? (
-              glossaryConflicts.map((conflict) => (
-                <div className="glossary-card warning" key={conflict.sourceTerm}>
-                  <div className="glossary-card-top">
-                    <strong>{conflict.sourceTerm}</strong>
-                    <span className="pill">Expected {conflict.expectedTargetTerm}</span>
-                  </div>
-                  <p className="muted">
-                    {conflict.mismatchedCount} translated block(s) in this chapter do not contain the expected glossary term.
-                  </p>
-                  {conflict.alternativeTerms.length ? (
-                    <p className="muted">Possible alternatives seen: {conflict.alternativeTerms.join(", ")}</p>
-                  ) : null}
-                  {conflict.examples.map((example, index) => (
-                    <p className="muted glossary-card-sample" key={`${conflict.sourceTerm}-${index}`}>
-                      {example}
-                    </p>
-                  ))}
-                </div>
-              ))
-            ) : (
-              <p className="muted">No glossary consistency issues detected in the current translated chapter.</p>
-            )}
-          </div>
-        </details>
+        <TermsPanel
+          terms={bookTerms}
+          conflicts={glossaryConflicts}
+          scan={bookAnalysis}
+          scanBusy={analysisBusy}
+          fixingTerm={fixingTerm}
+          onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
+          onSetStatus={(entry, status) => void setTermStatus(entry, status)}
+          onFixConflict={(conflict) => void fixConflict(conflict)}
+          onScan={() => void scanBook()}
+        />
 
         <nav className="toc-list">
           {chapters.map((chapter) => (
@@ -987,7 +807,12 @@ export function ReaderPage() {
           </section>
         )}
 
-        <div className="reader-scroll" ref={scrollRef}>
+        <div
+          className="reader-scroll"
+          ref={scrollRef}
+          onMouseUp={handleSourceSelection}
+          onMouseDown={() => setTermDraft(null)}
+        >
           <div className="reader-grid">
             <style>{currentChapter?.styleText ?? ""}</style>
             <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
@@ -1009,6 +834,14 @@ export function ReaderPage() {
           </div>
         </div>
       </section>
+
+      {termDraft ? (
+        <TermPopover
+          draft={termDraft}
+          onConfirm={(sourceTerm, targetTerm) => void pinTerm(sourceTerm, targetTerm)}
+          onDismiss={() => setTermDraft(null)}
+        />
+      ) : null}
     </div>
   );
 }

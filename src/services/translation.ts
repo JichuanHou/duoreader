@@ -45,6 +45,8 @@ interface TranslateChapterArgs {
   requestTimeoutMs?: number;
   glossaryEntries?: GlossaryEntry[];
   mode?: TranslationRunMode;
+  /** Restricts the run to these blocks, e.g. redoing only what a term conflict touched. */
+  onlyBlockIds?: string[];
   onProgress?: (snapshot: TranslationProgressSnapshot) => void;
   onBatchComplete?: (update: TranslationBatchUpdate) => void;
 }
@@ -258,8 +260,10 @@ export class TranslationOrchestrator {
     });
 
     const controller = new AbortController();
+    const scopedBlockIds = args.onlyBlockIds?.length ? new Set(args.onlyBlockIds) : undefined;
     const allTranslatableBlocks = args.blocks
       .filter((block) => block.translatable && block.sourceText.trim())
+      .filter((block) => !scopedBlockIds || scopedBlockIds.has(block.blockId))
       .map<TranslationBlockInput>((block) => ({
         blockId: block.blockId,
         kind: block.kind,

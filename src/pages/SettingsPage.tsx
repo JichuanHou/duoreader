@@ -25,9 +25,11 @@ export function SettingsPage() {
     setDraft(settings);
   }, [settings]);
 
+  // Reloads when the target language changes: the wording is language-specific,
+  // so the textarea always shows the entries for the language in effect.
   useEffect(() => {
     let cancelled = false;
-    void glossaryRepository.listGlobalEntries().then((entries) => {
+    void glossaryRepository.listGlobalEntries(settings.targetLanguage).then((entries) => {
       if (!cancelled) {
         setGlobalGlossaryText(serializeGlossaryText(entries));
       }
@@ -35,7 +37,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [glossaryRepository]);
+  }, [glossaryRepository, settings.targetLanguage]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -45,13 +47,17 @@ export function SettingsPage() {
         ...draft,
         updatedAt: new Date().toISOString(),
       });
+      // Stamped with the language the textarea was loaded under, not the one
+      // being switched to in this same submit.
       await glossaryRepository.replaceEntries(
         "global",
         createGlossaryEntries({
           lines: parseGlossaryText(globalGlossaryText),
           scope: "global",
+          targetLanguage: settings.targetLanguage,
           now: new Date().toISOString(),
         }),
+        settings.targetLanguage,
       );
       setMessage("Settings saved locally.");
     } finally {

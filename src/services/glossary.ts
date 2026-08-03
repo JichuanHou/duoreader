@@ -1,9 +1,9 @@
 import type {
-  BookEntityAnalysisRecord,
-  BookEntityRecord,
   ChapterRecord,
   GlossaryEntry,
   GlossaryScope,
+  TermOrigin,
+  TermStatus,
   TranslationSegmentRecord,
 } from "../app/types";
 
@@ -13,26 +13,19 @@ export interface ParsedGlossaryLine {
   note?: string;
 }
 
-export interface GlossaryCandidate {
-  sourceTerm: string;
-  count: number;
-  sample: string;
-}
-
-export interface GlossaryCandidateSuggestion {
-  sourceTerm: string;
-  suggestedTargetTerm?: string;
-  confidenceHits: number;
-  alternatives: string[];
-}
-
 export interface GlossaryConflict {
   sourceTerm: string;
   expectedTargetTerm: string;
   matchedCount: number;
   mismatchedCount: number;
-  alternativeTerms: string[];
-  examples: string[];
+  observedTerms: string[];
+  blockIds: string[];
+  example: string;
+}
+
+/** Entries stored before status existed were all hand-entered. */
+export function termStatus(entry: GlossaryEntry): TermStatus {
+  return entry.status ?? "confirmed";
 }
 
 export function parseGlossaryText(input: string): ParsedGlossaryLine[] {
@@ -72,6 +65,7 @@ export function createGlossaryEntries(input: {
   lines: ParsedGlossaryLine[];
   scope: GlossaryScope;
   bookId?: string;
+  targetLanguage: string;
   now: string;
 }): GlossaryEntry[] {
   const deduped = new Map<string, ParsedGlossaryLine>();
@@ -80,29 +74,95 @@ export function createGlossaryEntries(input: {
   }
 
   return Array.from(deduped.values()).map((line) => ({
-    id: glossaryEntryId(input.scope, line.sourceTerm, input.bookId),
+    id: glossaryEntryId(input.scope, line.sourceTerm, input.bookId, input.targetLanguage),
     scope: input.scope,
     bookId: input.bookId,
     sourceTerm: line.sourceTerm,
     targetTerm: line.targetTerm,
+    targetLanguage: input.targetLanguage,
     note: line.note,
+    status: "confirmed" as const,
+    origin: "manual" as const,
     updatedAt: input.now,
   }));
 }
 
-export function glossaryEntryId(scope: GlossaryScope, sourceTerm: string, bookId?: string): string {
-  const normalizedTerm = sourceTerm.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gi, "-");
-  return [scope, bookId ?? "shared", normalizedTerm].join("::");
+export function createTermEntry(input: {
+  sourceTerm: string;
+  targetTerm: string;
+  bookId: string;
+  targetLanguage: string;
+  status: TermStatus;
+  origin: TermOrigin;
+  note?: string;
+  category?: GlossaryEntry["category"];
+  aliases?: string[];
+  hits?: number;
+  now: string;
+}): GlossaryEntry {
+  return {
+    id: glossaryEntryId("book", input.sourceTerm, input.bookId, input.targetLanguage),
+    scope: "book",
+    bookId: input.bookId,
+    sourceTerm: input.sourceTerm.trim(),
+    targetTerm: input.targetTerm.trim(),
+    targetLanguage: input.targetLanguage,
+    note: input.note,
+    status: input.status,
+    origin: input.origin,
+    category: input.category,
+    aliases: input.aliases,
+    hits: input.hits,
+    updatedAt: input.now,
+  };
+}
+
+/** The language is part of the key: the same name needs a different word per language. */
+export function glossaryEntryId(
+  scope: GlossaryScope,
+  sourceTerm: string,
+  bookId: string | undefined,
+  targetLanguage: string,
+): string {
+  const normalize = (value: string) =>
+    value.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gi, "-");
+  return [scope, bookId ?? "shared", normalize(targetLanguage) || "any", normalize(sourceTerm)].join("::");
+}
+
+/**
+ * Narrows a stored set to one target language, preferring a language-tagged
+ * entry over an untagged legacy one for the same term so the two never show
+ * up as duplicate rows.
+ */
+export function selectForLanguage(entries: GlossaryEntry[], targetLanguage: string): GlossaryEntry[] {
+  const byTerm = new Map<string, GlossaryEntry>();
+  for (const entry of entries) {
+    if (entry.targetLanguage && entry.targetLanguage !== targetLanguage) {
+      continue;
+    }
+    const key = entry.sourceTerm.toLowerCase();
+    const existing = byTerm.get(key);
+    if (!existing || (!existing.targetLanguage && entry.targetLanguage)) {
+      byTerm.set(key, entry);
+    }
+  }
+  return Array.from(byTerm.values());
+}
+
+/** Only terms the reader has not rejected steer a translation. */
+export function activeGlossaryEntries(entries: GlossaryEntry[]): GlossaryEntry[] {
+  return entries.filter((entry) => termStatus(entry) !== "dismissed" && entry.targetTerm.trim());
 }
 
 export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: string[]): GlossaryEntry[] {
-  if (!entries.length) {
+  const active = activeGlossaryEntries(entries);
+  if (!active.length) {
     return [];
   }
 
   const haystack = blockTexts.join("\n").toLowerCase();
-  const relevant = entries.filter((entry) => haystack.includes(entry.sourceTerm.toLowerCase()));
-  return relevant.length ? relevant : entries.slice(0, 40);
+  const relevant = active.filter((entry) => haystack.includes(entry.sourceTerm.toLowerCase()));
+  return relevant.length ? relevant : active.slice(0, 40);
 }
 
 export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
@@ -122,155 +182,10 @@ export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
   ].join("\n");
 }
 
-export function buildGlossaryEntriesFromAnalysis(
-  analysis: BookEntityAnalysisRecord | null | undefined,
-  bookId: string,
-): GlossaryEntry[] {
-  if (!analysis?.entities.length) {
-    return [];
-  }
-
-  return analysis.entities
-    .filter((entity) => entity.targetTerm.trim())
-    .map((entity) => analysisEntityToGlossaryEntry(entity, bookId, analysis.updatedAt));
-}
-
-export function mergeGlossaryWithAnalysis(
-  glossaryEntries: GlossaryEntry[],
-  analysis: BookEntityAnalysisRecord | null | undefined,
-  bookId: string,
-): GlossaryEntry[] {
-  const merged = new Map<string, GlossaryEntry>();
-  for (const entry of buildGlossaryEntriesFromAnalysis(analysis, bookId)) {
-    merged.set(entry.sourceTerm.toLowerCase(), entry);
-  }
-  for (const entry of glossaryEntries) {
-    merged.set(entry.sourceTerm.toLowerCase(), entry);
-  }
-  return Array.from(merged.values()).sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm));
-}
-
-export function appendAnalysisEntitiesToGlossaryText(
-  currentText: string,
-  entities: BookEntityRecord[],
-): string {
-  const existing = parseGlossaryText(currentText);
-  const merged = new Map(existing.map((entry) => [entry.sourceTerm.toLowerCase(), entry]));
-
-  for (const entity of entities) {
-    if (!entity.targetTerm.trim()) {
-      continue;
-    }
-    merged.set(entity.sourceTerm.toLowerCase(), {
-      sourceTerm: entity.sourceTerm,
-      targetTerm: entity.targetTerm,
-      note: entity.summary ? `${entity.category}: ${entity.summary}` : entity.category,
-    });
-  }
-
-  return Array.from(merged.values())
-    .sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm))
-    .map((entry) =>
-      entry.note ? `${entry.sourceTerm} = ${entry.targetTerm} | ${entry.note}` : `${entry.sourceTerm} = ${entry.targetTerm}`,
-    )
-    .join("\n");
-}
-
-function analysisEntityToGlossaryEntry(
-  entity: BookEntityRecord,
-  bookId: string,
-  updatedAt: string,
-): GlossaryEntry {
-  return {
-    id: glossaryEntryId("book", entity.sourceTerm, bookId),
-    scope: "book",
-    bookId,
-    sourceTerm: entity.sourceTerm,
-    targetTerm: entity.targetTerm,
-    note: entity.summary ? `${entity.category}: ${entity.summary}` : entity.category,
-    updatedAt,
-  };
-}
-
-const SOURCE_TERM_STOPWORDS = new Set([
-  "A",
-  "An",
-  "And",
-  "As",
-  "At",
-  "But",
-  "By",
-  "For",
-  "From",
-  "He",
-  "Her",
-  "His",
-  "I",
-  "If",
-  "In",
-  "It",
-  "Its",
-  "Of",
-  "On",
-  "Or",
-  "She",
-  "The",
-  "Their",
-  "They",
-  "This",
-  "Those",
-  "To",
-  "We",
-  "You",
-  "Chapter",
-  "Part",
-  "Book",
-  "Prologue",
-  "Epilogue",
-  "Interlude",
-]);
-
-export function extractGlossaryCandidates(
-  chapters: ChapterRecord[],
-  existingEntries: GlossaryEntry[],
-): GlossaryCandidate[] {
-  const existingTerms = new Set(existingEntries.map((entry) => entry.sourceTerm.toLowerCase()));
-  const matches = new Map<string, GlossaryCandidate>();
-
-  for (const chapter of chapters) {
-    for (const block of chapter.blocks) {
-      const sourceText = block.sourceText.trim();
-      if (!sourceText) {
-        continue;
-      }
-
-      for (const sourceTerm of extractProperNouns(sourceText)) {
-        const key = sourceTerm.toLowerCase();
-        if (existingTerms.has(key)) {
-          continue;
-        }
-
-        const current = matches.get(key);
-        matches.set(key, {
-          sourceTerm,
-          count: (current?.count ?? 0) + 1,
-          sample: current?.sample ?? sourceText.slice(0, 140),
-        });
-      }
-    }
-  }
-
-  return Array.from(matches.values())
-    .filter((entry) => entry.count >= 2)
-    .sort((left, right) => {
-      if (right.count !== left.count) {
-        return right.count - left.count;
-      }
-      return left.sourceTerm.localeCompare(right.sourceTerm);
-    })
-    .slice(0, 16);
-}
-
+/**
+ * Finds terms whose translation in the current chapter ignored the agreed
+ * wording, and records which blocks to redo so the reader can fix them in place.
+ */
 export function detectGlossaryConflicts(
   entries: GlossaryEntry[],
   chapter: ChapterRecord | null,
@@ -281,11 +196,11 @@ export function detectGlossaryConflicts(
   }
 
   const findings: GlossaryConflict[] = [];
-  for (const entry of entries) {
+  for (const entry of activeGlossaryEntries(entries)) {
     let matchedCount = 0;
-    let mismatchedCount = 0;
-    const alternativeTerms = new Map<string, number>();
-    const examples: string[] = [];
+    const blockIds: string[] = [];
+    const observed = new Map<string, number>();
+    let example = "";
 
     for (const block of chapter.blocks) {
       if (!block.sourceText || !containsSourceTerm(block.sourceText, entry.sourceTerm)) {
@@ -301,19 +216,19 @@ export function detectGlossaryConflicts(
         continue;
       }
 
-      mismatchedCount += 1;
-      if (examples.length < 3) {
-        examples.push(translation.translatedText.slice(0, 140));
+      blockIds.push(block.blockId);
+      if (!example) {
+        example = translation.translatedText.slice(0, 140);
       }
 
       for (const term of extractLikelyTargetTerms(translation.translatedText)) {
         if (term !== entry.targetTerm) {
-          alternativeTerms.set(term, (alternativeTerms.get(term) ?? 0) + 1);
+          observed.set(term, (observed.get(term) ?? 0) + 1);
         }
       }
     }
 
-    if (!mismatchedCount) {
+    if (!blockIds.length) {
       continue;
     }
 
@@ -321,90 +236,54 @@ export function detectGlossaryConflicts(
       sourceTerm: entry.sourceTerm,
       expectedTargetTerm: entry.targetTerm,
       matchedCount,
-      mismatchedCount,
-      alternativeTerms: Array.from(alternativeTerms.entries())
+      mismatchedCount: blockIds.length,
+      observedTerms: Array.from(observed.entries())
         .sort((left, right) => right[1] - left[1])
         .map(([term]) => term)
         .slice(0, 3),
-      examples,
+      blockIds,
+      example,
     });
   }
 
-  return findings.sort((left, right) => right.mismatchedCount - left.mismatchedCount).slice(0, 10);
+  return findings.sort((left, right) => right.mismatchedCount - left.mismatchedCount);
 }
 
-export function deriveCandidateSuggestions(
-  candidates: GlossaryCandidate[],
-  chapters: ChapterRecord[],
+/**
+ * Best guess at how a selected source term was rendered, used to prefill the
+ * add-term popover from the translation the reader is looking at.
+ */
+export function guessTargetTermInContext(
+  sourceTerm: string,
+  chapter: ChapterRecord | null,
   segmentsByBlockId: Record<string, TranslationSegmentRecord>,
-): Record<string, GlossaryCandidateSuggestion> {
-  const suggestions: Record<string, GlossaryCandidateSuggestion> = {};
+): string | undefined {
+  if (!chapter || !sourceTerm.trim()) {
+    return undefined;
+  }
 
-  for (const candidate of candidates) {
-    const counts = new Map<string, number>();
-
-    for (const chapter of chapters) {
-      for (const block of chapter.blocks) {
-        if (!block.sourceText || !containsSourceTerm(block.sourceText, candidate.sourceTerm)) {
-          continue;
-        }
-        const translation = segmentsByBlockId[block.blockId];
-        if (!translation?.translatedText) {
-          continue;
-        }
-
-        for (const term of extractLikelyTargetTerms(translation.translatedText)) {
-          counts.set(term, (counts.get(term) ?? 0) + 1);
-        }
-      }
+  const counts = new Map<string, number>();
+  for (const block of chapter.blocks) {
+    if (!block.sourceText || !containsSourceTerm(block.sourceText, sourceTerm)) {
+      continue;
     }
-
-    const ranked = Array.from(counts.entries()).sort((left, right) => {
-      if (right[1] !== left[1]) {
-        return right[1] - left[1];
-      }
-      return left[0].localeCompare(right[0]);
-    });
-
-    suggestions[candidate.sourceTerm] = {
-      sourceTerm: candidate.sourceTerm,
-      suggestedTargetTerm: ranked[0]?.[0],
-      confidenceHits: ranked[0]?.[1] ?? 0,
-      alternatives: ranked.slice(1, 4).map(([term]) => term),
-    };
+    const translated = segmentsByBlockId[block.blockId]?.translatedText;
+    if (!translated) {
+      continue;
+    }
+    for (const term of extractLikelyTargetTerms(translated)) {
+      counts.set(term, (counts.get(term) ?? 0) + 1);
+    }
   }
 
-  return suggestions;
-}
-
-function extractProperNouns(text: string): string[] {
-  const matches = text.match(
-    /\b(?:[A-Z][a-z]+(?:['’-][A-Za-z]+)?|[A-Z]{2,})(?:\s+(?:[A-Z][a-z]+(?:['’-][A-Za-z]+)?|[A-Z]{2,}|of|the|and|de|da|van|von|IV|V|VI|VII|VIII|IX|X))*\b/g,
-  );
-  if (!matches) {
-    return [];
-  }
-
-  return matches
-    .map((term) => term.trim())
-    .filter((term) => {
-      const words = term.split(/\s+/);
-      if (!words.length) {
-        return false;
-      }
-      if (words.length === 1 && SOURCE_TERM_STOPWORDS.has(words[0])) {
-        return false;
-      }
-      if (term.length < 3) {
-        return false;
-      }
-      return true;
-    });
+  return Array.from(counts.entries()).sort((left, right) => right[1] - left[1])[0]?.[0];
 }
 
 export function containsSourceTerm(text: string, sourceTerm: string): boolean {
   const escaped = sourceTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`\\b${escaped}\\b`, "i");
+  const pattern = /^[\u4e00-\u9fff]/.test(sourceTerm)
+    ? new RegExp(escaped)
+    : new RegExp(`\\b${escaped}\\b`, "i");
   return pattern.test(text);
 }
 
@@ -414,14 +293,7 @@ export function extractLikelyTargetTerms(text: string): string[] {
   const latinTerms =
     text.match(/\b(?:[A-Z][a-z]+(?:['’-][A-Za-z]+)?)(?:\s+[A-Z][a-z]+(?:['’-][A-Za-z]+)?)*\b/g) ?? [];
 
-  const merged = new Set<string>();
-  for (const term of chineseTerms) {
-    merged.add(term);
-  }
-  for (const term of latinTerms) {
-    merged.add(term);
-  }
-  return Array.from(merged);
+  return Array.from(new Set([...chineseTerms, ...latinTerms]));
 }
 
 const COMMON_CHINESE_TERMS = new Set([

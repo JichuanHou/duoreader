@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { BookEntityAnalysisRecord, GlossaryEntry, TermStatus } from "../app/types";
+import { termStatus, type GlossaryConflict } from "../services/glossary";
+
+export type TermRowKind = "conflict" | "proposed" | "confirmed";
+
+export interface TermRow {
+  entry: GlossaryEntry;
+  kind: TermRowKind;
+  conflict?: GlossaryConflict;
+}
+
+interface TermsPanelProps {
+  terms: GlossaryEntry[];
+  conflicts: GlossaryConflict[];
+  scan: BookEntityAnalysisRecord | null;
+  scanBusy: boolean;
+  fixingTerm?: string;
+  onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
+  onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
+  onFixConflict: (conflict: GlossaryConflict) => void;
+  onScan: () => void;
+}
+
+/**
+ * The single surface for translation terminology. Everything the reader might
+ * act on — a term the last translation ignored, a term the scan proposed, a
+ * term already agreed — is one row in one list, ordered by how much it wants
+ * attention. Edits persist as they are made; there is nothing to save.
+ */
+export function TermsPanel({
+  terms,
+  conflicts,
+  scan,
+  scanBusy,
+  fixingTerm,
+  onRetarget,
+  onSetStatus,
+  onFixConflict,
+  onScan,
+}: TermsPanelProps) {
+  const [showDismissed, setShowDismissed] = useState(false);
+
+  const rows = buildTermRows(terms, conflicts);
+  const dismissed = terms.filter((entry) => termStatus(entry) === "dismissed");
+  const needsAttention = rows.filter((row) => row.kind !== "confirmed").length;
+
+  return (
+    <details className="reader-glossary-panel" open>
+      <summary>
+        Terms
+        {needsAttention ? <span className="term-badge">{needsAttention}</span> : null}
+      </summary>
+      <div className="reader-glossary-content">
+        <div className="terms-toolbar">
+          <span className="muted">
+            {scanBusy
+              ? `Scanning book… ${scan?.processedChunks ?? 0}/${scan?.totalChunks ?? 0}`
+              : `${rows.length} term${rows.length === 1 ? "" : "s"}`}
+          </span>
+          <button className="button ghost compact" type="button" onClick={onScan} disabled={scanBusy}>
+            {scan ? "Rescan" : "Scan book"}
+          </button>
+        </div>
+
+        {scan?.lastError ? <p className="muted">{scan.lastError}</p> : null}
+
+        {rows.length ? (
+          <div className="terms-list">
+            {rows.map((row) => (
+              <TermRowView
+                key={row.entry.id}
+                row={row}
+                fixing={fixingTerm === row.entry.sourceTerm}
+                onRetarget={onRetarget}
+                onSetStatus={onSetStatus}
+                onFixConflict={onFixConflict}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="muted">
+            No terms yet. Scan the book, or select a name in the text to pin its translation.
+          </p>
+        )}
+
+        {dismissed.length ? (
+          <div className="terms-dismissed">
+            <button
+              className="link-button"
+              type="button"
+              onClick={() => setShowDismissed((current) => !current)}
+            >
+              {showDismissed ? "Hide" : "Show"} {dismissed.length} dismissed
+            </button>
+            {showDismissed
+              ? dismissed.map((entry) => (
+                  <div className="term-row dismissed" key={entry.id}>
+                    <span className="term-source">{entry.sourceTerm}</span>
+                    <span className="term-target-static muted">{entry.targetTerm}</span>
+                    <button
+                      className="term-action"
+                      type="button"
+                      title="Restore"
+                      onClick={() => onSetStatus(entry, "confirmed")}
+                    >
+                      ↺
+                    </button>
+                  </div>
+                ))
+              : null}
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+interface TermRowViewProps {
+  row: TermRow;
+  fixing: boolean;
+  onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
+  onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
+  onFixConflict: (conflict: GlossaryConflict) => void;
+}
+
+function TermRowView({ row, fixing, onRetarget, onSetStatus, onFixConflict }: TermRowViewProps) {
+  const { entry, kind, conflict } = row;
+  const [draft, setDraft] = useState(entry.targetTerm);
+  // What is already stored, so Enter and the blur that follows cannot write
+  // twice and a no-op blur cannot fire a redundant save.
+  const committedRef = useRef(entry.targetTerm);
+  // Escape queues a state update but blur fires first and would otherwise
+  // commit the abandoned draft, turning "cancel" into "save".
+  const abandonRef = useRef(false);
+
+  useEffect(() => {
+    setDraft(entry.targetTerm);
+    committedRef.current = entry.targetTerm;
+  }, [entry.id, entry.targetTerm]);
+
+  const commit = (): void => {
+    if (abandonRef.current) {
+      abandonRef.current = false;
+      setDraft(committedRef.current);
+      return;
+    }
+
+    const next = draft.trim();
+    if (!next || next === committedRef.current) {
+      setDraft(committedRef.current);
+      return;
+    }
+    committedRef.current = next;
+    onRetarget(entry, next);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      // Commit explicitly: blur() does not reliably reach React's onBlur.
+      commit();
+      event.currentTarget.blur();
+    }
+    if (event.key === "Escape") {
+      abandonRef.current = true;
+      setDraft(committedRef.current);
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <div className="term-row" data-kind={kind}>
+      <span className="term-source" title={entry.note}>
+        {entry.sourceTerm}
+      </span>
+      <input
+        className="term-target"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={handleKeyDown}
+        aria-label={`Translation for ${entry.sourceTerm}`}
+      />
+      <div className="term-actions">
+        {/* Follows the term's own status, not the row kind: a proposal that is
+            also in conflict still needs a way to be accepted. */}
+        {termStatus(entry) === "proposed" ? (
+          <button
+            className="term-action"
+            type="button"
+            title="Confirm"
+            onClick={() => onSetStatus(entry, "confirmed")}
+          >
+            ✓
+          </button>
+        ) : null}
+        <button
+          className="term-action"
+          type="button"
+          title="Dismiss"
+          onClick={() => onSetStatus(entry, "dismissed")}
+        >
+          ✕
+        </button>
+      </div>
+
+      {conflict ? (
+        <div className="term-conflict">
+          <span className="muted">
+            {conflict.mismatchedCount} block{conflict.mismatchedCount === 1 ? "" : "s"} used{" "}
+            {conflict.observedTerms.length ? conflict.observedTerms.join("、") : "something else"}
+          </span>
+          <button
+            className="button ghost compact"
+            type="button"
+            onClick={() => onFixConflict(conflict)}
+            disabled={fixing}
+          >
+            {fixing ? "Fixing…" : "Fix"}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Conflicts first, then unreviewed proposals by prominence, then settled terms. */
+export function buildTermRows(terms: GlossaryEntry[], conflicts: GlossaryConflict[]): TermRow[] {
+  const conflictBySource = new Map(conflicts.map((conflict) => [conflict.sourceTerm, conflict]));
+
+  const rows = terms
+    .filter((entry) => termStatus(entry) !== "dismissed")
+    .map<TermRow>((entry) => {
+      const conflict = conflictBySource.get(entry.sourceTerm);
+      if (conflict) {
+        return { entry, kind: "conflict", conflict };
+      }
+      return { entry, kind: termStatus(entry) === "proposed" ? "proposed" : "confirmed" };
+    });
+
+  const rank: Record<TermRowKind, number> = { conflict: 0, proposed: 1, confirmed: 2 };
+  return rows.sort((left, right) => {
+    if (rank[left.kind] !== rank[right.kind]) {
+      return rank[left.kind] - rank[right.kind];
+    }
+    if (left.kind === "conflict" && right.kind === "conflict") {
+      return (right.conflict?.mismatchedCount ?? 0) - (left.conflict?.mismatchedCount ?? 0);
+    }
+    if (left.kind === "proposed" && (left.entry.hits ?? 0) !== (right.entry.hits ?? 0)) {
+      return (right.entry.hits ?? 0) - (left.entry.hits ?? 0);
+    }
+    return left.entry.sourceTerm.localeCompare(right.entry.sourceTerm);
+  });
+}

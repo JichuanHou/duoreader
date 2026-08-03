@@ -83,13 +83,33 @@ export interface SentenceToken {
 
 export type GlossaryScope = "global" | "book";
 
+/**
+ * "proposed" terms come from a scan and already steer translation; the reader
+ * only has to correct the wrong ones. "dismissed" keeps a rejected term out of
+ * the prompt without letting a later scan resurrect it. Entries written before
+ * this field existed are read as "confirmed".
+ */
+export type TermStatus = "confirmed" | "proposed" | "dismissed";
+export type TermOrigin = "manual" | "selection" | "scan";
+
 export interface GlossaryEntry {
   id: string;
   scope: GlossaryScope;
   bookId?: string;
   sourceTerm: string;
   targetTerm: string;
+  /**
+   * The language this wording is for. Entries written before this field
+   * existed carry no language and are treated as matching whatever is
+   * selected, so old glossaries keep working until they are next edited.
+   */
+  targetLanguage?: string;
   note?: string;
+  status?: TermStatus;
+  origin?: TermOrigin;
+  category?: BookEntityCategory;
+  aliases?: string[];
+  hits?: number;
   updatedAt: string;
 }
 
@@ -106,6 +126,10 @@ export interface BookEntityRecord {
 
 export type BookEntityAnalysisStatus = "idle" | "running" | "completed" | "failed";
 
+/**
+ * Progress record for a book scan. The terms it finds live in glossaryEntries
+ * as proposals, so this record is only the job, never a second term store.
+ */
 export interface BookEntityAnalysisRecord {
   id: string;
   bookId: string;
@@ -113,7 +137,7 @@ export interface BookEntityAnalysisRecord {
   model: string;
   status: BookEntityAnalysisStatus;
   summary: string;
-  entities: BookEntityRecord[];
+  termCount: number;
   processedChunks: number;
   totalChunks: number;
   lastError?: string;

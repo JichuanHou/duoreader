@@ -318,41 +318,206 @@
   margin-top: 10px;
 }
 
-.glossary-card {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 14px;
-  background: var(--panel-strong);
-  border: 1px solid var(--panel-border);
+.glossary-textarea.compact {
+  min-height: 140px;
+  font-size: 0.92rem;
 }
 
-.glossary-card.warning {
-  border-color: rgba(179, 77, 30, 0.22);
+.term-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(179, 77, 30, 0.16);
+  color: var(--text);
+  font-size: 0.75rem;
 }
 
-.glossary-card-top {
+.terms-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.glossary-card-sample {
-  margin: 0;
+.terms-list {
+  display: grid;
+  gap: 2px;
+  /* Long books produce dozens of terms; keep the chapter list reachable. */
+  max-height: 42vh;
+  overflow-y: auto;
+}
+
+/*
+ * Source and translation are stacked rather than side by side: the sidebar is
+ * only ~220px of usable width, and splitting that in two truncated both names.
+ */
+.term-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px 6px;
+  padding: 5px 6px;
+  border-radius: 10px;
+  border-left: 2px solid transparent;
   font-size: 0.9rem;
-  line-height: 1.5;
 }
 
-.glossary-card-actions {
+.term-row:hover {
+  background: var(--panel-strong);
+}
+
+.term-row[data-kind="proposed"] {
+  border-left-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.term-row[data-kind="conflict"] {
+  border-left-color: rgba(179, 77, 30, 0.65);
+  background: rgba(179, 77, 30, 0.06);
+}
+
+.term-source {
+  grid-column: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.term-arrow {
+  color: var(--muted);
+}
+
+.term-target {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.term-target:hover {
+  border-color: var(--panel-border);
+}
+
+.term-target:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--panel);
+}
+
+.term-actions {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px;
 }
 
-.glossary-textarea.compact {
-  min-height: 140px;
-  font-size: 0.92rem;
+.term-action {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+
+.term-row:hover .term-action,
+.term-action:focus-visible {
+  opacity: 1;
+}
+
+.term-action:hover {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.term-conflict {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  font-size: 0.85rem;
+}
+
+.term-conflict span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.term-row.dismissed {
+  opacity: 0.65;
+}
+
+.term-target-static {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+}
+
+.terms-dismissed {
+  display: grid;
+  gap: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.link-button {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+}
+
+.term-popover {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 330px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+.term-popover .term-target {
+  flex: 1;
+  min-width: 120px;
+  border-color: var(--panel-border);
+}
+
+.term-popover-source {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
 }
 
 .toc-list {

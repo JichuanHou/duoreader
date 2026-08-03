@@ -4,7 +4,8 @@ import type {
   BookEntityRecord,
   ChapterRecord,
 } from "../app/types";
-import { BookEntityAnalysisRepository } from "../storage/repositories";
+import { BookEntityAnalysisRepository, GlossaryRepository } from "../storage/repositories";
+import { createTermEntry } from "./glossary";
 import { nowIso } from "./utils";
 
 interface AnalyzeBookEntitiesArgs {
@@ -14,6 +15,7 @@ interface AnalyzeBookEntitiesArgs {
   apiKey: string;
   model: string;
   targetLanguage: string;
+  signal?: AbortSignal;
   onProgress?: (analysis: BookEntityAnalysisRecord) => void;
 }
 
@@ -32,6 +34,7 @@ const MAX_FINAL_ENTITIES = 24;
 
 export class BookEntityAnalyzer {
   private readonly repository = new BookEntityAnalysisRepository();
+  private readonly glossaryRepository = new GlossaryRepository();
 
   async analyzeBook(args: AnalyzeBookEntitiesArgs): Promise<BookEntityAnalysisRecord> {
     const id = analysisId(args.bookId, args.targetLanguage, args.model);
@@ -42,8 +45,8 @@ export class BookEntityAnalyzer {
       targetLanguage: args.targetLanguage,
       model: args.model,
       status: chunks.length ? "running" : "completed",
-      summary: chunks.length ? "" : "No translatable text found for entity analysis.",
-      entities: [],
+      summary: chunks.length ? "" : "No translatable text found to scan.",
+      termCount: 0,
       processedChunks: 0,
       totalChunks: chunks.length,
       updatedAt: nowIso(),
@@ -64,13 +67,19 @@ export class BookEntityAnalyzer {
           apiKey: args.apiKey,
           model: args.model,
           targetLanguage: args.targetLanguage,
+          signal: args.signal,
           chunk,
         });
         mergeChunkEntities(aggregate, extracted);
 
+        // Persist after every chunk so a slow scan is already useful, and an
+        // interrupted one still leaves behind whatever it found.
+        const entities = finalizeEntities(aggregate);
+        await this.saveProposals(args.bookId, args.targetLanguage, entities);
+
         const progressRecord: BookEntityAnalysisRecord = {
           ...initialRecord,
-          entities: finalizeEntities(aggregate),
+          termCount: entities.length,
           processedChunks: index + 1,
           totalChunks: chunks.length,
           status: "running",
@@ -82,10 +91,11 @@ export class BookEntityAnalyzer {
       }
 
       const entities = finalizeEntities(aggregate);
+      await this.saveProposals(args.bookId, args.targetLanguage, entities);
       const completedRecord: BookEntityAnalysisRecord = {
         ...initialRecord,
         status: "completed",
-        entities,
+        termCount: entities.length,
         processedChunks: chunks.length,
         totalChunks: chunks.length,
         summary: buildAnalysisSummary(entities, args.chapters.length),
@@ -98,13 +108,38 @@ export class BookEntityAnalyzer {
       const failedRecord: BookEntityAnalysisRecord = {
         ...initialRecord,
         status: "failed",
-        lastError: error instanceof Error ? error.message : "Book entity analysis failed.",
+        lastError: error instanceof Error ? error.message : "Book scan failed.",
         updatedAt: nowIso(),
       };
       await this.repository.saveAnalysis(failedRecord);
       args.onProgress?.(failedRecord);
       throw error;
     }
+  }
+
+  private async saveProposals(
+    bookId: string,
+    targetLanguage: string,
+    entities: BookEntityRecord[],
+  ): Promise<void> {
+    const now = nowIso();
+    await this.glossaryRepository.mergeProposals(
+      entities.map((entity) =>
+        createTermEntry({
+          sourceTerm: entity.sourceTerm,
+          targetTerm: entity.targetTerm,
+          bookId,
+          targetLanguage,
+          status: "proposed",
+          origin: "scan",
+          note: entity.summary || undefined,
+          category: entity.category,
+          aliases: entity.aliases,
+          hits: entity.confidenceHits,
+          now,
+        }),
+      ),
+    );
   }
 }
 
@@ -113,12 +148,14 @@ interface RequestEntityChunkArgs {
   apiKey: string;
   model: string;
   targetLanguage: string;
+  signal?: AbortSignal;
   chunk: string;
 }
 
 async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEntityRecord[]> {
   const response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
+    signal: args.signal,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${args.apiKey}`,
@@ -276,68 +313,47 @@ function buildAnalysisSummary(entities: BookEntityRecord[], chapterCount: number
   return parts.join(" ");
 }
 
+/**
+ * Samples evenly across the whole book. Walking chapters in order until the
+ * chunk budget ran out only ever covered the opening, so every character
+ * introduced after the first few chapters was invisible to the scan.
+ */
 function buildAnalysisChunks(chapters: ChapterRecord[]): string[] {
-  const chunks: string[] = [];
-  let current = "";
-
-  for (const chapter of chapters) {
-    const chapterText = [
-      `# ${chapter.title}`,
-      ...chapter.blocks
+  const texts = chapters
+    .map((chapter) =>
+      chapter.blocks
         .filter((block) => block.translatable && block.sourceText.trim())
-        .map((block) => block.sourceText.trim()),
-    ].join("\n\n");
+        .map((block) => block.sourceText.trim())
+        .join("\n\n"),
+    )
+    .filter((text) => text.trim());
 
-    if (!chapterText.trim()) {
-      continue;
-    }
-
-    if (chapterText.length > MAX_ANALYSIS_CHARS) {
-      const slices = splitLongText(chapterText, MAX_ANALYSIS_CHARS);
-      for (const slice of slices) {
-        if (chunks.length >= MAX_CHUNKS) {
-          break;
-        }
-        chunks.push(slice);
-      }
-      if (chunks.length >= MAX_CHUNKS) {
-        break;
-      }
-      current = "";
-      continue;
-    }
-
-    if (current && current.length + chapterText.length > MAX_ANALYSIS_CHARS) {
-      chunks.push(current);
-      if (chunks.length >= MAX_CHUNKS) {
-        break;
-      }
-      current = chapterText;
-    } else {
-      current = current ? `${current}\n\n${chapterText}` : chapterText;
-    }
+  if (!texts.length) {
+    return [];
   }
 
-  if (current && chunks.length < MAX_CHUNKS) {
-    chunks.push(current);
-  }
-
-  return chunks;
+  const selected = texts.length <= MAX_CHUNKS ? texts : pickEvenlySpaced(texts, MAX_CHUNKS);
+  return selected.map((text) => excerpt(text, MAX_ANALYSIS_CHARS)).filter(Boolean);
 }
 
-function splitLongText(text: string, maxChars: number): string[] {
-  const slices: string[] = [];
-  let start = 0;
-  while (start < text.length && slices.length < MAX_CHUNKS) {
-    let end = Math.min(start + maxChars, text.length);
-    const boundary = text.lastIndexOf("\n\n", end);
-    if (boundary > start + Math.floor(maxChars * 0.55)) {
-      end = boundary;
-    }
-    slices.push(text.slice(start, end).trim());
-    start = end;
+function pickEvenlySpaced<T>(items: T[], count: number): T[] {
+  const step = items.length / count;
+  const picked: T[] = [];
+  for (let index = 0; index < count; index += 1) {
+    picked.push(items[Math.min(items.length - 1, Math.floor(index * step))]);
   }
-  return slices.filter(Boolean);
+  return picked;
+}
+
+/** Trims to the budget, preferring a nearby paragraph boundary. */
+function excerpt(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text.trim();
+  }
+
+  const boundary = text.lastIndexOf("\n\n", maxChars);
+  const end = boundary > Math.floor(maxChars * 0.55) ? boundary : maxChars;
+  return text.slice(0, end).trim();
 }
 
 function normalizeCategory(value: string | undefined): BookEntityCategory {
