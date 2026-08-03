@@ -194,7 +194,7 @@ export class TranslationAdapter {
           role: "user",
           content: JSON.stringify({
             instruction:
-              "Translate each block and return a JSON object with a single 'items' array. Every item must include blockId and translatedText.",
+              "Translate each block and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved.",
             items: args.blocks,
           }),
         },

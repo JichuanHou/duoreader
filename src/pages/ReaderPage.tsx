@@ -27,6 +27,7 @@ import {
   type GlossaryCandidateSuggestion,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
+import { PARSER_VERSION } from "../services/epub";
 import { resolvePath, sha256Hex, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 
@@ -134,6 +135,7 @@ export function ReaderPage() {
         const requiresRefresh = nextChapters.some(
           (chapter) =>
             !chapter.styleText ||
+            (chapter.parserVersion ?? 0) < PARSER_VERSION ||
             chapter.blocks.some((block) => !block.tagName),
         );
 

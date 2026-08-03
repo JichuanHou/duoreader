@@ -72,6 +72,7 @@ export interface ChapterRecord {
   bodyDir?: string;
   bodyLang?: string;
   blocks: NormalizedBlock[];
+  parserVersion?: number;
 }
 
 export interface SentenceToken {

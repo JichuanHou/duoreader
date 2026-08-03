@@ -68,6 +68,15 @@ const DISCARD_TAGS = new Set([
   "LINK",
   "STYLE",
 ]);
+const STRUCTURAL_TAGS = new Set([...BLOCK_TAGS, ...CONTAINER_TAGS]);
+const NON_SPLITTABLE_TAGS = new Set(["PRE", "TABLE"]);
+const LINE_BREAK_MARKER = "\u0000";
+
+/**
+ * Bumped whenever block normalization changes shape. Chapters stored by an older
+ * parser are re-ingested from the archived EPUB blob on the next reader open.
+ */
+export const PARSER_VERSION = 2;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -326,6 +335,7 @@ async function parseChapters(
       bodyDir,
       bodyLang,
       blocks: blocks.length ? blocks : createEmptyChapter(order),
+      parserVersion: PARSER_VERSION,
     });
   }
 
@@ -562,21 +572,51 @@ async function normalizeChapter(
 
   const blocks: NormalizedBlock[] = [];
   let order = 0;
+  let pendingAnchorIds: string[] = [];
+  let lastWasSpacer = true;
+
+  const pushBlock = (block: NormalizedBlock, isSpacer = false): void => {
+    // Blank lines are kept so both panes stay visually aligned, but a run of
+    // them (or one at the very top) adds nothing.
+    if (isSpacer && lastWasSpacer) {
+      return;
+    }
+
+    blocks.push(
+      pendingAnchorIds.length
+        ? { ...block, sourceHtml: injectAnchorMarkers(block.sourceHtml, pendingAnchorIds) }
+        : block,
+    );
+    pendingAnchorIds = [];
+    lastWasSpacer = isSpacer;
+    order += 1;
+  };
+
+  const captureLeaf = (element: Element): void => {
+    for (const part of splitOnBlankLines(element)) {
+      const block = elementToBlock(part, chapterPath, order);
+      if (block) {
+        pushBlock(block, isSpacerElement(part));
+      } else {
+        pendingAnchorIds.push(...collectAnchorIds(part));
+      }
+    }
+  };
 
   const visit = async (node: Node): Promise<void> => {
     if (node.nodeType === Node.TEXT_NODE) {
-      const text = node.textContent?.trim();
+      const text = normalizeTextContent(node.textContent ?? "");
       if (text) {
         const blockId = `${chapterPath}::${order}`;
         const sentences = createSentenceTokens(blockId, text);
-        blocks.push({
+        pushBlock({
           blockId,
           kind: "p",
           tagName: "p",
           sourceHtml: `<p>${escapeHtml(text)}</p>`,
           sourceText: text,
           translatable: true,
-          order: order++,
+          order,
           sentenceIds: sentences.map((sentence) => sentence.id),
         });
       }
@@ -591,26 +631,21 @@ async function normalizeChapter(
     const tagName = element.tagName.toUpperCase();
 
     if (BLOCK_TAGS.has(tagName) || shouldCaptureContainer(element)) {
-      const block = elementToBlock(element, chapterPath, order);
-      if (block) {
-        blocks.push(block);
-        order += 1;
-      }
+      captureLeaf(element);
       return;
     }
 
     if (CONTAINER_TAGS.has(tagName)) {
+      // The container itself never becomes a block, so keep any link target it
+      // carries alive by attaching it to the next block we emit.
+      pendingAnchorIds.push(...collectOwnAnchorId(element));
       for (const child of Array.from(element.childNodes)) {
         await visit(child);
       }
       return;
     }
 
-    const block = elementToBlock(element, chapterPath, order);
-    if (block) {
-      blocks.push(block);
-      order += 1;
-    }
+    captureLeaf(element);
   };
 
   for (const child of Array.from(body.childNodes)) {
@@ -620,17 +655,159 @@ async function normalizeChapter(
   return blocks.length ? blocks : createEmptyChapter(chapterOrder);
 }
 
+/**
+ * A container is a leaf paragraph only when it holds no further structure.
+ * Converter output (Calibre in particular) marks every paragraph with a plain
+ * `<div>`, so treating any div without `<p>` children as a single block would
+ * swallow a whole chapter into one untranslatable lump.
+ */
 function shouldCaptureContainer(element: Element): boolean {
   const tagName = element.tagName.toUpperCase();
   if (!["DIV", "SECTION", "ARTICLE", "ASIDE"].includes(tagName)) {
     return false;
   }
 
-  const childElements = Array.from(element.children);
-  const hasNestedBlocks = childElements.some((child) => BLOCK_TAGS.has(child.tagName.toUpperCase()));
+  const hasStructuralChildren = Array.from(element.children).some((child) =>
+    STRUCTURAL_TAGS.has(child.tagName.toUpperCase()),
+  );
+  if (hasStructuralChildren) {
+    return false;
+  }
+
   const hasText = (element.textContent ?? "").trim().length > 0;
   const hasMedia = !!element.querySelector("img, svg, figure, image");
-  return !hasNestedBlocks && (hasText || hasMedia);
+  const hasLineBreak = !!element.querySelector("br");
+  return hasText || hasMedia || hasLineBreak;
+}
+
+/**
+ * Splits an element on blank lines (runs of two or more `<br>`), which some
+ * EPUBs use instead of paragraph markup. Each part keeps the original tag and
+ * attributes so chapter CSS still applies.
+ */
+function splitOnBlankLines(element: Element): Element[] {
+  if (NON_SPLITTABLE_TAGS.has(element.tagName.toUpperCase())) {
+    return [element];
+  }
+
+  const children = Array.from(element.childNodes);
+  const groups: Node[][] = [];
+  let current: Node[] = [];
+  let index = 0;
+
+  while (index < children.length) {
+    const node = children[index];
+    if (!isLineBreak(node)) {
+      current.push(node);
+      index += 1;
+      continue;
+    }
+
+    const run: Node[] = [];
+    let breakCount = 0;
+    while (index < children.length) {
+      const candidate = children[index];
+      if (isLineBreak(candidate)) {
+        breakCount += 1;
+      } else if (!isBlankTextNode(candidate)) {
+        break;
+      }
+      run.push(candidate);
+      index += 1;
+    }
+
+    if (breakCount >= 2 && current.some(hasRenderableContent)) {
+      groups.push(current);
+      current = [];
+      continue;
+    }
+
+    current.push(...run);
+  }
+
+  if (current.length) {
+    groups.push(current);
+  }
+
+  const parts = groups.filter((group) => group.some(hasRenderableContent));
+  if (parts.length < 2) {
+    return [element];
+  }
+
+  return parts.map((group, groupIndex) => {
+    const wrapper = element.cloneNode(false) as Element;
+    if (groupIndex > 0) {
+      wrapper.removeAttribute("id");
+    }
+    for (const node of group) {
+      wrapper.appendChild(node.cloneNode(true));
+    }
+    return wrapper;
+  });
+}
+
+function isLineBreak(node: Node): boolean {
+  return node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName.toUpperCase() === "BR";
+}
+
+function isBlankTextNode(node: Node): boolean {
+  return node.nodeType === Node.TEXT_NODE && !(node.textContent ?? "").trim();
+}
+
+function hasRenderableContent(node: Node): boolean {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return !!(node.textContent ?? "").trim();
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return false;
+  }
+  const element = node as Element;
+  return !!(element.textContent ?? "").trim() || !!element.querySelector("img, svg, image");
+}
+
+/** An element that only contributes vertical space: no text, no media, no rule. */
+function isSpacerElement(element: Element): boolean {
+  const tagName = element.tagName.toUpperCase();
+  if (tagName === "IMG" || tagName === "SVG" || tagName === "HR") {
+    return false;
+  }
+  return !(element.textContent ?? "").trim() && !element.querySelector("img, svg, figure, image");
+}
+
+function collectOwnAnchorId(element: Element): string[] {
+  const id = element.getAttribute("id");
+  return id ? [id] : [];
+}
+
+function collectAnchorIds(element: Element): string[] {
+  const ids: string[] = [];
+  for (const candidate of [element, ...Array.from(element.querySelectorAll("[id], [name]"))]) {
+    const id = candidate.getAttribute("id") ?? candidate.getAttribute("name");
+    if (id) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function injectAnchorMarkers(sourceHtml: string, anchorIds: string[]): string {
+  const document = new DOMParser().parseFromString(sourceHtml, "text/html");
+  const root = document.body.firstElementChild;
+  if (!root) {
+    return sourceHtml;
+  }
+
+  for (const id of [...anchorIds].reverse()) {
+    if (document.getElementById(id)) {
+      continue;
+    }
+    const anchor = document.createElement("a");
+    anchor.setAttribute("id", id);
+    anchor.setAttribute("data-anchor-marker", "true");
+    root.insertBefore(anchor, root.firstChild);
+  }
+
+  return root.outerHTML;
 }
 
 function elementToBlock(
@@ -640,16 +817,17 @@ function elementToBlock(
 ): NormalizedBlock | undefined {
   const blockId = `${chapterPath}::${order}`;
   const sourceHtml = element.outerHTML;
-  const sourceText = normalizeTextContent(element.textContent ?? "");
+  const sourceText = extractBlockText(element);
   const tagName = element.tagName.toLowerCase();
   const kind = resolveBlockKind(tagName);
   const hasMedia = !!element.querySelector("img, svg, figure, image") || tagName === "img" || tagName === "svg";
+  const hasLineBreak = tagName === "br" || !!element.querySelector("br");
   const translatable = kind !== "img" && kind !== "hr" && !!sourceText;
   const sentenceIds = translatable
     ? createSentenceTokens(blockId, sourceText).map((sentence) => sentence.id)
     : undefined;
 
-  if (!translatable && !hasMedia && kind !== "hr") {
+  if (!translatable && !hasMedia && !hasLineBreak && kind !== "hr") {
     return undefined;
   }
 
@@ -713,6 +891,34 @@ function resolveBlockKind(tagName: string): NormalizedBlock["kind"] {
 
 function normalizeTextContent(text: string): string {
   return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Reads a block's text with `<br>` turned into real newlines, so verse,
+ * dedications, and address blocks keep their line structure through
+ * translation. Whitespace from source formatting still collapses.
+ */
+function extractBlockText(element: Element): string {
+  return collectTextWithBreaks(element)
+    .replace(/\s+/g, " ")
+    .replace(/\s*\u0000\s*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function collectTextWithBreaks(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent ?? "";
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return "";
+  }
+
+  const element = node as Element;
+  if (element.tagName.toUpperCase() === "BR") {
+    return LINE_BREAK_MARKER;
+  }
+  return Array.from(element.childNodes).map(collectTextWithBreaks).join("");
 }
 
 async function resolveAssetUrl(rawUrl: string, basePath: string, zip: JSZip): Promise<string | undefined> {
