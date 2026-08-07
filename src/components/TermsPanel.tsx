@@ -20,6 +20,7 @@ interface TermsPanelProps {
   onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
   onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
   onFixConflict: (conflict: GlossaryConflict) => void;
+  onUseAlternate: (entry: GlossaryEntry) => void;
   onScan: () => void;
 }
 
@@ -39,6 +40,7 @@ export function TermsPanel({
   onRetarget,
   onSetStatus,
   onFixConflict,
+  onUseAlternate,
   onScan,
 }: TermsPanelProps) {
   const [showDismissed, setShowDismissed] = useState(false);
@@ -107,6 +109,7 @@ export function TermsPanel({
                 onRetarget={onRetarget}
                 onSetStatus={onSetStatus}
                 onFixConflict={onFixConflict}
+                onUseAlternate={onUseAlternate}
               />
             ))}
           </div>
@@ -154,9 +157,17 @@ interface TermRowViewProps {
   onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
   onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
   onFixConflict: (conflict: GlossaryConflict) => void;
+  onUseAlternate: (entry: GlossaryEntry) => void;
 }
 
-function TermRowView({ row, fixing, onRetarget, onSetStatus, onFixConflict }: TermRowViewProps) {
+function TermRowView({
+  row,
+  fixing,
+  onRetarget,
+  onSetStatus,
+  onFixConflict,
+  onUseAlternate,
+}: TermRowViewProps) {
   const { entry, kind, conflict } = row;
   const [draft, setDraft] = useState(entry.targetTerm);
   // What is already stored, so Enter and the blur that follows cannot write
@@ -245,6 +256,18 @@ function TermRowView({ row, fixing, onRetarget, onSetStatus, onFixConflict }: Te
           ✕
         </button>
       </div>
+
+      {/* Shown, not counted as a problem: the two sources disagree often and
+          usually harmlessly, but when they name different people this is the
+          only place that shows it. */}
+      {entry.alternateTargetTerm ? (
+        <div className="term-alternate">
+          <span className="muted">or {entry.alternateTargetTerm}</span>
+          <button className="link-button" type="button" onClick={() => onUseAlternate(entry)}>
+            use
+          </button>
+        </div>
+      ) : null}
 
       {conflict ? (
         <div className="term-conflict">

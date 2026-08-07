@@ -104,9 +104,14 @@ export class BookEntityAnalyzer {
     return this.glossaryRepository.mergeProposals(
       entities.map((entity) => {
         const match = authoritative.get(entity.sourceTerm.trim());
+        // Keep the model's reading when the lookup overrules it: it read the
+        // actual page, and only the reader can say which name was meant.
+        const overruled =
+          match && match.targetTerm !== entity.targetTerm ? entity.targetTerm : undefined;
         return createTermEntry({
           sourceTerm: entity.sourceTerm,
           targetTerm: match?.targetTerm ?? entity.targetTerm,
+          alternateTargetTerm: overruled,
           bookId,
           targetLanguage,
           status: "proposed",

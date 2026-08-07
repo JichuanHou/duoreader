@@ -35,6 +35,25 @@ export function wikidataLanguageCode(targetLanguage: string): string | undefined
   return LANGUAGE_CODES.find(([pattern]) => pattern.test(value))?.[1];
 }
 
+/**
+ * Whether the item is a name in the abstract rather than someone who bears it.
+ * "Jean" resolves to the French male given name and yields 让 — wrong sex, and
+ * an everyday verb besides; the model reading the actual page does better with
+ * a bare first name than a lookup can.
+ *
+ * Matched whole, not as a substring: a bare 名 would also fire on 著名哲学家.
+ */
+function isNameItem(description: string): boolean {
+  const value = description.trim().replace(/\s*[（(].*$/, "");
+  return (
+    /^(?:(?:male|female|unisex|masculine|feminine)\s+)?(?:given name|first name|forename|family name|surname|name)$/i.test(
+      value,
+    ) ||
+    /^(?:男性|女性|男子|女子|中性)?(?:人名|名字|名)$/.test(value) ||
+    /^(?:姓氏|地名)$/.test(value)
+  );
+}
+
 /** Negative results are cached too, so a rescan does not re-ask for fiction. */
 const cache = new Map<string, WikidataTermMatch | null>();
 
@@ -130,6 +149,14 @@ async function lookupTerm(
 
     // An entity with no label in this language echoes the source term back.
     if (label.toLowerCase() === term.toLowerCase()) {
+      cache.set(cacheKey, null);
+      return undefined;
+    }
+
+    // The item is the name itself, not a bearer of it, so its rendering says
+    // nothing about the character in this book.
+    const description = hit.description?.trim() ?? "";
+    if (isNameItem(description)) {
       cache.set(cacheKey, null);
       return undefined;
     }

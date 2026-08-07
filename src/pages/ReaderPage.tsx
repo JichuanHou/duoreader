@@ -568,6 +568,19 @@ export function ReaderPage() {
     await persistTerm({ ...entry, status });
   }
 
+  /** Swaps in the overruled rendering, keeping the other so it stays reversible. */
+  async function useAlternateTerm(entry: GlossaryEntry): Promise<void> {
+    if (!entry.alternateTargetTerm) {
+      return;
+    }
+    await persistTerm({
+      ...entry,
+      targetTerm: entry.alternateTargetTerm,
+      alternateTargetTerm: entry.targetTerm,
+      status: "confirmed",
+    });
+  }
+
   async function pinTerm(sourceTerm: string, targetTerm: string): Promise<void> {
     setTermDraft(null);
     await persistTerm(
@@ -826,6 +839,7 @@ export function ReaderPage() {
           onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
           onSetStatus={(entry, status) => void setTermStatus(entry, status)}
           onFixConflict={(conflict) => void fixConflict(conflict)}
+          onUseAlternate={(entry) => void useAlternateTerm(entry)}
           onScan={() => void scanCurrentChapter(true)}
         />
 

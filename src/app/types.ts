@@ -109,6 +109,13 @@ export interface GlossaryEntry {
   origin?: TermOrigin;
   category?: BookEntityCategory;
   aliases?: string[];
+  /**
+   * The rendering that lost. A lookup and the model reading the page can name
+   * different entities — Rollo is a Viking count to Wikidata and a psychologist
+   * in this book — and no rule tells them apart, so the loser is kept and shown
+   * rather than silently discarded.
+   */
+  alternateTargetTerm?: string;
   updatedAt: string;
 }
 

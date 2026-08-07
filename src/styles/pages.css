@@ -822,3 +822,11 @@
     max-height: none;
   }
 }
+
+.term-alternate {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.8rem;
+}

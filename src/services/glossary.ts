@@ -97,6 +97,7 @@ export function createTermEntry(input: {
   note?: string;
   category?: GlossaryEntry["category"];
   aliases?: string[];
+  alternateTargetTerm?: string;
   now: string;
 }): GlossaryEntry {
   return {
@@ -111,6 +112,7 @@ export function createTermEntry(input: {
     origin: input.origin,
     category: input.category,
     aliases: input.aliases,
+    alternateTargetTerm: input.alternateTargetTerm,
     updatedAt: input.now,
   };
 }
@@ -284,10 +286,11 @@ export function detectGlossaryConflicts(
       expectedTargetTerm: entry.targetTerm,
       matchedCount,
       mismatchedCount: blockIds.length,
-      observedTerms: Array.from(observed.entries())
-        .sort((left, right) => right[1] - left[1])
-        .map(([term]) => term)
-        .slice(0, 3),
+      // A two-character name allows an edit distance of one, which is half of
+      // it, so a window sharing either character qualifies: 望莎 out of
+      // 希望莎乐美 looks exactly like 伯莎 does. A real variant recurs;
+      // incidental ones do not, so prefer those seen more than once.
+      observedTerms: pickObservedVariants(observed),
       blockIds,
       example,
     });
@@ -489,8 +492,14 @@ export function findRenderingVariants(expected: string, text: string): string[] 
   return Array.from(found);
 }
 
+function pickObservedVariants(observed: Map<string, number>): string[] {
+  const ranked = Array.from(observed.entries()).sort((left, right) => right[1] - left[1]);
+  const repeated = ranked.filter(([, hits]) => hits > 1);
+  return (repeated.length ? repeated : ranked.slice(0, 1)).map(([term]) => term).slice(0, 3);
+}
+
 /** A variant must sit inside one phrase, not straddle a sentence boundary. */
-const SENTENCE_BREAK = /[\s。，、；：！？…—“”‘’"'()（）\[\]【】]/u;
+const SENTENCE_BREAK = /[\s·・‧、。，；：！？…—“”‘’"'()（）\[\]【】]/u;
 
 /** Every substring within the given lengths, for contrastive scoring. */
 function substrings(text: string, minLength: number, maxLength: number): Set<string> {
