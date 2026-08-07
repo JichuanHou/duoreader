@@ -90,7 +90,7 @@ export type GlossaryScope = "global" | "book";
  * this field existed are read as "confirmed".
  */
 export type TermStatus = "confirmed" | "proposed" | "dismissed";
-export type TermOrigin = "manual" | "selection" | "scan";
+export type TermOrigin = "manual" | "selection" | "scan" | "wikidata";
 
 export interface GlossaryEntry {
   id: string;
@@ -140,6 +140,8 @@ export interface BookEntityAnalysisRecord {
   termCount: number;
   processedChunks: number;
   totalChunks: number;
+  /** Chapters already mined for terms, so each is scanned at most once. */
+  scannedChapterIds?: string[];
   lastError?: string;
   updatedAt: string;
 }

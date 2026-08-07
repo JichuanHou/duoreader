@@ -432,10 +432,14 @@ export function ReaderPage() {
     setTranslationRequested(true);
     setTranslationStopping(false);
 
-    // A book's terms are what keep names stable, so the first translation
-    // earns them rather than making the reader remember to scan first.
-    if (!bookTerms.length && !bookAnalysis && mode !== "retranslate") {
-      await scanBook();
+    // Terms are what keep names stable, so a translation earns them rather
+    // than making the reader remember to scan. The whole-book pass runs once
+    // for the cast; each chapter is then mined for whoever it introduces.
+    if (mode !== "retranslate") {
+      if (!bookAnalysis) {
+        await scanBook();
+      }
+      await scanCurrentChapter();
     }
 
     const glossaryEntries = await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage);
@@ -610,6 +614,33 @@ export function ReaderPage() {
     } catch (scanError) {
       setError(scanError instanceof Error ? scanError.message : "Book scan failed.");
       return null;
+    } finally {
+      setAnalysisBusy(false);
+    }
+  }
+
+  /** Mines the chapter about to be translated for names the book pass missed. */
+  async function scanCurrentChapter(): Promise<void> {
+    if (!currentChapter || !settings.apiKey || !settings.baseUrl || !settings.model) {
+      return;
+    }
+
+    setAnalysisBusy(true);
+    try {
+      const analysis = await bookEntityAnalyzer.analyzeChapter({
+        bookId,
+        chapter: currentChapter,
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        targetLanguage: settings.targetLanguage,
+      });
+      const loaded = await loadTerms();
+      setBookTerms(loaded.bookTerms);
+      setResolvedGlossaryEntries(loaded.resolvedEntries);
+      setBookAnalysis(analysis ?? loaded.analysis);
+    } catch {
+      // A chapter scan is an optimisation; never block the translation on it.
     } finally {
       setAnalysisBusy(false);
     }

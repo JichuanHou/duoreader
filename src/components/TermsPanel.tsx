@@ -65,7 +65,11 @@ export function TermsPanel({
         <div className="terms-toolbar">
           <span className="muted">
             {scanBusy
-              ? `Scanning book… ${scan?.processedChunks ?? 0}/${scan?.totalChunks ?? 0}`
+              ? // Chunk counts belong to the whole-book pass; a chapter scan
+                // leaves the record settled and has nothing to count.
+                scan?.status === "running"
+                ? `Scanning book… ${scan.processedChunks}/${scan.totalChunks}`
+                : "Scanning chapter…"
               : [
                   `${rows.length} term${rows.length === 1 ? "" : "s"}`,
                   unreviewedCount ? `${unreviewedCount} unreviewed` : "",
@@ -188,6 +192,15 @@ function TermRowView({ row, fixing, onRetarget, onSetStatus, onFixConflict }: Te
     <div className="term-row" data-kind={kind}>
       <span className="term-source" title={entry.note}>
         {entry.sourceTerm}
+        {/* An established rendering looked up rather than guessed by the model. */}
+        {entry.origin === "wikidata" ? (
+          <span
+            className="term-origin"
+            title={entry.note ? `Wikidata — ${entry.note}` : "Translation from Wikidata"}
+          >
+            W
+          </span>
+        ) : null}
       </span>
       <input
         className="term-target"

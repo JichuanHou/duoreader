@@ -6,6 +6,7 @@ import type {
 } from "../app/types";
 import { BookEntityAnalysisRepository, GlossaryRepository } from "../storage/repositories";
 import { createTermEntry } from "./glossary";
+import { lookupAuthoritativeTerms } from "./wikidata";
 import { nowIso } from "./utils";
 
 interface AnalyzeBookEntitiesArgs {
@@ -17,6 +18,16 @@ interface AnalyzeBookEntitiesArgs {
   targetLanguage: string;
   signal?: AbortSignal;
   onProgress?: (analysis: BookEntityAnalysisRecord) => void;
+}
+
+interface AnalyzeChapterArgs {
+  bookId: string;
+  chapter: ChapterRecord;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  targetLanguage: string;
+  signal?: AbortSignal;
 }
 
 interface RawEntityCandidate {
@@ -117,28 +128,90 @@ export class BookEntityAnalyzer {
     }
   }
 
+  /**
+   * Mines a single chapter, so the term list grows as the reader advances
+   * instead of being frozen at whatever the opening sample happened to cover.
+   */
+  async analyzeChapter(args: AnalyzeChapterArgs): Promise<BookEntityAnalysisRecord | null> {
+    const id = analysisId(args.bookId, args.targetLanguage, args.model);
+    const existing = await this.repository.getAnalysis({
+      bookId: args.bookId,
+      targetLanguage: args.targetLanguage,
+      model: args.model,
+    });
+    const scanned = existing?.scannedChapterIds ?? [];
+    if (scanned.includes(args.chapter.chapterId)) {
+      return existing ?? null;
+    }
+
+    const text = args.chapter.blocks
+      .filter((block) => block.translatable && block.sourceText.trim())
+      .map((block) => block.sourceText.trim())
+      .join("\n\n");
+    if (!text.trim()) {
+      return existing ?? null;
+    }
+
+    const entities = await requestEntityChunk({
+      baseUrl: args.baseUrl,
+      apiKey: args.apiKey,
+      model: args.model,
+      targetLanguage: args.targetLanguage,
+      signal: args.signal,
+      chunk: excerpt(text, MAX_ANALYSIS_CHARS),
+    });
+    const written = await this.saveProposals(args.bookId, args.targetLanguage, entities);
+
+    const record: BookEntityAnalysisRecord = {
+      ...(existing ?? {
+        id,
+        bookId: args.bookId,
+        targetLanguage: args.targetLanguage,
+        model: args.model,
+        summary: "",
+        processedChunks: 0,
+        totalChunks: 0,
+      }),
+      status: "completed",
+      termCount: (existing?.termCount ?? 0) + written,
+      scannedChapterIds: [...scanned, args.chapter.chapterId],
+      lastError: undefined,
+      updatedAt: nowIso(),
+    };
+    await this.repository.saveAnalysis(record);
+    return record;
+  }
+
   private async saveProposals(
     bookId: string,
     targetLanguage: string,
     entities: BookEntityRecord[],
-  ): Promise<void> {
+  ): Promise<number> {
+    // Real people and places have an established rendering; prefer it over the
+    // model's guess. Fictional names miss here and keep the model's version.
+    const authoritative = await lookupAuthoritativeTerms({
+      terms: entities.map((entity) => entity.sourceTerm),
+      targetLanguage,
+    });
+
     const now = nowIso();
-    await this.glossaryRepository.mergeProposals(
-      entities.map((entity) =>
-        createTermEntry({
+    return this.glossaryRepository.mergeProposals(
+      entities.map((entity) => {
+        const match = authoritative.get(entity.sourceTerm.trim());
+        return createTermEntry({
           sourceTerm: entity.sourceTerm,
-          targetTerm: entity.targetTerm,
+          targetTerm: match?.targetTerm ?? entity.targetTerm,
           bookId,
           targetLanguage,
           status: "proposed",
-          origin: "scan",
-          note: entity.summary || undefined,
+          origin: match ? "wikidata" : "scan",
+          note: match?.description || entity.summary || undefined,
           category: entity.category,
           aliases: entity.aliases,
           hits: entity.confidenceHits,
           now,
-        }),
-      ),
+        });
+      }),
     );
   }
 }
