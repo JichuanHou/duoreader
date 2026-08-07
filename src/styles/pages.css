@@ -343,6 +343,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 8px;
+  /* Keeps the count and Rescan in reach when the list runs long. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 6px;
+  background: var(--panel);
 }
 
 /* Let the button drop to its own line rather than squeezing into two. */
@@ -354,12 +360,10 @@
   flex: none;
 }
 
+/* The chapter list no longer shares this column, so terms use the full height. */
 .terms-list {
   display: grid;
   gap: 2px;
-  /* Long books produce dozens of terms; keep the chapter list reachable. */
-  max-height: 42vh;
-  overflow-y: auto;
 }
 
 /*
@@ -528,6 +532,58 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+
+.terms-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.terms-chip:hover {
+  color: var(--text);
+}
+
+.terms-chip.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.contents-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 72px 16px 24px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.contents-panel {
+  display: grid;
+  gap: 10px;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 120px);
+  padding: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+}
+
+.contents-filter {
+  width: 100%;
+}
+
+.contents-list {
+  overflow-y: auto;
 }
 
 .toc-list {

@@ -16,6 +16,7 @@ import { useAppContext } from "../app/AppContext";
 import { ReaderBlock } from "../components/ReaderBlock";
 import { TermsPanel } from "../components/TermsPanel";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
+import { ContentsOverlay } from "../components/ContentsOverlay";
 import {
   createTermEntry,
   detectGlossaryConflicts,
@@ -65,6 +66,7 @@ export function ReaderPage() {
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
   const [fixingTerm, setFixingTerm] = useState<string | undefined>();
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
   const [headerHidden, setHeaderHidden] = useState(false);
@@ -343,6 +345,11 @@ export function ReaderPage() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Arrow keys belong to the caret while a field has focus; without this,
+      // moving the cursor inside a term or filter field jumps chapters.
+      if (isTypingTarget(event.target)) {
+        return;
+      }
       if (event.key === "ArrowLeft" && previousChapter) {
         navigateChapter(previousChapter.chapterId);
       }
@@ -687,13 +694,26 @@ export function ReaderPage() {
                   <button
                     className="icon-button compact symbol-button sidebar-symbol-button"
                     type="button"
+                    onClick={() => setContentsOpen(true)}
+                    aria-haspopup="dialog"
+                    aria-label="Contents"
+                    title="Contents"
+                  >
+                    <span aria-hidden="true">☰</span>
+                  </button>
+                  <button
+                    className={sidebarOpen ? "terms-chip active" : "terms-chip"}
+                    type="button"
                     onClick={() => setSidebarOpen((current) => !current)}
                     aria-expanded={sidebarOpen}
                     aria-controls="reader-sidebar"
-                    aria-label={sidebarOpen ? "Hide contents" : "Show contents"}
-                    title={sidebarOpen ? "Hide contents" : "Show contents"}
+                    title={sidebarOpen ? "Hide terms" : "Show terms"}
                   >
-                    <span aria-hidden="true">{sidebarOpen ? "≡" : "☰"}</span>
+                    Terms
+                    {/* Visible even with the panel closed, so a conflict still surfaces. */}
+                    {glossaryConflicts.length ? (
+                      <span className="term-badge">{glossaryConflicts.length}</span>
+                    ) : null}
                   </button>
                 </div>
 
@@ -785,18 +805,6 @@ export function ReaderPage() {
           onScan={() => void scanBook()}
         />
 
-        <nav className="toc-list">
-          {chapters.map((chapter) => (
-            <button
-              className={chapter.chapterId === currentChapter?.chapterId ? "toc-item active" : "toc-item"}
-              key={chapter.id}
-              onClick={() => navigateChapter(chapter.chapterId)}
-            >
-              <span>{chapter.order + 1}</span>
-              <span>{chapter.title}</span>
-            </button>
-          ))}
-        </nav>
       </aside>
 
       <section className="reader-main">
@@ -840,6 +848,18 @@ export function ReaderPage() {
           draft={termDraft}
           onConfirm={(sourceTerm, targetTerm) => void pinTerm(sourceTerm, targetTerm)}
           onDismiss={() => setTermDraft(null)}
+        />
+      ) : null}
+
+      {contentsOpen ? (
+        <ContentsOverlay
+          chapters={chapters}
+          currentChapterId={currentChapter?.chapterId}
+          onSelect={(nextChapterId) => {
+            setContentsOpen(false);
+            navigateChapter(nextChapterId);
+          }}
+          onClose={() => setContentsOpen(false)}
         />
       ) : null}
     </div>
@@ -890,6 +910,14 @@ function compactStatusLabel(status: TranslationProgressSnapshot["status"] | unde
     return "Idle";
   }
   return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tagName = target.tagName;
+  return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT" || target.isContentEditable;
 }
 
 function readSidebarPreference(): boolean {
