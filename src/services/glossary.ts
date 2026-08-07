@@ -154,15 +154,20 @@ export function activeGlossaryEntries(entries: GlossaryEntry[]): GlossaryEntry[]
   return entries.filter((entry) => termStatus(entry) !== "dismissed" && entry.targetTerm.trim());
 }
 
+/**
+ * Picks the terms a batch actually mentions. Uses the same matcher as the
+ * conflict check, so a term is either both enforced and verified or neither;
+ * and sends nothing when a batch mentions nothing, rather than filling the
+ * prompt with unrelated entries.
+ */
 export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: string[]): GlossaryEntry[] {
   const active = activeGlossaryEntries(entries);
   if (!active.length) {
     return [];
   }
 
-  const haystack = blockTexts.join("\n").toLowerCase();
-  const relevant = active.filter((entry) => haystack.includes(entry.sourceTerm.toLowerCase()));
-  return relevant.length ? relevant : active.slice(0, 40);
+  const haystack = blockTexts.join("\n");
+  return active.filter((entry) => containsSourceTerm(haystack, entry.sourceTerm));
 }
 
 export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
@@ -281,10 +286,15 @@ export function guessTargetTermInContext(
 
 export function containsSourceTerm(text: string, sourceTerm: string): boolean {
   const escaped = sourceTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = /^[\u4e00-\u9fff]/.test(sourceTerm)
-    ? new RegExp(escaped)
-    : new RegExp(`\\b${escaped}\\b`, "i");
-  return pattern.test(text);
+
+  // CJK runs together with no separators, so a boundary would never match.
+  if (/^[\u4e00-\u9fff]/.test(sourceTerm)) {
+    return new RegExp(escaped).test(text);
+  }
+
+  // \b only knows [A-Za-z0-9_], so a name ending in an accent (Salomé) was
+  // never found. Letter/number lookarounds treat it as the letter it is.
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(text);
 }
 
 export function extractLikelyTargetTerms(text: string): string[] {
