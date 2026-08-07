@@ -9,17 +9,6 @@ import { createTermEntry } from "./glossary";
 import { lookupAuthoritativeTerms } from "./wikidata";
 import { nowIso } from "./utils";
 
-interface AnalyzeBookEntitiesArgs {
-  bookId: string;
-  chapters: ChapterRecord[];
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  targetLanguage: string;
-  signal?: AbortSignal;
-  onProgress?: (analysis: BookEntityAnalysisRecord) => void;
-}
-
 interface AnalyzeChapterArgs {
   bookId: string;
   chapter: ChapterRecord;
@@ -28,6 +17,8 @@ interface AnalyzeChapterArgs {
   model: string;
   targetLanguage: string;
   signal?: AbortSignal;
+  /** Scans again even if this chapter was already done. */
+  force?: boolean;
 }
 
 interface RawEntityCandidate {
@@ -38,99 +29,17 @@ interface RawEntityCandidate {
   aliases?: string[];
 }
 
-const MAX_ANALYSIS_CHARS = 7000;
-const MAX_CHUNKS = 8;
-const MAX_ENTITIES_PER_CHUNK = 14;
-const MAX_FINAL_ENTITIES = 24;
+const MAX_CHAPTER_CHARS = 7000;
+const MAX_ENTITIES_PER_CHAPTER = 14;
 
 export class BookEntityAnalyzer {
   private readonly repository = new BookEntityAnalysisRepository();
   private readonly glossaryRepository = new GlossaryRepository();
 
-  async analyzeBook(args: AnalyzeBookEntitiesArgs): Promise<BookEntityAnalysisRecord> {
-    const id = analysisId(args.bookId, args.targetLanguage, args.model);
-    const chunks = buildAnalysisChunks(args.chapters);
-    const initialRecord: BookEntityAnalysisRecord = {
-      id,
-      bookId: args.bookId,
-      targetLanguage: args.targetLanguage,
-      model: args.model,
-      status: chunks.length ? "running" : "completed",
-      summary: chunks.length ? "" : "No translatable text found to scan.",
-      termCount: 0,
-      processedChunks: 0,
-      totalChunks: chunks.length,
-      updatedAt: nowIso(),
-    };
-    await this.repository.saveAnalysis(initialRecord);
-    args.onProgress?.(initialRecord);
-
-    if (!chunks.length) {
-      return initialRecord;
-    }
-
-    try {
-      const aggregate = new Map<string, AggregatedEntity>();
-
-      for (const [index, chunk] of chunks.entries()) {
-        const extracted = await requestEntityChunk({
-          baseUrl: args.baseUrl,
-          apiKey: args.apiKey,
-          model: args.model,
-          targetLanguage: args.targetLanguage,
-          signal: args.signal,
-          chunk,
-        });
-        mergeChunkEntities(aggregate, extracted);
-
-        // Persist after every chunk so a slow scan is already useful, and an
-        // interrupted one still leaves behind whatever it found.
-        const entities = finalizeEntities(aggregate);
-        await this.saveProposals(args.bookId, args.targetLanguage, entities);
-
-        const progressRecord: BookEntityAnalysisRecord = {
-          ...initialRecord,
-          termCount: entities.length,
-          processedChunks: index + 1,
-          totalChunks: chunks.length,
-          status: "running",
-          summary: "",
-          updatedAt: nowIso(),
-        };
-        await this.repository.saveAnalysis(progressRecord);
-        args.onProgress?.(progressRecord);
-      }
-
-      const entities = finalizeEntities(aggregate);
-      await this.saveProposals(args.bookId, args.targetLanguage, entities);
-      const completedRecord: BookEntityAnalysisRecord = {
-        ...initialRecord,
-        status: "completed",
-        termCount: entities.length,
-        processedChunks: chunks.length,
-        totalChunks: chunks.length,
-        summary: buildAnalysisSummary(entities, args.chapters.length),
-        updatedAt: nowIso(),
-      };
-      await this.repository.saveAnalysis(completedRecord);
-      args.onProgress?.(completedRecord);
-      return completedRecord;
-    } catch (error) {
-      const failedRecord: BookEntityAnalysisRecord = {
-        ...initialRecord,
-        status: "failed",
-        lastError: error instanceof Error ? error.message : "Book scan failed.",
-        updatedAt: nowIso(),
-      };
-      await this.repository.saveAnalysis(failedRecord);
-      args.onProgress?.(failedRecord);
-      throw error;
-    }
-  }
-
   /**
-   * Mines a single chapter, so the term list grows as the reader advances
-   * instead of being frozen at whatever the opening sample happened to cover.
+   * Mines a single chapter. Every term it finds is kept: the prompt is trimmed
+   * per batch to the terms that batch actually mentions, so a long list costs
+   * nothing and there is no ranking or cap to explain away a missing name.
    */
   async analyzeChapter(args: AnalyzeChapterArgs): Promise<BookEntityAnalysisRecord | null> {
     const id = analysisId(args.bookId, args.targetLanguage, args.model);
@@ -140,7 +49,7 @@ export class BookEntityAnalyzer {
       model: args.model,
     });
     const scanned = existing?.scannedChapterIds ?? [];
-    if (scanned.includes(args.chapter.chapterId)) {
+    if (!args.force && scanned.includes(args.chapter.chapterId)) {
       return existing ?? null;
     }
 
@@ -158,7 +67,7 @@ export class BookEntityAnalyzer {
       model: args.model,
       targetLanguage: args.targetLanguage,
       signal: args.signal,
-      chunk: excerpt(text, MAX_ANALYSIS_CHARS),
+      chunk: excerpt(text, MAX_CHAPTER_CHARS),
     });
     const written = await this.saveProposals(args.bookId, args.targetLanguage, entities);
 
@@ -168,13 +77,10 @@ export class BookEntityAnalyzer {
         bookId: args.bookId,
         targetLanguage: args.targetLanguage,
         model: args.model,
-        summary: "",
-        processedChunks: 0,
-        totalChunks: 0,
       }),
       status: "completed",
       termCount: (existing?.termCount ?? 0) + written,
-      scannedChapterIds: [...scanned, args.chapter.chapterId],
+      scannedChapterIds: Array.from(new Set([...scanned, args.chapter.chapterId])),
       lastError: undefined,
       updatedAt: nowIso(),
     };
@@ -208,7 +114,6 @@ export class BookEntityAnalyzer {
           note: match?.description || entity.summary || undefined,
           category: entity.category,
           aliases: entity.aliases,
-          hits: entity.confidenceHits,
           now,
         });
       }),
@@ -247,7 +152,7 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
             `Include only recurring or translation-critical named entities and world terms.`,
             `Each summary must be short (8 to 20 words) and factual.`,
             `Prefer stable literary translations in the target language.`,
-            `Return at most ${MAX_ENTITIES_PER_CHUNK} items.`,
+            `Return at most ${MAX_ENTITIES_PER_CHAPTER} items.`,
           ].join("\n"),
         },
         {
@@ -295,127 +200,7 @@ function normalizeEntityCandidate(candidate: RawEntityCandidate): BookEntityReco
     category: normalizeCategory(candidate.category),
     summary: candidate.summary?.trim() || "",
     aliases: candidate.aliases?.map((alias) => alias.trim()).filter(Boolean).slice(0, 6),
-    confidenceHits: 1,
   };
-}
-
-interface AggregatedEntity {
-  sourceTerm: string;
-  targetCounts: Map<string, number>;
-  categoryCounts: Map<BookEntityCategory, number>;
-  summaryCounts: Map<string, number>;
-  aliasCounts: Map<string, number>;
-  confidenceHits: number;
-}
-
-function mergeChunkEntities(store: Map<string, AggregatedEntity>, items: BookEntityRecord[]): void {
-  for (const item of items) {
-    const key = item.sourceTerm.toLowerCase();
-    const existing = store.get(key) ?? {
-      sourceTerm: item.sourceTerm,
-      targetCounts: new Map<string, number>(),
-      categoryCounts: new Map<BookEntityCategory, number>(),
-      summaryCounts: new Map<string, number>(),
-      aliasCounts: new Map<string, number>(),
-      confidenceHits: 0,
-    };
-
-    existing.sourceTerm = preferredSourceTerm(existing.sourceTerm, item.sourceTerm);
-    existing.targetCounts.set(item.targetTerm, (existing.targetCounts.get(item.targetTerm) ?? 0) + 1);
-    existing.categoryCounts.set(item.category, (existing.categoryCounts.get(item.category) ?? 0) + 1);
-    if (item.summary) {
-      existing.summaryCounts.set(item.summary, (existing.summaryCounts.get(item.summary) ?? 0) + 1);
-    }
-    for (const alias of item.aliases ?? []) {
-      existing.aliasCounts.set(alias, (existing.aliasCounts.get(alias) ?? 0) + 1);
-    }
-    existing.confidenceHits += 1;
-    store.set(key, existing);
-  }
-}
-
-function finalizeEntities(store: Map<string, AggregatedEntity>): BookEntityRecord[] {
-  return Array.from(store.values())
-    .map<BookEntityRecord>((entity) => ({
-      sourceTerm: entity.sourceTerm,
-      targetTerm: pickMostFrequent(entity.targetCounts) ?? "",
-      category: pickMostFrequent(entity.categoryCounts) ?? "other",
-      summary: pickMostFrequent(entity.summaryCounts) ?? "",
-      aliases: Array.from(entity.aliasCounts.entries())
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-        .map(([alias]) => alias)
-        .slice(0, 5),
-      confidenceHits: entity.confidenceHits,
-    }))
-    .filter((entity) => entity.targetTerm)
-    .sort((left, right) => {
-      if (right.confidenceHits !== left.confidenceHits) {
-        return right.confidenceHits - left.confidenceHits;
-      }
-      return left.sourceTerm.localeCompare(right.sourceTerm);
-    })
-    .slice(0, MAX_FINAL_ENTITIES);
-}
-
-function buildAnalysisSummary(entities: BookEntityRecord[], chapterCount: number): string {
-  if (!entities.length) {
-    return "No recurring entities were detected yet.";
-  }
-
-  const byCategory = new Map<BookEntityCategory, BookEntityRecord[]>();
-  for (const entity of entities) {
-    const list = byCategory.get(entity.category) ?? [];
-    list.push(entity);
-    byCategory.set(entity.category, list);
-  }
-
-  const people = (byCategory.get("person") ?? []).slice(0, 4).map((entity) => entity.sourceTerm);
-  const places = (byCategory.get("place") ?? []).slice(0, 3).map((entity) => entity.sourceTerm);
-  const orgs = (byCategory.get("organization") ?? []).slice(0, 3).map((entity) => entity.sourceTerm);
-
-  const parts = [`Detected ${entities.length} recurring translation entities across ${chapterCount} chapters.`];
-  if (people.length) {
-    parts.push(`Key people: ${people.join(", ")}.`);
-  }
-  if (places.length) {
-    parts.push(`Key places: ${places.join(", ")}.`);
-  }
-  if (orgs.length) {
-    parts.push(`Key groups: ${orgs.join(", ")}.`);
-  }
-  return parts.join(" ");
-}
-
-/**
- * Samples evenly across the whole book. Walking chapters in order until the
- * chunk budget ran out only ever covered the opening, so every character
- * introduced after the first few chapters was invisible to the scan.
- */
-function buildAnalysisChunks(chapters: ChapterRecord[]): string[] {
-  const texts = chapters
-    .map((chapter) =>
-      chapter.blocks
-        .filter((block) => block.translatable && block.sourceText.trim())
-        .map((block) => block.sourceText.trim())
-        .join("\n\n"),
-    )
-    .filter((text) => text.trim());
-
-  if (!texts.length) {
-    return [];
-  }
-
-  const selected = texts.length <= MAX_CHUNKS ? texts : pickEvenlySpaced(texts, MAX_CHUNKS);
-  return selected.map((text) => excerpt(text, MAX_ANALYSIS_CHARS)).filter(Boolean);
-}
-
-function pickEvenlySpaced<T>(items: T[], count: number): T[] {
-  const step = items.length / count;
-  const picked: T[] = [];
-  for (let index = 0; index < count; index += 1) {
-    picked.push(items[Math.min(items.length - 1, Math.floor(index * step))]);
-  }
-  return picked;
 }
 
 /** Trims to the budget, preferring a nearby paragraph boundary. */
@@ -450,17 +235,6 @@ function normalizeCategory(value: string | undefined): BookEntityCategory {
     default:
       return "other";
   }
-}
-
-function pickMostFrequent<T>(counts: Map<T, number>): T | undefined {
-  return Array.from(counts.entries()).sort((left, right) => right[1] - left[1])[0]?.[0];
-}
-
-function preferredSourceTerm(current: string, incoming: string): string {
-  if (incoming.length > current.length) {
-    return incoming;
-  }
-  return current;
 }
 
 function contentToText(

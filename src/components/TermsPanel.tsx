@@ -65,11 +65,7 @@ export function TermsPanel({
         <div className="terms-toolbar">
           <span className="muted">
             {scanBusy
-              ? // Chunk counts belong to the whole-book pass; a chapter scan
-                // leaves the record settled and has nothing to count.
-                scan?.status === "running"
-                ? `Scanning book… ${scan.processedChunks}/${scan.totalChunks}`
-                : "Scanning chapter…"
+              ? "Scanning chapter…"
               : [
                   `${rows.length} term${rows.length === 1 ? "" : "s"}`,
                   unreviewedCount ? `${unreviewedCount} unreviewed` : "",
@@ -78,7 +74,7 @@ export function TermsPanel({
                   .join(" · ")}
           </span>
           <button className="button ghost compact" type="button" onClick={onScan} disabled={scanBusy}>
-            {scan ? "Rescan" : "Scan book"}
+            {scanBusy ? "Scanning…" : "Rescan chapter"}
           </button>
         </div>
 
@@ -99,7 +95,7 @@ export function TermsPanel({
           </div>
         ) : (
           <p className="muted">
-            No terms yet. Scan the book, or select a name in the text to pin its translation.
+            No terms yet. They are collected when you translate a chapter; you can also select a name in the text to pin its translation.
           </p>
         )}
 
@@ -274,9 +270,6 @@ export function buildTermRows(terms: GlossaryEntry[], conflicts: GlossaryConflic
     }
     if (left.kind === "conflict" && right.kind === "conflict") {
       return (right.conflict?.mismatchedCount ?? 0) - (left.conflict?.mismatchedCount ?? 0);
-    }
-    if (left.kind === "proposed" && (left.entry.hits ?? 0) !== (right.entry.hits ?? 0)) {
-      return (right.entry.hits ?? 0) - (left.entry.hits ?? 0);
     }
     return left.entry.sourceTerm.localeCompare(right.entry.sourceTerm);
   });

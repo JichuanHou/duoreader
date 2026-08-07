@@ -97,7 +97,6 @@ export function createTermEntry(input: {
   note?: string;
   category?: GlossaryEntry["category"];
   aliases?: string[];
-  hits?: number;
   now: string;
 }): GlossaryEntry {
   return {
@@ -112,7 +111,6 @@ export function createTermEntry(input: {
     origin: input.origin,
     category: input.category,
     aliases: input.aliases,
-    hits: input.hits,
     updatedAt: input.now,
   };
 }

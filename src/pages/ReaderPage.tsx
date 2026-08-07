@@ -433,12 +433,8 @@ export function ReaderPage() {
     setTranslationStopping(false);
 
     // Terms are what keep names stable, so a translation earns them rather
-    // than making the reader remember to scan. The whole-book pass runs once
-    // for the cast; each chapter is then mined for whoever it introduces.
+    // than making the reader remember to scan first.
     if (mode !== "retranslate") {
-      if (!bookAnalysis) {
-        await scanBook();
-      }
       await scanCurrentChapter();
     }
 
@@ -585,43 +581,16 @@ export function ReaderPage() {
     );
   }
 
-  async function scanBook(): Promise<BookEntityAnalysisRecord | null> {
-    if (!bookId || !chapters.length) {
-      return null;
+  /**
+   * Mines the chapter for terms. Runs before translating it, so its names are
+   * settled before any of its text is sent.
+   */
+  async function scanCurrentChapter(force = false): Promise<void> {
+    if (!currentChapter) {
+      return;
     }
     if (!settings.apiKey || !settings.baseUrl || !settings.model) {
       setError("Please configure Base URL, API key, and model in Settings before scanning.");
-      return null;
-    }
-
-    setAnalysisBusy(true);
-    setError(null);
-    try {
-      const analysis = await bookEntityAnalyzer.analyzeBook({
-        bookId,
-        chapters,
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        targetLanguage: settings.targetLanguage,
-        onProgress: setBookAnalysis,
-      });
-      const loaded = await loadTerms();
-      setBookTerms(loaded.bookTerms);
-      setResolvedGlossaryEntries(loaded.resolvedEntries);
-      setBookAnalysis(analysis);
-      return analysis;
-    } catch (scanError) {
-      setError(scanError instanceof Error ? scanError.message : "Book scan failed.");
-      return null;
-    } finally {
-      setAnalysisBusy(false);
-    }
-  }
-
-  /** Mines the chapter about to be translated for names the book pass missed. */
-  async function scanCurrentChapter(): Promise<void> {
-    if (!currentChapter || !settings.apiKey || !settings.baseUrl || !settings.model) {
       return;
     }
 
@@ -634,6 +603,7 @@ export function ReaderPage() {
         apiKey: settings.apiKey,
         model: settings.model,
         targetLanguage: settings.targetLanguage,
+        force,
       });
       const loaded = await loadTerms();
       setBookTerms(loaded.bookTerms);
@@ -853,7 +823,7 @@ export function ReaderPage() {
           onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
           onSetStatus={(entry, status) => void setTermStatus(entry, status)}
           onFixConflict={(conflict) => void fixConflict(conflict)}
-          onScan={() => void scanBook()}
+          onScan={() => void scanCurrentChapter(true)}
         />
 
       </aside>

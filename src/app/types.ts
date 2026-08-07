@@ -109,7 +109,6 @@ export interface GlossaryEntry {
   origin?: TermOrigin;
   category?: BookEntityCategory;
   aliases?: string[];
-  hits?: number;
   updatedAt: string;
 }
 
@@ -121,13 +120,12 @@ export interface BookEntityRecord {
   category: BookEntityCategory;
   summary: string;
   aliases?: string[];
-  confidenceHits: number;
 }
 
 export type BookEntityAnalysisStatus = "idle" | "running" | "completed" | "failed";
 
 /**
- * Progress record for a book scan. The terms it finds live in glossaryEntries
+ * Bookkeeping for term scanning. The terms themselves live in glossaryEntries
  * as proposals, so this record is only the job, never a second term store.
  */
 export interface BookEntityAnalysisRecord {
@@ -136,10 +134,7 @@ export interface BookEntityAnalysisRecord {
   targetLanguage: string;
   model: string;
   status: BookEntityAnalysisStatus;
-  summary: string;
   termCount: number;
-  processedChunks: number;
-  totalChunks: number;
   /** Chapters already mined for terms, so each is scanned at most once. */
   scannedChapterIds?: string[];
   lastError?: string;
