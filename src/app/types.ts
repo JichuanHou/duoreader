@@ -237,7 +237,8 @@ export interface TranslationProgressSnapshot {
 }
 
 export interface TranslationBatchUpdate {
-  segments: TranslationSegmentRecord[];
+  /** Present only when a batch just landed; progress-only ticks omit it. */
+  segments?: TranslationSegmentRecord[];
   job: TranslationProgressSnapshot;
 }
 

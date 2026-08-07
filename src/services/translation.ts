@@ -47,9 +47,13 @@ interface TranslateChapterArgs {
   mode?: TranslationRunMode;
   /** Restricts the run to these blocks, e.g. redoing only what a term conflict touched. */
   onlyBlockIds?: string[];
-  onProgress?: (snapshot: TranslationProgressSnapshot) => void;
-  onBatchComplete?: (update: TranslationBatchUpdate) => void;
 }
+
+/**
+ * Progress belongs to the job, not to whoever started it. A view that unmounts
+ * mid-run and comes back can reattach by key and keep receiving updates.
+ */
+export type TranslationListener = (update: TranslationBatchUpdate) => void;
 
 const MAX_BATCH_CHARS = 2400;
 const TRANSLATION_REQUEST_TIMEOUT_MS = 120_000;
@@ -245,9 +249,39 @@ export class TranslationOrchestrator {
     {
       controller: AbortController;
       getCurrentJob: () => TranslationJobRecord;
-      onProgress?: (snapshot: TranslationProgressSnapshot) => void;
     }
   >();
+  private readonly listeners = new Map<string, Set<TranslationListener>>();
+
+  /** Attaches to a job by key; returns the unsubscribe. Safe before it starts. */
+  subscribe(jobId: string, listener: TranslationListener): () => void {
+    const existing = this.listeners.get(jobId) ?? new Set<TranslationListener>();
+    existing.add(listener);
+    this.listeners.set(jobId, existing);
+
+    return () => {
+      const current = this.listeners.get(jobId);
+      if (!current) {
+        return;
+      }
+      current.delete(listener);
+      if (!current.size) {
+        this.listeners.delete(jobId);
+      }
+    };
+  }
+
+  /** Where a run already in flight has got to, for a view mounting mid-job. */
+  getActiveJob(jobId: string): TranslationProgressSnapshot | undefined {
+    const active = this.activeJobs.get(jobId);
+    return active ? toSnapshot(active.getCurrentJob()) : undefined;
+  }
+
+  private emit(jobId: string, update: TranslationBatchUpdate): void {
+    for (const listener of Array.from(this.listeners.get(jobId) ?? [])) {
+      listener(update);
+    }
+  }
 
   async translateChapter(args: TranslateChapterArgs): Promise<void> {
     const promptHash = args.promptHash?.trim() ? args.promptHash : (await sha256Hex(args.prompt)).slice(0, 16);
@@ -315,10 +349,9 @@ export class TranslationOrchestrator {
     this.activeJobs.set(jobId, {
       controller,
       getCurrentJob: () => latestJob,
-      onProgress: args.onProgress,
     });
     await this.repository.saveJob(baseJob);
-    args.onProgress?.(toSnapshot(baseJob));
+    this.emit(jobId, { job: toSnapshot(baseJob) });
 
     if (!blocksToTranslate.length) {
       this.activeJobs.delete(jobId);
@@ -340,7 +373,7 @@ export class TranslationOrchestrator {
         };
         latestJob = currentJob;
         await this.repository.saveJob(currentJob);
-        args.onProgress?.(toSnapshot(currentJob));
+        this.emit(jobId, { job: toSnapshot(currentJob) });
 
         try {
           const results = await this.adapter.translateBatch({
@@ -354,12 +387,9 @@ export class TranslationOrchestrator {
             blocks: batch,
             signal: controller.signal,
             onDelta: (streamText) => {
-              args.onProgress?.(
-                toSnapshot({
-                  ...currentJob,
-                  lastError: undefined,
-                }, streamText),
-              );
+              this.emit(jobId, {
+                job: toSnapshot({ ...currentJob, lastError: undefined }, streamText),
+              });
             },
           });
 
@@ -390,11 +420,10 @@ export class TranslationOrchestrator {
           };
           latestJob = completedJob;
           await this.repository.saveJob(completedJob);
-          args.onBatchComplete?.({
+          this.emit(jobId, {
             segments: completedSegments,
             job: toSnapshot(completedJob),
           });
-          args.onProgress?.(toSnapshot(completedJob));
         } catch (error) {
           if (controller.signal.aborted) {
             const cancelledJob = {
@@ -404,7 +433,7 @@ export class TranslationOrchestrator {
             };
             latestJob = cancelledJob;
             await this.repository.saveJob(cancelledJob);
-            args.onProgress?.(toSnapshot(cancelledJob));
+            this.emit(jobId, { job: toSnapshot(cancelledJob) });
             return;
           }
 
@@ -435,11 +464,10 @@ export class TranslationOrchestrator {
           };
           latestJob = failedJob;
           await this.repository.saveJob(failedJob);
-          args.onBatchComplete?.({
+          this.emit(jobId, {
             segments: failedSegments,
             job: toSnapshot(failedJob),
           });
-          args.onProgress?.(toSnapshot(failedJob));
         }
       }
 
@@ -455,7 +483,7 @@ export class TranslationOrchestrator {
       };
       latestJob = finalJob;
       await this.repository.saveJob(finalJob);
-      args.onProgress?.(toSnapshot(finalJob));
+      this.emit(jobId, { job: toSnapshot(finalJob) });
     } finally {
       this.activeJobs.delete(jobId);
     }
@@ -474,7 +502,7 @@ export class TranslationOrchestrator {
       lastError: "Translation cancelled.",
     };
     await this.repository.saveJob(cancelledJob);
-    activeJob.onProgress?.(toSnapshot(cancelledJob));
+    this.emit(jobId, { job: toSnapshot(cancelledJob) });
     return true;
   }
 }

@@ -373,6 +373,34 @@ export function ReaderPage() {
         })
       : "";
 
+  // Follows the job rather than the run that started it, so leaving the reader
+  // mid-translation and coming back reattaches to the progress still arriving.
+  const subscribedChapterId = currentChapter?.chapterId;
+  useEffect(() => {
+    if (!jobId || !subscribedChapterId) {
+      return;
+    }
+
+    const active = translationOrchestrator.getActiveJob(jobId);
+    if (active) {
+      setJob(active);
+    }
+
+    return translationOrchestrator.subscribe(jobId, ({ job: nextJob, segments }) => {
+      setJob(nextJob);
+      if (segments?.length) {
+        setSegmentsByBlockId((current) => ({
+          ...current,
+          ...Object.fromEntries(segments.map((segment) => [segment.blockId, segment])),
+        }));
+      }
+      if (nextJob.status !== "running") {
+        // Settles any batch that landed while the chapter was still loading.
+        void reloadChapterState(subscribedChapterId);
+      }
+    });
+  }, [jobId, subscribedChapterId, translationOrchestrator]);
+
   function navigateChapter(nextChapterId: string): void {
     startTransition(() => {
       navigate(`/reader/${bookId}/${encodeURIComponent(nextChapterId)}`);
@@ -427,14 +455,6 @@ export function ReaderPage() {
         glossaryEntries,
         mode,
         onlyBlockIds: options.blockIds,
-        onProgress: (snapshot) => setJob(snapshot),
-        onBatchComplete: ({ segments, job: batchJob }) => {
-          setSegmentsByBlockId((current) => ({
-            ...current,
-            ...Object.fromEntries(segments.map((segment) => [segment.blockId, segment])),
-          }));
-          setJob(batchJob);
-        },
       });
       await reloadChapterState(currentChapter.chapterId);
     } finally {
