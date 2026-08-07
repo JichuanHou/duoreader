@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { BookEntityAnalysisRecord, GlossaryEntry, TermStatus } from "../app/types";
-import { termStatus, type GlossaryConflict } from "../services/glossary";
+import { termStatus, type GlossaryConflict, type TermContradiction } from "../services/glossary";
 
 export type TermRowKind = "conflict" | "proposed" | "confirmed";
 
@@ -13,6 +13,7 @@ export interface TermRow {
 interface TermsPanelProps {
   terms: GlossaryEntry[];
   conflicts: GlossaryConflict[];
+  contradictions: TermContradiction[];
   scan: BookEntityAnalysisRecord | null;
   scanBusy: boolean;
   fixingTerm?: string;
@@ -31,6 +32,7 @@ interface TermsPanelProps {
 export function TermsPanel({
   terms,
   conflicts,
+  contradictions,
   scan,
   scanBusy,
   fixingTerm,
@@ -45,7 +47,7 @@ export function TermsPanel({
   const dismissed = terms.filter((entry) => termStatus(entry) === "dismissed");
   // Only a conflict is a problem. Proposals already steer translation, so
   // leaving one unreviewed is a valid way to skip it, not an outstanding task.
-  const conflictCount = rows.filter((row) => row.kind === "conflict").length;
+  const conflictCount = rows.filter((row) => row.kind === "conflict").length + contradictions.length;
   const unreviewedCount = rows.filter((row) => termStatus(row.entry) === "proposed").length;
 
   return (
@@ -55,7 +57,7 @@ export function TermsPanel({
         {conflictCount ? (
           <span
             className="term-badge"
-            title={`${conflictCount} term${conflictCount === 1 ? "" : "s"} the current translation does not follow`}
+            title={`${conflictCount} term${conflictCount === 1 ? "" : "s"} needing attention`}
           >
             {conflictCount}
           </span>
@@ -79,6 +81,21 @@ export function TermsPanel({
         </div>
 
         {scan?.lastError ? <p className="muted">{scan.lastError}</p> : null}
+
+        {/* Terms that disagree with each other. No retranslation can settle
+            these — which spelling is right is the reader's call. */}
+        {contradictions.map((contradiction) => (
+          <div className="term-contradiction" key={contradiction.word}>
+            <span className="muted">
+              <strong>{contradiction.word}</strong> is spelled differently across terms
+            </span>
+            {contradiction.entries.map((entry) => (
+              <span className="term-contradiction-entry" key={entry.id}>
+                {entry.sourceTerm} → {entry.targetTerm}
+              </span>
+            ))}
+          </div>
+        ))}
 
         {rows.length ? (
           <div className="terms-list">

@@ -20,6 +20,7 @@ import { ContentsOverlay } from "../components/ContentsOverlay";
 import {
   createTermEntry,
   detectGlossaryConflicts,
+  detectTermContradictions,
   glossaryEntryId,
   guessTargetTermInContext,
   type GlossaryConflict,
@@ -84,6 +85,7 @@ export function ReaderPage() {
   const translationBusy = job?.status === "running" || translationRequested || translationStopping;
   const canRetranslate = translatedCount > 0 && !translationBusy;
   const glossaryConflicts = detectGlossaryConflicts(bookTerms, currentChapter, segmentsByBlockId);
+  const termContradictions = detectTermContradictions(bookTerms);
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
@@ -732,8 +734,8 @@ export function ReaderPage() {
                   >
                     Terms
                     {/* Visible even with the panel closed, so a conflict still surfaces. */}
-                    {glossaryConflicts.length ? (
-                      <span className="term-badge">{glossaryConflicts.length}</span>
+                    {glossaryConflicts.length + termContradictions.length ? (
+                      <span className="term-badge">{glossaryConflicts.length + termContradictions.length}</span>
                     ) : null}
                   </button>
                 </div>
@@ -817,6 +819,7 @@ export function ReaderPage() {
         <TermsPanel
           terms={bookTerms}
           conflicts={glossaryConflicts}
+          contradictions={termContradictions}
           scan={bookAnalysis}
           scanBusy={analysisBusy}
           fixingTerm={fixingTerm}

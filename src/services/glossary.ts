@@ -152,11 +152,40 @@ export function activeGlossaryEntries(entries: GlossaryEntry[]): GlossaryEntry[]
   return entries.filter((entry) => termStatus(entry) !== "dismissed" && entry.targetTerm.trim());
 }
 
+function words(value: string): string[] {
+  return value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
 /**
- * Picks the terms a batch actually mentions. Uses the same matcher as the
- * conflict check, so a term is either both enforced and verified or neither;
- * and sends nothing when a batch mentions nothing, rather than filling the
- * prompt with unrelated entries.
+ * Keeps the other forms a name actually takes — "Breuer" for "Josef Breuer",
+ * "Professor Nietzsche" for "Friedrich Nietzsche" — and drops derivations that
+ * are not the name at all, like "Viennese" for "Vienna". Sharing a whole word
+ * separates the two.
+ */
+export function usableAliases(entry: GlossaryEntry): string[] {
+  const own = new Set(words(entry.sourceTerm));
+  return (entry.aliases ?? [])
+    .map((alias) => alias.trim())
+    .filter(
+      (alias) =>
+        alias &&
+        alias.toLowerCase() !== entry.sourceTerm.toLowerCase() &&
+        words(alias).some((word) => own.has(word)),
+    );
+}
+
+/** True when a passage names the entry, under its own name or another form. */
+export function entryMentioned(entry: GlossaryEntry, haystack: string): boolean {
+  return (
+    containsSourceTerm(haystack, entry.sourceTerm) ||
+    usableAliases(entry).some((alias) => containsSourceTerm(haystack, alias))
+  );
+}
+
+/**
+ * Picks the terms a batch actually mentions, counting the short forms too: a
+ * page that only ever says "Breuer" still needs the "Josef Breuer" entry, and
+ * missing that is what let the same character be rendered two ways.
  */
 export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: string[]): GlossaryEntry[] {
   const active = activeGlossaryEntries(entries);
@@ -165,7 +194,7 @@ export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: str
   }
 
   const haystack = blockTexts.join("\n");
-  return active.filter((entry) => containsSourceTerm(haystack, entry.sourceTerm));
+  return active.filter((entry) => entryMentioned(entry, haystack));
 }
 
 export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
@@ -173,14 +202,20 @@ export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
     return "";
   }
 
-  const lines = entries.map((entry) =>
-    entry.note
-      ? `- ${entry.sourceTerm} => ${entry.targetTerm} (${entry.note})`
-      : `- ${entry.sourceTerm} => ${entry.targetTerm}`,
-  );
+  const lines = entries.map((entry) => {
+    const aliases = usableAliases(entry);
+    // Deliberately not a mapping of its own: which character a bare surname
+    // refers to is a question only the surrounding text can answer.
+    const also = aliases.length ? ` [also appears as: ${aliases.join(", ")}]` : "";
+    // entry.note stays out. It is a description for the reader, written by the
+    // model or copied from Wikidata, and feeding the model's own prose back to
+    // it costs tokens and can reinforce a spelling the glossary is correcting.
+    return `- ${entry.sourceTerm} => ${entry.targetTerm}${also}`;
+  });
 
   return [
-    "Fixed glossary entries. You must use these translations exactly and consistently whenever the source term appears:",
+    "Fixed glossary entries. You must use these translations exactly and consistently whenever the source term appears.",
+    "Where an entry lists other forms it appears as, render those consistently with the entry — a surname on its own keeps the same characters it has inside the full name.",
     ...lines,
   ].join("\n");
 }
@@ -204,9 +239,15 @@ export function detectGlossaryConflicts(
     const blockIds: string[] = [];
     const observed = new Map<string, number>();
     let example = "";
+    const aliases = usableAliases(entry);
 
     for (const block of chapter.blocks) {
-      if (!block.sourceText || !containsSourceTerm(block.sourceText, entry.sourceTerm)) {
+      if (!block.sourceText) {
+        continue;
+      }
+      const byName = containsSourceTerm(block.sourceText, entry.sourceTerm);
+      const byAlias = !byName && aliases.some((alias) => containsSourceTerm(block.sourceText, alias));
+      if (!byName && !byAlias) {
         continue;
       }
       const translation = segmentsByBlockId[block.blockId];
@@ -214,7 +255,12 @@ export function detectGlossaryConflicts(
         continue;
       }
 
-      if (translation.translatedText.includes(entry.targetTerm)) {
+      // A passage saying only "Breuer" should not be required to spell out
+      // 约瑟夫·布罗伊尔; any part of the agreed rendering settles it.
+      const satisfied = byName
+        ? translation.translatedText.includes(entry.targetTerm)
+        : scriptRuns(entry.targetTerm, 2).some((run) => translation.translatedText.includes(run));
+      if (satisfied) {
         matchedCount += 1;
         continue;
       }
@@ -224,10 +270,8 @@ export function detectGlossaryConflicts(
         example = translation.translatedText.slice(0, 140);
       }
 
-      for (const term of extractLikelyTargetTerms(translation.translatedText)) {
-        if (term !== entry.targetTerm) {
-          observed.set(term, (observed.get(term) ?? 0) + 1);
-        }
+      for (const term of findRenderingVariants(entry.targetTerm, translation.translatedText)) {
+        observed.set(term, (observed.get(term) ?? 0) + 1);
       }
     }
 
@@ -252,9 +296,101 @@ export function detectGlossaryConflicts(
   return findings.sort((left, right) => right.mismatchedCount - left.mismatchedCount);
 }
 
+export interface TermContradiction {
+  /** The source word the entries share, e.g. a surname. */
+  word: string;
+  entries: GlossaryEntry[];
+}
+
+/**
+ * Finds terms that disagree with each other. "Josef Breuer => 约瑟夫·布罗伊尔"
+ * beside "Frau Breuer => 布洛伊尔夫人" spells the same surname two ways, and no
+ * amount of retranslating fixes that — which of the two is right is an
+ * editorial decision, so it is put to the reader rather than guessed at.
+ */
+export function detectTermContradictions(entries: GlossaryEntry[]): TermContradiction[] {
+  const active = activeGlossaryEntries(entries);
+  const byWord = new Map<string, GlossaryEntry[]>();
+
+  for (const entry of active) {
+    // A word only matters if it can stand for the entry on its own.
+    const candidates = new Set([...words(entry.sourceTerm), ...usableAliases(entry).flatMap(words)]);
+    for (const word of candidates) {
+      if (word.length < 2) {
+        continue;
+      }
+      byWord.set(word, [...(byWord.get(word) ?? []), entry]);
+    }
+  }
+
+  const found: TermContradiction[] = [];
+  for (const [word, group] of byWord) {
+    if (group.length < 2) {
+      continue;
+    }
+    const disagreeing = group.filter((entry) =>
+      group.some((other) => other !== entry && areNearVariants(entry.targetTerm, other.targetTerm)),
+    );
+    if (disagreeing.length > 1) {
+      found.push({ word, entries: disagreeing });
+    }
+  }
+
+  return found.sort((left, right) => left.word.localeCompare(right.word));
+}
+
+/**
+ * Two renderings that are almost the same are two spellings of one name;
+ * two that are entirely different are simply different words, and entries
+ * sharing a title like "Frau" are expected to differ.
+ */
+function areNearVariants(left: string, right: string): boolean {
+  for (const a of scriptRuns(left, 3)) {
+    for (const b of scriptRuns(right, 3)) {
+      const length = Math.min(a.length, b.length);
+      if (length < 3) {
+        continue;
+      }
+      const distance = editDistance(a.slice(0, length), b.slice(0, length));
+      if (distance > 0 && distance <= Math.floor(length / 3)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The parts of a rendering either side of a separator, so 弗里德里希·尼采 can be
+ * satisfied by 尼采 alone. minLength differs by use: comparing two renderings
+ * for near-equality needs enough characters to be meaningful, while checking
+ * whether a name was used at all must accept two-character names.
+ */
+function scriptRuns(value: string, minLength: number): string[] {
+  return value.split(/[^\p{L}\p{N}]+/u).filter((run) => run.length >= minLength);
+}
+
+function editDistance(left: string, right: string): number {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
 /**
  * Best guess at how a selected source term was rendered, used to prefill the
- * add-term popover from the translation the reader is looking at.
+ * add-term popover. Contrastive rather than frequency-based: the rendering of
+ * a name is what recurs in the passages naming it and is absent from the rest,
+ * which is what separates 布洛伊尔 from 医生.
  */
 export function guessTargetTermInContext(
   sourceTerm: string,
@@ -265,21 +401,46 @@ export function guessTargetTermInContext(
     return undefined;
   }
 
-  const counts = new Map<string, number>();
+  const naming: string[] = [];
+  const rest: string[] = [];
   for (const block of chapter.blocks) {
-    if (!block.sourceText || !containsSourceTerm(block.sourceText, sourceTerm)) {
-      continue;
-    }
     const translated = segmentsByBlockId[block.blockId]?.translatedText;
     if (!translated) {
       continue;
     }
-    for (const term of extractLikelyTargetTerms(translated)) {
-      counts.set(term, (counts.get(term) ?? 0) + 1);
+    if (block.sourceText && containsSourceTerm(block.sourceText, sourceTerm)) {
+      naming.push(translated);
+    } else {
+      rest.push(translated);
     }
   }
 
-  return Array.from(counts.entries()).sort((left, right) => right[1] - left[1])[0]?.[0];
+  if (!naming.length) {
+    return undefined;
+  }
+
+  const elsewhere = rest.join("\n");
+  const counts = new Map<string, number>();
+  for (const text of naming) {
+    for (const candidate of substrings(text, 2, 6)) {
+      counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
+    }
+  }
+
+  const required = Math.max(2, Math.ceil(naming.length * 0.6));
+  const viable = Array.from(counts.entries()).filter(
+    ([candidate, hits]) => hits >= required && !elsewhere.includes(candidate),
+  );
+  if (!viable.length) {
+    return undefined;
+  }
+
+  // A fragment of a name is as frequent as the name itself — 伊尔 rides along
+  // with both 布洛伊尔 and 布罗伊尔 — so among the near-best, take the longest.
+  const best = Math.max(...viable.map(([, hits]) => hits));
+  return viable
+    .filter(([, hits]) => hits >= best * 0.8)
+    .sort((left, right) => right[0].length - left[0].length || right[1] - left[1])[0][0];
 }
 
 export function containsSourceTerm(text: string, sourceTerm: string): boolean {
@@ -295,28 +456,51 @@ export function containsSourceTerm(text: string, sourceTerm: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(text);
 }
 
-export function extractLikelyTargetTerms(text: string): string[] {
-  const chineseTerms =
-    text.match(/[\u4e00-\u9fff]{2,8}/g)?.filter((term) => !COMMON_CHINESE_TERMS.has(term)) ?? [];
-  const latinTerms =
-    text.match(/\b(?:[A-Z][a-z]+(?:['’-][A-Za-z]+)?)(?:\s+[A-Z][a-z]+(?:['’-][A-Za-z]+)?)*\b/g) ?? [];
+/**
+ * The wording a passage used where the agreed one was expected — 布洛伊尔 where
+ * the glossary says 布罗伊尔. Searching for near-spellings of a known term beats
+ * guessing which words in a sentence were names, which is what the old
+ * "any 2-8 Chinese characters" scan did: it was greedy, so it only ever
+ * produced 8-character sentence fragments.
+ */
+export function findRenderingVariants(expected: string, text: string): string[] {
+  const found = new Set<string>();
 
-  return Array.from(new Set([...chineseTerms, ...latinTerms]));
+  // The whole term as well as its parts: 露·莎乐美 differs from 路·莎乐美 only in
+  // a one-character run, which is too short to search for on its own.
+  const units = Array.from(new Set([expected, ...scriptRuns(expected, 2)])).filter(
+    (unit) => unit.length >= 2,
+  );
+
+  for (const run of units) {
+    const tolerance = Math.max(1, Math.floor(run.length / 3));
+    for (let index = 0; index + run.length <= text.length; index += 1) {
+      const window = text.slice(index, index + run.length);
+      if (window === run || SENTENCE_BREAK.test(window)) {
+        continue;
+      }
+      const distance = editDistance(window, run);
+      if (distance > 0 && distance <= tolerance) {
+        found.add(window);
+      }
+    }
+  }
+
+  return Array.from(found);
 }
 
-const COMMON_CHINESE_TERMS = new Set([
-  "他们",
-  "她们",
-  "我们",
-  "你们",
-  "这个",
-  "那个",
-  "自己",
-  "一个",
-  "没有",
-  "因为",
-  "所以",
-  "不是",
-  "时候",
-  "已经",
-]);
+/** A variant must sit inside one phrase, not straddle a sentence boundary. */
+const SENTENCE_BREAK = /[\s。，、；：！？…—“”‘’"'()（）\[\]【】]/u;
+
+/** Every substring within the given lengths, for contrastive scoring. */
+function substrings(text: string, minLength: number, maxLength: number): Set<string> {
+  const result = new Set<string>();
+  for (const run of scriptRuns(text, minLength)) {
+    for (let length = minLength; length <= Math.min(maxLength, run.length); length += 1) {
+      for (let index = 0; index + length <= run.length; index += 1) {
+        result.add(run.slice(index, index + length));
+      }
+    }
+  }
+  return result;
+}
