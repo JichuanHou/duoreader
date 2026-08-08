@@ -107,12 +107,35 @@ export function buildTranslatedHtml(tagName: BlockKind, text: string): string {
   return `<${tagName}>${escapeHtml(text).replaceAll("\n", "<br />")}</${tagName}>`;
 }
 
+/**
+ * The dots of an ellipsis, which end nothing. Books typeset it as ". . ." as
+ * often as "...", and every one of those dots used to start a new sentence —
+ * three phantom sentences the translation has no counterpart for. "…" was
+ * already not a boundary, so treating a run of dots the same way is what makes
+ * the two languages agree on how many sentences a paragraph has.
+ */
+function ellipsisDotIndexes(input: string): Set<number> {
+  const indexes = new Set<number>();
+  for (const match of input.matchAll(/\.(?:[ \t ]*\.)+/g)) {
+    const start = match.index ?? 0;
+    for (let offset = 0; offset < match[0].length; offset += 1) {
+      if (match[0][offset] === ".") {
+        indexes.add(start + offset);
+      }
+    }
+  }
+  return indexes;
+}
+
 export function splitSentenceSegments(text: string): string[] {
   const input = text.replace(/\r\n/g, "\n");
   const segments: string[] = [];
   let current = "";
 
+  const ellipsisDots = ellipsisDotIndexes(input);
   const isBoundaryChar = (char: string): boolean => /[.!?。！？;；]/.test(char);
+  const isBoundaryAt = (index: number): boolean =>
+    index >= 0 && isBoundaryChar(input[index] ?? "") && !ellipsisDots.has(index);
   const isClosingChar = (char: string): boolean => /["')\]”’》」』】]/.test(char);
 
   for (let index = 0; index < input.length; index += 1) {
@@ -121,9 +144,9 @@ export function splitSentenceSegments(text: string): string[] {
 
     const next = input[index + 1] ?? "";
     const nextTwo = `${next}${input[index + 2] ?? ""}`;
-    const boundaryByPunctuation = isBoundaryChar(char);
+    const boundaryByPunctuation = isBoundaryAt(index);
     const boundaryByParagraph = char === "\n" && next === "\n";
-    const boundaryByClosingPunctuation = isClosingChar(char) && isBoundaryChar(input[index - 1] ?? "");
+    const boundaryByClosingPunctuation = isClosingChar(char) && isBoundaryAt(index - 1);
 
     if (!(boundaryByPunctuation || boundaryByParagraph || boundaryByClosingPunctuation)) {
       continue;
@@ -151,62 +174,176 @@ export function splitSentenceSegments(text: string): string[] {
   return segments;
 }
 
-function splitLongestSegment(value: string): [string, string] | null {
-  const normalized = value.trim();
-  if (normalized.length < 16) {
-    return null;
-  }
-
-  const splitters = [", ", "，", ": ", "：", " - ", " "];
-  for (const splitter of splitters) {
-    const parts = value.split(splitter);
-    if (parts.length < 2) {
-      continue;
-    }
-
-    const midpoint = Math.floor(parts.length / 2);
-    const left = parts.slice(0, midpoint).join(splitter).trim();
-    const right = parts.slice(midpoint).join(splitter).trim();
-    if (left && right) {
-      return [left.endsWith(" ") ? left : `${left} `, right];
-    }
-  }
-
-  const middle = Math.floor(value.length / 2);
-  return [value.slice(0, middle), value.slice(middle)];
+/** A place the text may be cut, and what it costs to cut there. */
+interface BreakCandidate {
+  offset: number;
+  penalty: number;
 }
 
-export function alignSentenceSegments(text: string, desiredCount: number): string[] {
+/** Clause punctuation: a worse cut than a sentence end, better than a space. */
+const CLAUSE_BREAK = /[,，、;；:：—–]/;
+/**
+ * Penalties are in the same units as the positional error — a fraction of the
+ * paragraph — so a clause break wins over a sentence end that is more than 8%
+ * of the paragraph away from where the cut belongs.
+ */
+const CLAUSE_PENALTY = 0.08;
+const WORD_PENALTY = 0.2;
+
+function collectBreakCandidates(text: string, segments: string[]): BreakCandidate[] {
+  const byOffset = new Map<number, number>();
+  const consider = (offset: number, penalty: number): void => {
+    if (offset <= 0 || offset >= text.length) {
+      return;
+    }
+    const existing = byOffset.get(offset);
+    if (existing === undefined || penalty < existing) {
+      byOffset.set(offset, penalty);
+    }
+  };
+
+  let sentenceEnd = 0;
+  for (const segment of segments.slice(0, -1)) {
+    sentenceEnd += segment.length;
+    consider(sentenceEnd, 0);
+  }
+
+  for (let index = 1; index < text.length; index += 1) {
+    const previous = text[index - 1];
+    // The end of a quoted utterance is as good a seam as a clause break, but
+    // only when the quote closed something finished — otherwise every English
+    // apostrophe ("didn’t") would offer to cut a word in half.
+    if (/["”’」』]/.test(previous) && /[.!?。！？…]/.test(text[index - 2] ?? "")) {
+      consider(index, CLAUSE_PENALTY);
+    } else if (CLAUSE_BREAK.test(previous)) {
+      // Start the next part at the word, not at the space after the comma.
+      let start = index;
+      while (start < text.length && /\s/.test(text[start])) {
+        start += 1;
+      }
+      consider(start, CLAUSE_PENALTY);
+    } else if (/\s/.test(previous) && !/\s/.test(text[index])) {
+      consider(index, WORD_PENALTY);
+    }
+  }
+
+  return Array.from(byOffset.entries())
+    .map(([offset, penalty]) => ({ offset, penalty }))
+    .sort((left, right) => left.offset - right.offset);
+}
+
+/** Where each cut would fall if the translation kept the source's proportions. */
+function idealOffsets(length: number, desiredCount: number, reference?: string[]): number[] {
+  const total = reference?.reduce((sum, segment) => sum + segment.length, 0) ?? 0;
+  const offsets: number[] = [];
+  let cumulative = 0;
+  for (let index = 0; index < desiredCount - 1; index += 1) {
+    if (reference && total) {
+      cumulative += reference[index].length;
+      offsets.push((cumulative / total) * length);
+    } else {
+      offsets.push(((index + 1) / desiredCount) * length);
+    }
+  }
+  return offsets;
+}
+
+/**
+ * Picks one candidate per cut, in order, minimising total distance from the
+ * ideal positions plus the cost of cutting somewhere weak. Cuts must stay in
+ * order, so this is a shortest path over an increasing sequence rather than a
+ * per-cut nearest match, which could pick the same break twice.
+ */
+function chooseCuts(candidates: BreakCandidate[], ideals: number[], length: number): number[] {
+  if (!ideals.length || candidates.length < ideals.length) {
+    return [];
+  }
+
+  const cost = (cut: number, candidate: number): number =>
+    Math.abs(candidates[candidate].offset - ideals[cut]) / length + candidates[candidate].penalty;
+
+  const cameFrom: number[][] = [];
+  let row = candidates.map((_, candidate) => cost(0, candidate));
+
+  for (let cut = 1; cut < ideals.length; cut += 1) {
+    const next = new Array<number>(candidates.length).fill(Number.POSITIVE_INFINITY);
+    const from = new Array<number>(candidates.length).fill(-1);
+    let bestCost = Number.POSITIVE_INFINITY;
+    let bestIndex = -1;
+    for (let candidate = 0; candidate < candidates.length; candidate += 1) {
+      if (candidate > 0 && row[candidate - 1] < bestCost) {
+        bestCost = row[candidate - 1];
+        bestIndex = candidate - 1;
+      }
+      if (bestIndex >= 0) {
+        next[candidate] = bestCost + cost(cut, candidate);
+        from[candidate] = bestIndex;
+      }
+    }
+    cameFrom.push(from);
+    row = next;
+  }
+
+  let best = -1;
+  for (let candidate = 0; candidate < candidates.length; candidate += 1) {
+    if (row[candidate] < (best < 0 ? Number.POSITIVE_INFINITY : row[best])) {
+      best = candidate;
+    }
+  }
+  if (best < 0 || !Number.isFinite(row[best])) {
+    return [];
+  }
+
+  const chosen = [best];
+  for (let cut = cameFrom.length - 1; cut >= 0; cut -= 1) {
+    chosen.unshift(cameFrom[cut][chosen[0]]);
+  }
+  return chosen.map((candidate) => candidates[candidate].offset);
+}
+
+/**
+ * Cuts a text into `desiredCount` parts that line up with the source sentences.
+ *
+ * The two languages do not punctuate alike — a translator writes 。 where the
+ * source had a semicolon, or joins two short sentences — so the number of
+ * sentence ends often differs. What does survive translation is roughly where a
+ * sentence sits in the paragraph, so each cut is placed at the position the
+ * source puts it and then snapped to the nearest real break. Reconciling the
+ * count at the end instead, as this used to, shifts every segment after the
+ * disagreement and mismatches the panes for the rest of the paragraph.
+ */
+export function alignSentenceSegments(
+  text: string,
+  desiredCount: number,
+  referenceSegments?: string[],
+): string[] {
   if (desiredCount <= 1) {
     return text.trim() ? [text] : [];
   }
 
   const segments = splitSentenceSegments(text);
+  // Both sides broke the same way; there is nothing to reconcile.
+  if (segments.length === desiredCount) {
+    return segments;
+  }
   if (!segments.length) {
     return Array.from({ length: desiredCount }, (_, index) => (index === 0 ? text : ""));
   }
 
-  while (segments.length > desiredCount) {
-    const tail = segments.pop() ?? "";
-    segments[segments.length - 1] = `${segments[segments.length - 1]}${tail}`;
+  const reference = referenceSegments?.length === desiredCount ? referenceSegments : undefined;
+  const cuts = chooseCuts(
+    collectBreakCandidates(text, segments),
+    idealOffsets(text.length, desiredCount, reference),
+    text.length,
+  );
+  if (cuts.length !== desiredCount - 1) {
+    // Too short to cut this finely. Padding leaves the extra ids unused rather
+    // than slicing mid-word to satisfy a count.
+    return Array.from({ length: desiredCount }, (_, index) => segments[index] ?? "");
   }
 
-  while (segments.length < desiredCount) {
-    const longestIndex = segments.reduce((bestIndex, value, index, array) =>
-      value.length > array[bestIndex].length ? index : bestIndex,
-    0);
-    const split = splitLongestSegment(segments[longestIndex]);
-    if (!split) {
-      break;
-    }
-    segments.splice(longestIndex, 1, split[0], split[1]);
-  }
-
-  while (segments.length < desiredCount) {
-    segments.push("");
-  }
-
-  return segments;
+  const bounds = [0, ...cuts, text.length];
+  return bounds.slice(0, -1).map((start, index) => text.slice(start, bounds[index + 1]));
 }
 
 export function createSentenceTokens(blockId: string, text: string): SentenceToken[] {
@@ -316,6 +453,8 @@ function getWrapperDescriptor(sourceHtml: string): WrapperDescriptor {
 
 export function buildTranslatedHtmlWithSentences(input: {
   sourceHtml: string;
+  /** The text the sentence ids were cut from, used to place the cuts here. */
+  sourceText?: string;
   tagName: string;
   blockKind: BlockKind;
   translatedText: string;
@@ -345,7 +484,11 @@ export function buildTranslatedHtmlWithSentences(input: {
 
   const descriptor = getWrapperDescriptor(input.sourceHtml);
   const sentenceIds = input.sentenceIds?.length ? input.sentenceIds : ["fallback-sentence"];
-  const sentenceTexts = alignSentenceSegments(input.translatedText, sentenceIds.length);
+  const sentenceTexts = alignSentenceSegments(
+    input.translatedText,
+    sentenceIds.length,
+    input.sourceText ? splitSentenceSegments(input.sourceText) : undefined,
+  );
   const innerHtml = sentenceTexts
     .map((sentence, index) => {
       const sentenceId = sentenceIds[index];

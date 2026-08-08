@@ -99,6 +99,7 @@ function getTranslatedHtml(
 
   return buildTranslatedHtmlWithSentences({
     sourceHtml: block.sourceHtml,
+    sourceText: block.sourceText,
     tagName: block.tagName,
     blockKind: block.kind,
     translatedText: translation?.translatedText ?? "",

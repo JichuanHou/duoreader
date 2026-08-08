@@ -75,8 +75,10 @@ const LINE_BREAK_MARKER = "\u0000";
 /**
  * Bumped whenever block normalization changes shape. Chapters stored by an older
  * parser are re-ingested from the archived EPUB blob on the next reader open.
+ * Block ids are derived from position, so re-ingesting keeps every cached
+ * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
