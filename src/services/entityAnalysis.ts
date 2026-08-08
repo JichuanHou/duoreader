@@ -69,7 +69,12 @@ export class BookEntityAnalyzer {
       signal: args.signal,
       chunk: excerpt(text, MAX_CHAPTER_CHARS),
     });
-    const written = await this.saveProposals(args.bookId, args.targetLanguage, entities);
+    const written = await this.saveProposals(
+      args.bookId,
+      args.targetLanguage,
+      args.chapter.chapterId,
+      entities,
+    );
 
     const record: BookEntityAnalysisRecord = {
       ...(existing ?? {
@@ -91,6 +96,7 @@ export class BookEntityAnalyzer {
   private async saveProposals(
     bookId: string,
     targetLanguage: string,
+    chapterId: string,
     entities: BookEntityRecord[],
   ): Promise<number> {
     // Real people and places have an established rendering; prefer it over the
@@ -114,6 +120,8 @@ export class BookEntityAnalyzer {
           alternateTargetTerm: overruled,
           bookId,
           targetLanguage,
+          // Scoped to this chapter until the reader rules on it.
+          chapterId,
           status: "proposed",
           origin: match ? "wikidata" : "scan",
           note: match?.description || entity.summary || undefined,

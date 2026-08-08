@@ -23,6 +23,7 @@ import {
   detectTermContradictions,
   glossaryEntryId,
   guessTargetTermInContext,
+  selectForChapter,
   type GlossaryConflict,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
@@ -62,7 +63,6 @@ export function ReaderPage() {
   const [promptHash, setPromptHash] = useState("");
   const [activeSentenceId, setActiveSentenceId] = useState<string | undefined>();
   const [bookTerms, setBookTerms] = useState<GlossaryEntry[]>([]);
-  const [resolvedGlossaryEntries, setResolvedGlossaryEntries] = useState<GlossaryEntry[]>([]);
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
@@ -84,8 +84,10 @@ export function ReaderPage() {
   const totalTranslatableBlocks = currentChapter?.blocks.filter((block) => block.translatable).length ?? 0;
   const translationBusy = job?.status === "running" || translationRequested || translationStopping;
   const canRetranslate = translatedCount > 0 && !translationBusy;
-  const glossaryConflicts = detectGlossaryConflicts(bookTerms, currentChapter, segmentsByBlockId);
-  const termContradictions = detectTermContradictions(bookTerms);
+  // Proposals from other chapters are not this chapter's business.
+  const chapterTerms = selectForChapter(bookTerms, currentChapter?.chapterId);
+  const glossaryConflicts = detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId);
+  const termContradictions = detectTermContradictions(chapterTerms);
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
@@ -203,7 +205,6 @@ export function ReaderPage() {
     void loadTerms().then((loaded) => {
       if (!cancelled) {
         setBookTerms(loaded.bookTerms);
-        setResolvedGlossaryEntries(loaded.resolvedEntries);
         setBookAnalysis(loaded.analysis);
       }
     });
@@ -440,8 +441,10 @@ export function ReaderPage() {
       await scanCurrentChapter();
     }
 
-    const glossaryEntries = await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage);
-    setResolvedGlossaryEntries(glossaryEntries);
+    const glossaryEntries = selectForChapter(
+      await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
+      currentChapter.chapterId,
+    );
     try {
       await translationOrchestrator.translateChapter({
         bookId,
@@ -528,19 +531,17 @@ export function ReaderPage() {
 
   async function loadTerms(): Promise<{
     bookTerms: GlossaryEntry[];
-    resolvedEntries: GlossaryEntry[];
     analysis: BookEntityAnalysisRecord | null;
   }> {
-    const [entries, resolvedEntries, analysis] = await Promise.all([
+    const [entries, analysis] = await Promise.all([
       glossaryRepository.listBookEntries(bookId, settings.targetLanguage),
-      glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
       bookEntityAnalysisRepository.getAnalysis({
         bookId,
         targetLanguage: settings.targetLanguage,
         model: settings.model,
       }),
     ]);
-    return { bookTerms: entries, resolvedEntries, analysis: analysis ?? null };
+    return { bookTerms: entries, analysis: analysis ?? null };
   }
 
   async function persistTerm(entry: GlossaryEntry): Promise<void> {
@@ -549,14 +550,15 @@ export function ReaderPage() {
     // it to the canonical key, so it stops leaking into other languages.
     const targetLanguage = entry.targetLanguage ?? settings.targetLanguage;
     const canonicalId = glossaryEntryId(entry.scope, entry.sourceTerm, entry.bookId, targetLanguage);
-    await glossaryRepository.saveEntry({ ...entry, targetLanguage, id: canonicalId });
+    // Every path here is the reader ruling on the term, which promotes it out
+    // of the chapter that proposed it and into the book.
+    await glossaryRepository.saveEntry({ ...entry, targetLanguage, id: canonicalId, chapterId: undefined });
     if (entry.id !== canonicalId) {
       await glossaryRepository.deleteEntry(entry.id);
     }
 
     const loaded = await loadTerms();
     setBookTerms(loaded.bookTerms);
-    setResolvedGlossaryEntries(loaded.resolvedEntries);
   }
 
   /** Correcting a proposal is itself an act of confirming it. */
@@ -622,7 +624,6 @@ export function ReaderPage() {
       });
       const loaded = await loadTerms();
       setBookTerms(loaded.bookTerms);
-      setResolvedGlossaryEntries(loaded.resolvedEntries);
       setBookAnalysis(analysis ?? loaded.analysis);
     } catch {
       // A chapter scan is an optimisation; never block the translation on it.
@@ -830,7 +831,7 @@ export function ReaderPage() {
         </div>
 
         <TermsPanel
-          terms={bookTerms}
+          terms={chapterTerms}
           conflicts={glossaryConflicts}
           contradictions={termContradictions}
           scan={bookAnalysis}

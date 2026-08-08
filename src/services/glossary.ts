@@ -98,6 +98,7 @@ export function createTermEntry(input: {
   category?: GlossaryEntry["category"];
   aliases?: string[];
   alternateTargetTerm?: string;
+  chapterId?: string;
   now: string;
 }): GlossaryEntry {
   return {
@@ -113,6 +114,7 @@ export function createTermEntry(input: {
     category: input.category,
     aliases: input.aliases,
     alternateTargetTerm: input.alternateTargetTerm,
+    chapterId: input.chapterId,
     updatedAt: input.now,
   };
 }
@@ -147,6 +149,23 @@ export function selectForLanguage(entries: GlossaryEntry[], targetLanguage: stri
     }
   }
   return Array.from(byTerm.values());
+}
+
+/**
+ * Drops proposals raised by other chapters. An unreviewed guess is only
+ * meaningful beside the text that produced it: carried forward it would clutter
+ * the panel with names the reader never met and quietly fix their wording in a
+ * chapter where nobody agreed to it. Confirming or dismissing one clears the
+ * chapter and makes it apply to the whole book; entries written before this
+ * field existed carry no chapter and keep applying everywhere.
+ */
+export function selectForChapter(
+  entries: GlossaryEntry[],
+  chapterId: string | undefined,
+): GlossaryEntry[] {
+  return entries.filter(
+    (entry) => termStatus(entry) !== "proposed" || !entry.chapterId || entry.chapterId === chapterId,
+  );
 }
 
 /** Only terms the reader has not rejected steer a translation. */

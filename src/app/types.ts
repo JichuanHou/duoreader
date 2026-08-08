@@ -116,6 +116,13 @@ export interface GlossaryEntry {
    * rather than silently discarded.
    */
   alternateTargetTerm?: string;
+  /**
+   * The chapter whose scan proposed this term. A proposal is only shown and
+   * only steers translation inside that chapter: the reader has not seen the
+   * name anywhere else yet and cannot judge a guess about it. Ruling on the
+   * term clears this and makes it book-wide.
+   */
+  chapterId?: string;
   updatedAt: string;
 }
 
