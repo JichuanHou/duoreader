@@ -50,8 +50,10 @@ export function ReaderPage() {
   } = useAppContext();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const restoreProgressRef = useRef<ProgressRecord | null>(null);
   const lastScrollTopRef = useRef(0);
+  // Saving is held off until the chapter has been positioned, so the momentary
+  // top-of-chapter a fresh render starts at cannot overwrite where you were.
+  const restorePendingRef = useRef(true);
   const [book, setBook] = useState<BookRecord | null>(null);
   const [chapters, setChapters] = useState<ChapterRecord[]>([]);
   const [currentChapter, setCurrentChapter] = useState<ChapterRecord | null>(null);
@@ -67,12 +69,24 @@ export function ReaderPage() {
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
   const [fixingTerm, setFixingTerm] = useState<string | undefined>();
+  const [termFilter, setTermFilter] = useState("");
   const [contentsOpen, setContentsOpen] = useState(false);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
   const [headerHidden, setHeaderHidden] = useState(false);
   const [translationRequested, setTranslationRequested] = useState(false);
   const [translationStopping, setTranslationStopping] = useState(false);
+  /**
+   * Where to jump once the chapter is loaded. State rather than a ref because
+   * the position is read from IndexedDB: a ref written inside that await is
+   * still empty when the layout effect runs, so every fresh open of a book
+   * started at the top. Carrying the chapter id makes a late answer for the
+   * chapter you just left impossible to act on.
+   */
+  const [restoreTarget, setRestoreTarget] = useState<{
+    chapterId: string;
+    progress: ProgressRecord | null;
+  } | null>(null);
 
   const currentIndex = chapters.findIndex((chapter) => chapter.chapterId === currentChapter?.chapterId);
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
@@ -246,7 +260,12 @@ export function ReaderPage() {
           return;
         }
 
-        restoreProgressRef.current = progress?.chapterId === currentChapter.chapterId ? progress : null;
+        // Set together with the segments so the jump happens in the commit that
+        // paints them: a block's height changes once its translation is there.
+        setRestoreTarget({
+          chapterId: currentChapter.chapterId,
+          progress: progress?.chapterId === currentChapter.chapterId ? progress : null,
+        });
         setSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
         setJob(translationJob ? toSnapshot(translationJob) : null);
         setError(null);
@@ -274,35 +293,52 @@ export function ReaderPage() {
     translationRepository,
   ]);
 
+  /** A new chapter starts at the top until we know where it should sit. */
   useLayoutEffect(() => {
     if (!currentChapter || !scrollRef.current) {
       return;
     }
 
+    restorePendingRef.current = true;
     lastScrollTopRef.current = 0;
     setHeaderHidden(false);
+    scrollRef.current.scrollTo({ top: 0 });
+  }, [currentChapter]);
+
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    // A target for a different chapter is an answer that arrived too late.
+    if (!container || !currentChapter || restoreTarget?.chapterId !== currentChapter.chapterId) {
+      return;
+    }
+
+    const settle = (): void => {
+      restorePendingRef.current = false;
+    };
 
     const fragment = decodeFragment(location.hash);
     if (fragment) {
       requestAnimationFrame(() => {
-        scrollToFragment(scrollRef.current, fragment);
+        scrollToFragment(container, fragment);
+        settle();
       });
       return;
     }
 
-    const progress = restoreProgressRef.current;
-    if (!progress || progress.chapterId !== currentChapter.chapterId) {
-      scrollRef.current.scrollTo({ top: 0 });
+    const progress = restoreTarget.progress;
+    const node = progress
+      ? container.querySelector<HTMLElement>(`[data-block-id="${cssEscape(progress.blockId)}"]`)
+      : null;
+    if (!progress || !node) {
+      settle();
       return;
     }
 
-    const node = scrollRef.current.querySelector<HTMLElement>(`[data-block-id="${cssEscape(progress.blockId)}"]`);
     requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({
-        top: node ? Math.max(0, node.offsetTop + progress.intraBlockOffset - 20) : 0,
-      });
+      container.scrollTo({ top: Math.max(0, offsetWithin(container, node) + progress.intraBlockOffset - 20) });
+      settle();
     });
-  }, [currentChapter, location.hash]);
+  }, [currentChapter, location.hash, restoreTarget]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -322,6 +358,10 @@ export function ReaderPage() {
       }
       lastScrollTopRef.current = nextTop;
 
+      if (restorePendingRef.current) {
+        return;
+      }
+
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -332,6 +372,9 @@ export function ReaderPage() {
     };
 
     const handleBeforeUnload = () => {
+      if (restorePendingRef.current) {
+        return;
+      }
       void persistProgress(currentChapter, container, progressRepository);
     };
 
@@ -715,6 +758,15 @@ export function ReaderPage() {
         ? createPortal(
             <div className="reader-toolbar-inline">
               <div className="reader-toolbar-meta">
+                <div className="reader-toolbar-title">
+                  <span className="reader-toolbar-book" title={book?.title}>
+                    {book?.title ?? "Reader"}
+                  </span>
+                  <span className="reader-toolbar-chapter muted" title={currentChapter?.title}>
+                    {currentChapter?.title}
+                    {currentChapter ? ` · ${currentChapter.order + 1}/${chapters.length}` : ""}
+                  </span>
+                </div>
                 <div className="reader-toolbar-group reader-status-group" aria-live="polite">
                   <span className={`reader-status-chip ${job?.status === "running" ? "active" : ""}`}>
                     {compactStatusLabel(job?.status)}
@@ -820,18 +872,25 @@ export function ReaderPage() {
         id="reader-sidebar"
         className={sidebarOpen ? "reader-sidebar app-card" : "reader-sidebar app-card hidden"}
       >
-        <div className="stack reader-sidebar-top">
-          <div className="reader-title-stack">
-            <h1 className="section-title reader-book-title">{book?.title ?? "Reader"}</h1>
-            <p className="muted reader-chapter-meta">
-              {currentChapter?.title}
-              {currentChapter ? ` · ${currentChapter.order + 1}/${chapters.length}` : ""}
-            </p>
-          </div>
+        <div className="reader-sidebar-top">
+          <input
+            className="input term-search"
+            type="search"
+            value={termFilter}
+            placeholder="Search terms"
+            aria-label="Search terms"
+            onChange={(event) => setTermFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setTermFilter("");
+              }
+            }}
+          />
         </div>
 
         <TermsPanel
           terms={chapterTerms}
+          filter={termFilter}
           conflicts={glossaryConflicts}
           contradictions={termContradictions}
           scan={bookAnalysis}
@@ -905,6 +964,19 @@ export function ReaderPage() {
   );
 }
 
+/**
+ * How far a block sits from the top of the scroller.
+ *
+ * offsetTop is measured from the nearest *positioned* ancestor. Nothing in the
+ * reader is positioned, so it answered from the top of the document instead —
+ * currently a constant 65px too large, which happened to cancel out because
+ * saving and restoring made the same error. This does not rely on that: adding
+ * a `position` anywhere above the scroller would have silently broken both.
+ */
+function offsetWithin(container: HTMLElement, node: HTMLElement): number {
+  return node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+}
+
 async function persistProgress(
   currentChapter: ChapterRecord,
   container: HTMLDivElement,
@@ -912,7 +984,7 @@ async function persistProgress(
 ): Promise<void> {
   const blockNodes = Array.from(container.querySelectorAll<HTMLElement>("[data-block-id]"));
   const current = blockNodes.reduce<HTMLElement | null>((result, node) => {
-    if (node.offsetTop - 24 <= container.scrollTop) {
+    if (offsetWithin(container, node) - 24 <= container.scrollTop) {
       return node;
     }
     return result;
@@ -926,7 +998,7 @@ async function persistProgress(
     bookId: currentChapter.bookId,
     chapterId: currentChapter.chapterId,
     blockId: current.dataset.blockId ?? currentChapter.blocks[0]?.blockId ?? "",
-    intraBlockOffset: container.scrollTop - current.offsetTop,
+    intraBlockOffset: container.scrollTop - offsetWithin(container, current),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -1002,7 +1074,7 @@ function scrollToFragment(container: HTMLDivElement | null, fragment: string): v
 
   if (target) {
     container.scrollTo({
-      top: Math.max(0, target.offsetTop - 20),
+      top: Math.max(0, offsetWithin(container, target) - 20),
     });
   }
 }

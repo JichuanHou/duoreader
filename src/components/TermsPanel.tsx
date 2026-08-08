@@ -16,6 +16,8 @@ interface TermsPanelProps {
   contradictions: TermContradiction[];
   scan: BookEntityAnalysisRecord | null;
   scanBusy: boolean;
+  /** Narrows the visible rows; counts still describe the whole list. */
+  filter?: string;
   fixingTerm?: string;
   onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
   onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
@@ -36,6 +38,7 @@ export function TermsPanel({
   contradictions,
   scan,
   scanBusy,
+  filter = "",
   fixingTerm,
   onRetarget,
   onSetStatus,
@@ -45,12 +48,18 @@ export function TermsPanel({
 }: TermsPanelProps) {
   const [showDismissed, setShowDismissed] = useState(false);
 
-  const rows = buildTermRows(terms, conflicts);
-  const dismissed = terms.filter((entry) => termStatus(entry) === "dismissed");
+  const allRows = buildTermRows(terms, conflicts);
+  // Counts and badges come from the full list: a filter narrows what you are
+  // looking at, it does not make the conflicts behind it go away.
+  const needle = filter.trim().toLowerCase();
+  const rows = needle ? allRows.filter((row) => matchesTerm(row.entry, needle)) : allRows;
+  const dismissed = terms
+    .filter((entry) => termStatus(entry) === "dismissed")
+    .filter((entry) => !needle || matchesTerm(entry, needle));
   // Only a conflict is a problem. Proposals already steer translation, so
   // leaving one unreviewed is a valid way to skip it, not an outstanding task.
-  const conflictCount = rows.filter((row) => row.kind === "conflict").length + contradictions.length;
-  const unreviewedCount = rows.filter((row) => termStatus(row.entry) === "proposed").length;
+  const conflictCount = allRows.filter((row) => row.kind === "conflict").length + contradictions.length;
+  const unreviewedCount = allRows.filter((row) => termStatus(row.entry) === "proposed").length;
 
   return (
     <details className="reader-glossary-panel" open>
@@ -71,7 +80,9 @@ export function TermsPanel({
             {scanBusy
               ? "Scanning chapter…"
               : [
-                  `${rows.length} term${rows.length === 1 ? "" : "s"}`,
+                  needle
+                    ? `${rows.length} of ${allRows.length} terms`
+                    : `${allRows.length} term${allRows.length === 1 ? "" : "s"}`,
                   unreviewedCount ? `${unreviewedCount} unreviewed` : "",
                 ]
                   .filter(Boolean)
@@ -86,18 +97,25 @@ export function TermsPanel({
 
         {/* Terms that disagree with each other. No retranslation can settle
             these — which spelling is right is the reader's call. */}
-        {contradictions.map((contradiction) => (
-          <div className="term-contradiction" key={contradiction.word}>
-            <span className="muted">
-              <strong>{contradiction.word}</strong> is spelled differently across terms
-            </span>
-            {contradiction.entries.map((entry) => (
-              <span className="term-contradiction-entry" key={entry.id}>
-                {entry.sourceTerm} → {entry.targetTerm}
+        {contradictions
+          .filter(
+            (contradiction) =>
+              !needle ||
+              contradiction.word.includes(needle) ||
+              contradiction.entries.some((entry) => matchesTerm(entry, needle)),
+          )
+          .map((contradiction) => (
+            <div className="term-contradiction" key={contradiction.word}>
+              <span className="muted">
+                <strong>{contradiction.word}</strong> is spelled differently across terms
               </span>
-            ))}
-          </div>
-        ))}
+              {contradiction.entries.map((entry) => (
+                <span className="term-contradiction-entry" key={entry.id}>
+                  {entry.sourceTerm} → {entry.targetTerm}
+                </span>
+              ))}
+            </div>
+          ))}
 
         {rows.length ? (
           <div className="terms-list">
@@ -113,6 +131,8 @@ export function TermsPanel({
               />
             ))}
           </div>
+        ) : needle ? (
+          <p className="muted">No term matches “{filter.trim()}”.</p>
         ) : (
           <p className="muted">
             No terms yet. They are collected when you translate a chapter; you can also select a name in the text to pin its translation.
@@ -286,6 +306,17 @@ function TermRowView({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Matches either side of a term, and its other forms — searching "Breuer"
+ * should find the entry filed under "Josef Breuer", and 布罗伊尔 should find it
+ * from the translation you saw on the page.
+ */
+function matchesTerm(entry: GlossaryEntry, needle: string): boolean {
+  return [entry.sourceTerm, entry.targetTerm, entry.alternateTargetTerm ?? "", ...(entry.aliases ?? [])].some(
+    (value) => value.toLowerCase().includes(needle),
   );
 }
 

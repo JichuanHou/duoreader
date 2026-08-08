@@ -269,20 +269,12 @@
   display: none;
 }
 
-.reader-book-title {
-  font-size: 1.35rem;
-}
-
 .reader-sidebar-top {
-  gap: 12px;
+  padding-bottom: 2px;
 }
 
-.reader-title-stack {
-  gap: 6px;
-}
-
-.reader-chapter-meta {
-  font-size: 0.95rem;
+.term-search {
+  width: 100%;
 }
 
 .reader-back-link {
@@ -601,6 +593,9 @@
 
 .contents-panel {
   display: grid;
+  /* The list row must be allowed to shrink below its content, or it grows past
+     the panel and is clipped instead of scrolled. */
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
   width: min(520px, 100%);
   max-height: calc(100vh - 120px);
@@ -614,7 +609,9 @@
 }
 
 .contents-list {
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .toc-list {
@@ -668,6 +665,31 @@
   min-width: 0;
   gap: 8px;
   align-items: center;
+  flex-wrap: nowrap;
+}
+
+/* The book is named once, here. Both lines truncate rather than pushing the
+   controls off the right of the bar. */
+.reader-toolbar-title {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.reader-toolbar-book,
+.reader-toolbar-chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-toolbar-book {
+  font-weight: 600;
+  font-size: 0.98rem;
+}
+
+.reader-toolbar-chapter {
+  font-size: 0.82rem;
 }
 
 .reader-toolbar-actions-wrap {
