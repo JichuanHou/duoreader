@@ -5,32 +5,37 @@ export function AppShell({ children }: PropsWithChildren) {
   const location = useLocation();
   const isReader = location.pathname.startsWith("/reader/");
 
-  return (
-    <div className={isReader ? "app-shell reader-shell" : "app-shell"}>
-      <div className={isReader ? "app-shell-layout reader-layout" : "app-shell-layout"}>
-        <header className={isReader ? "app-shell-header compact reader-header-flat" : "app-shell-header app-card"}>
-          <Link to="/library" className="brand-lockup">
-            <span className="brand-mark">D</span>
-            <div>
-              <div className="brand-name">DuoReader</div>
-              {!isReader ? <div className="muted">Local-first AI bilingual EPUB reader</div> : null}
-            </div>
-          </Link>
-
-          {isReader ? <div id="reader-header-slot" className="reader-header-slot" /> : null}
-
-          <nav className={isReader ? "top-nav reader-nav" : "top-nav"}>
-            <NavLink to="/library" className={({ isActive }) => navClassName(isActive)}>
-              Library
-            </NavLink>
-            <NavLink to="/settings" className={({ isActive }) => navClassName(isActive)}>
-              Settings
-            </NavLink>
-          </nav>
+  // The reader's own bar is drawn by ReaderPage and portalled in: the book, its
+  // chapter and the translation all belong to that page, and the shell has
+  // nothing of its own to say once you are inside a book.
+  if (isReader) {
+    return (
+      <div className="app-shell reader-shell">
+        <header className="reader-header-flat">
+          <div id="reader-header-slot" className="reader-header-slot" />
         </header>
-
         <main>{children}</main>
       </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="app-shell-header">
+        <Link to="/library" className="brand-lockup">
+          DuoReader
+        </Link>
+        <nav className="top-nav">
+          <NavLink to="/library" className={({ isActive }) => navClassName(isActive)}>
+            Library
+          </NavLink>
+          <NavLink to="/settings" className={({ isActive }) => navClassName(isActive)}>
+            Settings
+          </NavLink>
+        </nav>
+      </header>
+
+      <main className="app-shell-main">{children}</main>
     </div>
   );
 }

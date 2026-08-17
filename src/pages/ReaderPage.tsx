@@ -13,10 +13,11 @@ import type {
   TranslationSegmentRecord,
 } from "../app/types";
 import { useAppContext } from "../app/AppContext";
+import { Icon } from "../components/Icon";
 import { ReaderBlock } from "../components/ReaderBlock";
 import { TermsPanel } from "../components/TermsPanel";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
-import { ContentsOverlay } from "../components/ContentsOverlay";
+import { ContentsOverlay, type ChapterTranslationState } from "../components/ContentsOverlay";
 import {
   createTermEntry,
   detectGlossaryConflicts,
@@ -25,6 +26,7 @@ import {
   guessTargetTermInContext,
   selectForChapter,
   type GlossaryConflict,
+  type TermContradiction,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
 import { PARSER_VERSION } from "../services/epub";
@@ -49,8 +51,8 @@ export function ReaderPage() {
     epubIngestService,
   } = useAppContext();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const overflowRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const lastScrollTopRef = useRef(0);
   // Saving is held off until the chapter has been positioned, so the momentary
   // top-of-chapter a fresh render starts at cannot overwrite where you were.
   const restorePendingRef = useRef(true);
@@ -69,11 +71,11 @@ export function ReaderPage() {
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
   const [fixingTerm, setFixingTerm] = useState<string | undefined>();
-  const [termFilter, setTermFilter] = useState("");
   const [contentsOpen, setContentsOpen] = useState(false);
+  const [chapterStates, setChapterStates] = useState<Record<string, ChapterTranslationState>>({});
+  const [overflowOpen, setOverflowOpen] = useState(false);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
-  const [headerHidden, setHeaderHidden] = useState(false);
   const [translationRequested, setTranslationRequested] = useState(false);
   const [translationStopping, setTranslationStopping] = useState(false);
   /**
@@ -102,17 +104,17 @@ export function ReaderPage() {
   const chapterTerms = selectForChapter(bookTerms, currentChapter?.chapterId);
   const glossaryConflicts = detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId);
   const termContradictions = detectTermContradictions(chapterTerms);
+  const attentionCount = glossaryConflicts.length + termContradictions.length;
+
+  // The rule under the header, and the one figure beside the action. Storage
+  // and the live job can each be ahead of the other, so take the larger.
+  const totalBlocks = job?.totalBlocks || totalTranslatableBlocks;
+  const completedBlocks = Math.max(job?.completedBlocks ?? 0, translatedCount);
+  const progressPercent = totalBlocks ? Math.min(100, (completedBlocks / totalBlocks) * 100) : 0;
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
   }, []);
-
-  useEffect(() => {
-    document.body.dataset.readerHeader = headerHidden ? "hidden" : "visible";
-    return () => {
-      delete document.body.dataset.readerHeader;
-    };
-  }, [headerHidden]);
 
   useEffect(() => {
     writeSidebarPreference(sidebarOpen);
@@ -212,7 +214,6 @@ export function ReaderPage() {
     let cancelled = false;
     if (!bookId) {
       setBookTerms([]);
-      setResolvedGlossaryEntries([]);
       setBookAnalysis(null);
       return;
     }
@@ -293,6 +294,59 @@ export function ReaderPage() {
     translationRepository,
   ]);
 
+  /**
+   * How far each chapter has been translated. Read only while the contents
+   * panel is open — it is the reason to open it, and asking for every chapter
+   * on every chapter change would not earn its keep.
+   */
+  useEffect(() => {
+    if (!contentsOpen || !promptHash || !chapters.length) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const entries = await Promise.all(
+        chapters.map(async (chapter) => {
+          const chapterJob = await translationRepository.getJob({
+            bookId,
+            chapterId: chapter.chapterId,
+            targetLanguage: settings.targetLanguage,
+            model: settings.model,
+            promptHash,
+          });
+          const total =
+            chapterJob?.totalBlocks || chapter.blocks.filter((block) => block.translatable).length;
+          const completed = chapterJob?.completedBlocks ?? 0;
+          return [
+            chapter.chapterId,
+            {
+              completedBlocks: completed,
+              totalBlocks: total,
+              complete: chapterJob?.status === "completed" || (total > 0 && completed >= total),
+            },
+          ] as const;
+        }),
+      );
+
+      if (!cancelled) {
+        setChapterStates(Object.fromEntries(entries));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bookId,
+    chapters,
+    contentsOpen,
+    promptHash,
+    settings.model,
+    settings.targetLanguage,
+    translationRepository,
+  ]);
+
   /** A new chapter starts at the top until we know where it should sit. */
   useLayoutEffect(() => {
     if (!currentChapter || !scrollRef.current) {
@@ -300,8 +354,6 @@ export function ReaderPage() {
     }
 
     restorePendingRef.current = true;
-    lastScrollTopRef.current = 0;
-    setHeaderHidden(false);
     scrollRef.current.scrollTo({ top: 0 });
   }, [currentChapter]);
 
@@ -347,17 +399,6 @@ export function ReaderPage() {
     }
 
     const handleScroll = () => {
-      const nextTop = container.scrollTop;
-      const delta = nextTop - lastScrollTopRef.current;
-      if (nextTop < 36) {
-        setHeaderHidden(false);
-      } else if (delta > 14) {
-        setHeaderHidden(true);
-      } else if (delta < -10) {
-        setHeaderHidden(false);
-      }
-      lastScrollTopRef.current = nextTop;
-
       if (restorePendingRef.current) {
         return;
       }
@@ -392,8 +433,9 @@ export function ReaderPage() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // Arrow keys belong to the caret while a field has focus; without this,
-      // moving the cursor inside a term or filter field jumps chapters.
-      if (isTypingTarget(event.target)) {
+      // moving the cursor inside a term or filter field jumps chapters. While
+      // the contents panel is open they are its cursor, not the book's.
+      if (contentsOpen || isTypingTarget(event.target)) {
         return;
       }
       if (event.key === "ArrowLeft" && previousChapter) {
@@ -406,7 +448,31 @@ export function ReaderPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [nextChapter, previousChapter]);
+  }, [contentsOpen, nextChapter, previousChapter]);
+
+  useEffect(() => {
+    if (!overflowOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent): void => {
+      if (!overflowRef.current?.contains(event.target as Node)) {
+        setOverflowOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        setOverflowOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [overflowOpen]);
 
   const jobId =
     currentChapter && promptHash
@@ -587,19 +653,24 @@ export function ReaderPage() {
     return { bookTerms: entries, analysis: analysis ?? null };
   }
 
-  async function persistTerm(entry: GlossaryEntry): Promise<void> {
-    // Entries predating language scoping carry no language and no language in
-    // their key. Touching one adopts it into the language in effect and moves
-    // it to the canonical key, so it stops leaking into other languages.
+  /**
+   * Writes one ruling. Entries predating language scoping carry no language and
+   * no language in their key; touching one adopts it into the language in
+   * effect and moves it to the canonical key, so it stops leaking into other
+   * languages. Every path here is the reader ruling on the term, which promotes
+   * it out of the chapter that proposed it and into the book.
+   */
+  async function saveTerm(entry: GlossaryEntry): Promise<void> {
     const targetLanguage = entry.targetLanguage ?? settings.targetLanguage;
     const canonicalId = glossaryEntryId(entry.scope, entry.sourceTerm, entry.bookId, targetLanguage);
-    // Every path here is the reader ruling on the term, which promotes it out
-    // of the chapter that proposed it and into the book.
     await glossaryRepository.saveEntry({ ...entry, targetLanguage, id: canonicalId, chapterId: undefined });
     if (entry.id !== canonicalId) {
       await glossaryRepository.deleteEntry(entry.id);
     }
+  }
 
+  async function persistTerm(entry: GlossaryEntry): Promise<void> {
+    await saveTerm(entry);
     const loaded = await loadTerms();
     setBookTerms(loaded.bookTerms);
   }
@@ -624,6 +695,21 @@ export function ReaderPage() {
       alternateTargetTerm: entry.targetTerm,
       status: "confirmed",
     });
+  }
+
+  /** Settles a spelling the terms disagreed on, across every term involved. */
+  async function resolveContradiction(
+    contradiction: TermContradiction,
+    targetTerm: string,
+  ): Promise<void> {
+    if (!targetTerm) {
+      return;
+    }
+    for (const entry of contradiction.entries) {
+      await saveTerm({ ...entry, targetTerm, status: "confirmed" });
+    }
+    const loaded = await loadTerms();
+    setBookTerms(loaded.bookTerms);
   }
 
   async function pinTerm(sourceTerm: string, targetTerm: string): Promise<void> {
@@ -738,15 +824,15 @@ export function ReaderPage() {
   }
 
   if (bootLoading) {
-    return <div className="app-card empty-state">Loading reader…</div>;
+    return <div className="reader-notice">Loading reader…</div>;
   }
 
   if (error && !currentChapter) {
     return (
-      <div className="app-card empty-state">
+      <div className="reader-notice">
         <p>{error}</p>
         <Link className="button" to="/library">
-          Back to Library
+          Back to library
         </Link>
       </div>
     );
@@ -756,42 +842,151 @@ export function ReaderPage() {
     <div className={sidebarOpen ? "reader-page" : "reader-page sidebar-collapsed"}>
       {headerSlot
         ? createPortal(
-            <div className="reader-toolbar-inline">
-              <div className="reader-toolbar-meta">
-                <div className="reader-toolbar-title">
-                  <span className="reader-toolbar-book" title={book?.title}>
+            <>
+              <div className="reader-bar">
+                <div className="reader-bar-left">
+                  <Link
+                    className="icon-button"
+                    to="/library"
+                    title="Back to library"
+                    aria-label="Back to library"
+                  >
+                    <Icon name="chevron-left" size={17} />
+                  </Link>
+                  <span className="reader-bar-book" title={book?.title}>
                     {book?.title ?? "Reader"}
                   </span>
-                  <span className="reader-toolbar-chapter muted" title={currentChapter?.title}>
-                    {currentChapter?.title}
-                    {currentChapter ? ` · ${currentChapter.order + 1}/${chapters.length}` : ""}
-                  </span>
                 </div>
-                <div className="reader-toolbar-group reader-status-group" aria-live="polite">
-                  <span className={`reader-status-chip ${job?.status === "running" ? "active" : ""}`}>
-                    {compactStatusLabel(job?.status)}
-                  </span>
-                  <span className="reader-status-chip subtle">
-                    {job?.completedBlocks ?? 0}/{job?.totalBlocks ?? totalTranslatableBlocks}
-                  </span>
-                  {!!failedCount && <span className="reader-status-chip warning">{failedCount}</span>}
-                </div>
-              </div>
 
-              <div className="reader-toolbar-actions-wrap">
-                <div className="reader-toolbar-group reader-toolbar-sidebar-group">
+                <div className="reader-bar-centre">
                   <button
-                    className="icon-button compact symbol-button sidebar-symbol-button"
+                    className="icon-button"
+                    type="button"
+                    onClick={() => previousChapter && navigateChapter(previousChapter.chapterId)}
+                    disabled={!previousChapter}
+                    aria-label="Previous chapter"
+                    title="Previous chapter"
+                  >
+                    <Icon name="chevron-left" />
+                  </button>
+                  {/* The chapter is named once, and its name is the way in. */}
+                  <button
+                    className="button secondary reader-chapter-button"
                     type="button"
                     onClick={() => setContentsOpen(true)}
                     aria-haspopup="dialog"
-                    aria-label="Contents"
                     title="Contents"
                   >
-                    <span aria-hidden="true">☰</span>
+                    <Icon name="menu" size={15} />
+                    <span className="reader-chapter-name">{currentChapter?.title ?? "Contents"}</span>
+                    {currentChapter ? (
+                      <span className="fig reader-chapter-count">
+                        {String(currentChapter.order + 1).padStart(2, "0")}/{chapters.length}
+                      </span>
+                    ) : null}
                   </button>
                   <button
-                    className={sidebarOpen ? "terms-chip active" : "terms-chip"}
+                    className="icon-button"
+                    type="button"
+                    onClick={() => nextChapter && navigateChapter(nextChapter.chapterId)}
+                    disabled={!nextChapter}
+                    aria-label="Next chapter"
+                    title="Next chapter"
+                  >
+                    <Icon name="chevron-right" />
+                  </button>
+                </div>
+
+                <div className="reader-bar-right">
+                  <span className="fig reader-status-figure" aria-live="polite">
+                    {statusReadout({
+                      status: job?.status,
+                      stopping: translationStopping,
+                      scanning: analysisBusy,
+                      completedBlocks,
+                      totalBlocks,
+                    })}
+                  </span>
+
+                  {translationBusy ? (
+                    <button
+                      className="button secondary compact"
+                      type="button"
+                      onClick={() => void stopTranslation()}
+                      disabled={!jobId || translationStopping || job?.status === "cancelled"}
+                    >
+                      Stop
+                    </button>
+                  ) : (
+                    <button
+                      className="button compact"
+                      type="button"
+                      onClick={() => void runTranslation("resume")}
+                      disabled={!currentChapter}
+                    >
+                      Translate
+                    </button>
+                  )}
+
+                  <div className="reader-overflow" ref={overflowRef}>
+                    <button
+                      className="icon-button"
+                      type="button"
+                      onClick={() => setOverflowOpen((current) => !current)}
+                      aria-expanded={overflowOpen}
+                      aria-haspopup="menu"
+                      aria-label="More translation actions"
+                      title="More translation actions"
+                    >
+                      <Icon name="more-horizontal" size={17} strokeWidth={2} />
+                    </button>
+                    {overflowOpen ? (
+                      <div className="reader-overflow-menu" role="menu">
+                        <button
+                          className="reader-overflow-item"
+                          type="button"
+                          role="menuitem"
+                          disabled={!canRetranslate}
+                          onClick={() => {
+                            setOverflowOpen(false);
+                            void runTranslation("retranslate");
+                          }}
+                        >
+                          Retranslate chapter
+                        </button>
+                        <button
+                          className="reader-overflow-item"
+                          type="button"
+                          role="menuitem"
+                          disabled={!failedCount || translationBusy}
+                          onClick={() => {
+                            setOverflowOpen(false);
+                            void runTranslation("retryFailed");
+                          }}
+                        >
+                          Retry failed
+                          {failedCount ? <span className="fig muted">{failedCount}</span> : null}
+                        </button>
+                        <button
+                          className="reader-overflow-item"
+                          type="button"
+                          role="menuitem"
+                          disabled={analysisBusy}
+                          onClick={() => {
+                            setOverflowOpen(false);
+                            void scanCurrentChapter(true);
+                          }}
+                        >
+                          Rescan terms
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <span className="reader-bar-separator" aria-hidden="true" />
+
+                  <button
+                    className={sidebarOpen ? "button secondary compact terms-toggle active" : "button secondary compact terms-toggle"}
                     type="button"
                     onClick={() => setSidebarOpen((current) => !current)}
                     aria-expanded={sidebarOpen}
@@ -799,119 +994,34 @@ export function ReaderPage() {
                     title={sidebarOpen ? "Hide terms" : "Show terms"}
                   >
                     Terms
-                    {/* Visible even with the panel closed, so a conflict still surfaces. */}
-                    {glossaryConflicts.length + termContradictions.length ? (
-                      <span className="term-badge">{glossaryConflicts.length + termContradictions.length}</span>
-                    ) : null}
+                    {/* Visible even with the rail closed, so a conflict still surfaces. */}
+                    {attentionCount ? <span className="fig term-badge">{attentionCount}</span> : null}
                   </button>
-                </div>
-
-                <div className="reader-toolbar-group reader-toolbar-nav-group">
-                  <button
-                    className="icon-button compact symbol-button"
-                    onClick={() => previousChapter && navigateChapter(previousChapter.chapterId)}
-                    disabled={!previousChapter}
-                    aria-label="Previous chapter"
-                    title="Previous chapter"
-                  >
-                    <span aria-hidden="true">←</span>
-                  </button>
-                  <button
-                    className="icon-button compact symbol-button"
-                    onClick={() => nextChapter && navigateChapter(nextChapter.chapterId)}
-                    disabled={!nextChapter}
-                    aria-label="Next chapter"
-                    title="Next chapter"
-                  >
-                    <span aria-hidden="true">→</span>
-                  </button>
-                </div>
-
-                <div className="reader-toolbar-group reader-toolbar-translate-group">
-                  <button
-                    className="button compact"
-                    onClick={() => void runTranslation("resume")}
-                    disabled={translationBusy}
-                  >
-                    {translationStopping ? "Stopping…" : job?.status === "running" ? "Translating…" : "Translate"}
-                  </button>
-                  {translationBusy ? (
-                    <button
-                      className="button secondary compact"
-                      onClick={() => void stopTranslation()}
-                      disabled={!jobId || translationStopping || job?.status === "cancelled"}
-                    >
-                      Stop
-                    </button>
-                  ) : null}
-                  {canRetranslate ? (
-                    <button
-                      className="button ghost compact"
-                      onClick={() => void runTranslation("retranslate")}
-                      title="Translate this chapter again, replacing the current translation"
-                    >
-                      Retranslate
-                    </button>
-                  ) : null}
-                  {failedCount && !translationBusy ? (
-                    <button
-                      className="button ghost compact"
-                      onClick={() => void runTranslation("retryFailed")}
-                    >
-                      Retry Failed
-                    </button>
-                  ) : null}
                 </div>
               </div>
-            </div>,
+
+              <div
+                className="reader-progress-rule"
+                role="progressbar"
+                aria-label="Chapter translated"
+                aria-valuemin={0}
+                aria-valuemax={totalBlocks}
+                aria-valuenow={completedBlocks}
+              >
+                <div className="reader-progress-fill" style={{ width: `${progressPercent}%` }} />
+              </div>
+            </>,
             headerSlot,
           )
         : null}
 
-      <aside
-        id="reader-sidebar"
-        className={sidebarOpen ? "reader-sidebar app-card" : "reader-sidebar app-card hidden"}
-      >
-        <div className="reader-sidebar-top">
-          <input
-            className="input term-search"
-            type="search"
-            value={termFilter}
-            placeholder="Search terms"
-            aria-label="Search terms"
-            onChange={(event) => setTermFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setTermFilter("");
-              }
-            }}
-          />
-        </div>
-
-        <TermsPanel
-          terms={chapterTerms}
-          filter={termFilter}
-          conflicts={glossaryConflicts}
-          contradictions={termContradictions}
-          scan={bookAnalysis}
-          scanBusy={analysisBusy}
-          fixingTerm={fixingTerm}
-          onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
-          onSetStatus={(entry, status) => void setTermStatus(entry, status)}
-          onFixConflict={(conflict) => void fixConflict(conflict)}
-          onUseAlternate={(entry) => void useAlternateTerm(entry)}
-          onScan={() => void scanCurrentChapter(true)}
-        />
-
-      </aside>
-
       <section className="reader-main">
-        {(job?.lastError || error) && (
-          <section className="reader-inline-status">
+        {job?.lastError || error ? (
+          <div className="reader-inline-status">
             {job?.lastError ? <span className="muted">{job.lastError}</span> : null}
             {error ? <span className="muted">{error}</span> : null}
-          </section>
-        )}
+          </div>
+        ) : null}
 
         <div
           className="reader-scroll"
@@ -922,24 +1032,60 @@ export function ReaderPage() {
           <div className="reader-grid">
             <style>{currentChapter?.styleText ?? ""}</style>
             <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
+
+            {/* Names the pairing once, at the head of the two columns. */}
+            <div className="reader-column-heads">
+              <h6>{languageLabel(book?.language)} · source</h6>
+              <h6>{settings.targetLanguage} · translation</h6>
+            </div>
+
             {currentChapter?.blocks.map((block) => (
-                  <ReaderBlock
-                    key={block.blockId}
-                    block={block}
+              <ReaderBlock
+                key={block.blockId}
+                block={block}
                 chapterScopeId={currentChapter.chapterId}
                 bodyClassName={currentChapter.bodyClassName}
                 bodyDir={currentChapter.bodyDir}
                 bodyLang={currentChapter.bodyLang}
-                    translation={segmentsByBlockId[block.blockId]}
-                    activeSentenceId={activeSentenceId}
-                    onSentenceEnter={setActiveSentenceId}
-                    onSentenceLeave={() => setActiveSentenceId(undefined)}
-                    onLinkActivate={handleInternalLinkNavigation}
-                  />
+                translation={segmentsByBlockId[block.blockId]}
+                translating={translationBusy}
+                activeSentenceId={activeSentenceId}
+                onSentenceEnter={setActiveSentenceId}
+                onSentenceLeave={() => setActiveSentenceId(undefined)}
+                onLinkActivate={handleInternalLinkNavigation}
+                onRetryBlock={(blockId) =>
+                  void runTranslation("retranslate", { blockIds: [blockId], skipConfirm: true })
+                }
+              />
             ))}
+
+            {chapterLoading && !currentChapter?.blocks.length ? (
+              <p className="muted">Loading chapter…</p>
+            ) : null}
           </div>
         </div>
       </section>
+
+      {/* The rail sits beside the translation it governs, so the text can start
+          at the page's own left edge. */}
+      <aside id="reader-sidebar" className={sidebarOpen ? "terms-rail" : "terms-rail hidden"}>
+        <TermsPanel
+          terms={chapterTerms}
+          conflicts={glossaryConflicts}
+          contradictions={termContradictions}
+          scan={bookAnalysis}
+          scanBusy={analysisBusy}
+          fixingTerm={fixingTerm}
+          onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
+          onSetStatus={(entry, status) => void setTermStatus(entry, status)}
+          onFixConflict={(conflict) => void fixConflict(conflict)}
+          onUseAlternate={(entry) => void useAlternateTerm(entry)}
+          onResolveContradiction={(contradiction, targetTerm) =>
+            void resolveContradiction(contradiction, targetTerm)
+          }
+          onScan={() => void scanCurrentChapter(true)}
+        />
+      </aside>
 
       {termDraft ? (
         <TermPopover
@@ -953,6 +1099,7 @@ export function ReaderPage() {
         <ContentsOverlay
           chapters={chapters}
           currentChapterId={currentChapter?.chapterId}
+          chapterStates={chapterStates}
           onSelect={(nextChapterId) => {
             setContentsOpen(false);
             navigateChapter(nextChapterId);
@@ -1016,11 +1163,39 @@ function toSnapshot(job: TranslationJobRecord): TranslationProgressSnapshot {
   };
 }
 
-function compactStatusLabel(status: TranslationProgressSnapshot["status"] | undefined): string {
-  if (!status) {
+/** One line where three status chips used to be. */
+function statusReadout(input: {
+  status: TranslationProgressSnapshot["status"] | undefined;
+  stopping: boolean;
+  scanning: boolean;
+  completedBlocks: number;
+  totalBlocks: number;
+}): string {
+  if (input.stopping) {
+    return "Stopping…";
+  }
+  if (input.status === "running") {
+    return `Translating ${input.completedBlocks}/${input.totalBlocks}`;
+  }
+  if (input.scanning) {
+    return "Scanning terms";
+  }
+  if (!input.totalBlocks || !input.completedBlocks) {
     return "Idle";
   }
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return `${input.completedBlocks}/${input.totalBlocks}`;
+}
+
+/** "en" reads as "English"; anything unrecognised keeps its own spelling. */
+function languageLabel(code: string | undefined): string {
+  if (!code) {
+    return "Source";
+  }
+  try {
+    return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -1079,12 +1254,18 @@ function scrollToFragment(container: HTMLDivElement | null, fragment: string): v
   }
 }
 
+/**
+ * The book's own stylesheet is scoped to the chapter but still outranks the
+ * reader's settings, so the settings are restated at the same specificity.
+ * Both panes read --pane-font-size, which the translation column narrows: the
+ * same measure sets denser in CJK than in Latin script.
+ */
 function buildReaderTypographyOverrides(chapterScopeId: string): string {
   const scope = `.chapter-scope[data-chapter-scope="${chapterScopeId}"] .reader-block-html`;
   return `
 ${scope} {
-  font-size: var(--reader-font-size, 18px) !important;
-  line-height: var(--reader-line-height, 1.75) !important;
+  font-size: var(--pane-font-size, var(--reader-font-size, 18px)) !important;
+  line-height: var(--pane-line-height, var(--reader-line-height, 1.72)) !important;
 }
 ${scope} > p,
 ${scope} > li,
@@ -1103,12 +1284,12 @@ ${scope} > * :not(img):not(svg):not(video):not(audio) {
   font-size: inherit !important;
   line-height: inherit !important;
 }
-${scope} > h1 { font-size: 1.9em !important; line-height: 1.25 !important; }
-${scope} > h2 { font-size: 1.55em !important; line-height: 1.25 !important; }
-${scope} > h3 { font-size: 1.35em !important; line-height: 1.25 !important; }
-${scope} > h4 { font-size: 1.2em !important; line-height: 1.25 !important; }
-${scope} > h5 { font-size: 1.08em !important; line-height: 1.25 !important; }
-${scope} > h6 { font-size: 1em !important; line-height: 1.25 !important; }
+${scope} > h1 { font-size: 1.9em !important; line-height: 1.15 !important; }
+${scope} > h2 { font-size: 1.55em !important; line-height: 1.15 !important; }
+${scope} > h3 { font-size: 1.35em !important; line-height: 1.15 !important; }
+${scope} > h4 { font-size: 1.2em !important; line-height: 1.15 !important; }
+${scope} > h5 { font-size: 1.08em !important; line-height: 1.15 !important; }
+${scope} > h6 { font-size: 1em !important; line-height: 1.15 !important; }
 `.trim();
 }
 

@@ -1,114 +1,223 @@
-.app-shell-layout {
-  display: grid;
-  gap: 18px;
-}
-
-.reader-layout {
-  gap: 8px;
-}
+/* ── library / settings shell ───────────────────────────────────────────── */
 
 .app-shell-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 18px 22px;
-}
-
-.app-shell-header.compact {
-  gap: 12px;
-  padding: 10px 14px;
-}
-
-.reader-header-flat {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  padding: 6px 20px;
-  background: color-mix(in srgb, var(--panel-strong) 94%, transparent);
+  gap: 28px;
+  padding: 14px 40px;
   border-bottom: 1px solid var(--panel-border);
-  backdrop-filter: blur(18px);
-  transition: transform 180ms ease, opacity 180ms ease, background-color 180ms ease;
 }
 
-body[data-reader-header="hidden"] .reader-header-flat {
-  transform: translateY(-42%);
-  opacity: 0.78;
+.app-shell-main {
+  padding: 40px 40px 56px;
 }
 
-.reader-header-slot {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  justify-content: flex-end;
-}
-
+/* A wordmark, not a tile: the identity is the name set in the book face. */
 .brand-lockup {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  margin-right: auto;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: 19px;
+  letter-spacing: 0.01em;
   min-width: 0;
-}
-
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, var(--accent) 0%, #d39b5a 100%);
-  color: white;
-  font-family: "Iowan Old Style", serif;
-  font-size: 1.05rem;
-}
-
-.brand-name {
-  font-size: 0.96rem;
-  font-weight: 700;
-  line-height: 1.1;
 }
 
 .top-nav {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.top-nav.reader-nav {
-  gap: 0;
+  gap: 28px;
 }
 
 .top-nav-link {
-  padding: 10px 14px;
-  border-radius: 14px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
+}
+
+.top-nav-link:hover {
+  color: var(--text);
 }
 
 .top-nav-link.active {
-  background: var(--accent-soft);
   color: var(--text);
 }
 
-.reader-header-flat .top-nav-link {
-  border-radius: 0;
+/* ── reader masthead ────────────────────────────────────────────────────── */
+
+/* One line of controls plus the progress rule, always present. Not clipped:
+   the overflow menu hangs out of the bar's bottom edge. */
+.reader-header-flat {
+  position: relative;
+  z-index: 30;
+  background: var(--page-bg);
 }
 
-.reader-header-flat .top-nav-link.active {
+.reader-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  height: 56px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.reader-bar-left,
+.reader-bar-centre,
+.reader-bar-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.reader-bar-left {
+  gap: 12px;
+}
+
+.reader-bar-centre {
+  gap: 6px;
+  justify-self: center;
+}
+
+.reader-bar-right {
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.reader-bar-book {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The chapter is named once, here, and opening it opens the contents. */
+.reader-chapter-button {
+  gap: 9px;
+  padding-inline: 12px;
+  border-color: transparent;
+  color: var(--text);
+  max-width: 42vw;
+}
+
+.reader-chapter-name {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader-chapter-count {
+  font-size: 13px;
+  color: var(--faint);
+  flex: none;
+}
+
+.reader-status-figure {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.reader-bar-separator {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  background: var(--panel-border);
+}
+
+.terms-toggle {
+  gap: 8px;
+  border-color: transparent;
+  color: var(--text);
+}
+
+.terms-toggle.active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.term-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The one signal that survives the header hiding: how much of this chapter
+   has come back translated. */
+.reader-progress-rule {
+  position: relative;
+  height: 2px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.reader-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  background: var(--accent);
+  transition: width 180ms ease;
+}
+
+.reader-overflow {
+  position: relative;
+}
+
+.reader-overflow-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  display: grid;
+  min-width: 210px;
+  padding: var(--space-1) 0;
+  background: var(--page-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--shadow);
+}
+
+.reader-overflow-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 0;
   background: transparent;
   color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
 }
 
-.reader-nav .top-nav-link {
-  padding: 4px 6px;
-  color: var(--muted);
-  font-size: 0.92rem;
+.reader-overflow-item:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+
+.reader-overflow-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── reading columns ────────────────────────────────────────────────────── */
 
 .reader-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 28px;
+  gap: 40px;
   align-items: start;
 }
 
@@ -117,10 +226,30 @@ body[data-reader-header="hidden"] .reader-header-flat {
 }
 
 .reader-block-html {
-  font-family: var(--reader-font-family, "Iowan Old Style", serif);
+  font-family: var(--reader-font-family, var(--font-body));
   font-size: var(--reader-font-size, 18px);
-  line-height: var(--reader-line-height, 1.75);
+  line-height: var(--reader-line-height, 1.72);
   color: var(--text);
+}
+
+.source-pane .reader-block-html {
+  text-align: justify;
+  hyphens: auto;
+  text-wrap: pretty;
+}
+
+/* The translation column sets in a CJK book face, a step smaller and a step
+   looser — the same measure reads denser in Chinese than in English. */
+.target-pane {
+  --pane-font-size: calc(var(--reader-font-size, 18px) - 1px);
+  --pane-line-height: calc(var(--reader-line-height, 1.72) + 0.18);
+}
+
+.target-pane .reader-block-html {
+  font-family: var(--font-cjk);
+  font-size: var(--pane-font-size);
+  line-height: var(--pane-line-height);
+  text-align: justify;
 }
 
 .reader-block-html p,
@@ -150,8 +279,20 @@ body[data-reader-header="hidden"] .reader-header-flat {
 .reader-block-html h4,
 .reader-block-html h5,
 .reader-block-html h6 {
+  font-family: var(--font-heading);
+  font-weight: 400;
+  letter-spacing: -0.015em;
   margin: 0 0 0.55em;
-  line-height: 1.25 !important;
+  line-height: 1.15 !important;
+}
+
+.target-pane .reader-block-html h1,
+.target-pane .reader-block-html h2,
+.target-pane .reader-block-html h3,
+.target-pane .reader-block-html h4,
+.target-pane .reader-block-html h5,
+.target-pane .reader-block-html h6 {
+  font-family: var(--font-cjk);
 }
 
 .reader-block-html h1 {
@@ -191,16 +332,26 @@ body[data-reader-header="hidden"] .reader-header-flat {
   margin: 0 0 1em;
 }
 
+.reader-block-html > *:last-child {
+  margin-bottom: 0;
+}
+
 .reader-block-html blockquote {
-  padding-left: 1.05em;
-  border-left: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  padding-left: 22px;
+  border-left: 1px solid var(--accent);
+  font-style: italic;
+}
+
+.target-pane .reader-block-html blockquote {
+  font-style: normal;
 }
 
 .reader-block-html pre {
   overflow-x: auto;
   padding: 12px 14px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--panel) 85%, black 6%);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--panel-border);
+  background: color-mix(in srgb, var(--panel-strong) 60%, transparent);
 }
 
 .reader-block-html table {
@@ -214,13 +365,7 @@ body[data-reader-header="hidden"] .reader-header-flat {
   vertical-align: top;
 }
 
-.reader-block-html img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto 1rem;
-}
-
+.reader-block-html img,
 .reader-block-html svg {
   display: block;
   max-width: 100%;
@@ -228,49 +373,81 @@ body[data-reader-header="hidden"] .reader-header-flat {
   margin: 0 auto 1rem;
 }
 
+/* ── per-block translation states ───────────────────────────────────────── */
+
+/* Sits where the text will land, so the column does not jump when it does. */
+.reader-block-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+
+.reader-block-pending-rule {
+  width: 26px;
+  height: 1px;
+  flex: none;
+  background: var(--accent);
+}
+
+.reader-block-failure {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.reader-block-failure-kicker {
+  color: var(--accent-ink);
+}
+
+.reader-block-failure p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.reader-block-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .translation-placeholder {
   color: var(--muted);
   font-style: italic;
 }
 
-.reader-block-error {
-  margin: 0.5rem 0 0;
-  font-size: 0.92rem;
-}
-
 .sentence-token {
-  transition: background-color 120ms ease, color 120ms ease;
-  border-radius: 0.2em;
+  transition: background-color 120ms ease;
+  border-radius: 2px;
 }
 
 .sentence-token.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: color-mix(in srgb, var(--text) 82%, black 18%);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
 @media (max-width: 1100px) {
   .reader-row {
     grid-template-columns: 1fr;
+    gap: 18px;
   }
 }
 
 @media (max-width: 720px) {
   .app-shell-header {
-    flex-direction: column;
-    align-items: stretch;
+    padding: 12px 18px;
+    gap: 18px;
   }
 
-  .reader-header-flat {
-    padding: 6px 14px;
+  .app-shell-main {
+    padding: 24px 18px 40px;
   }
 
-  .reader-header-slot {
-    width: 100%;
-    justify-content: stretch;
-  }
-
-  .top-nav {
-    justify-content: flex-start;
-    flex-wrap: wrap;
+  .reader-bar {
+    padding: 0 12px;
+    gap: 10px;
   }
 }

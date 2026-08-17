@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import type { NormalizedBlock, TranslationSegmentRecord } from "../app/types";
 import {
   annotateSourceHtmlWithSentences,
@@ -12,10 +12,13 @@ interface ReaderBlockProps {
   bodyDir?: string;
   bodyLang?: string;
   translation?: TranslationSegmentRecord;
+  /** Whether a run is in flight, which is what makes a gap "pending". */
+  translating?: boolean;
   activeSentenceId?: string;
   onSentenceEnter: (sentenceId: string) => void;
   onSentenceLeave: () => void;
   onLinkActivate?: (href: string) => void;
+  onRetryBlock?: (blockId: string) => void;
 }
 
 export function ReaderBlock({
@@ -25,13 +28,20 @@ export function ReaderBlock({
   bodyDir,
   bodyLang,
   translation,
+  translating = false,
   activeSentenceId,
   onSentenceEnter,
   onSentenceLeave,
   onLinkActivate,
+  onRetryBlock,
 }: ReaderBlockProps) {
+  // Dismissing the failure note leaves the source in its place, so a block that
+  // will not translate stops interrupting the column.
+  const [failureDismissed, setFailureDismissed] = useState(false);
   const sourceHtml = annotateSourceHtmlWithSentences(block.sourceHtml, block.sentenceIds, activeSentenceId);
   const translatedHtml = getTranslatedHtml(block, translation, activeSentenceId);
+  const failed = translation?.status === "failed" && !failureDismissed;
+  const missing = block.translatable && !translation?.translatedText && translation?.status !== "failed";
 
   const handleMouseOver = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -79,10 +89,36 @@ export function ReaderBlock({
         onMouseLeave={handleMouseLeave}
         onClick={handleClick}
       >
-        <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
-        {translation?.status === "failed" ? (
-          <p className="reader-block-error muted">{translation.error ?? "Translation failed."}</p>
-        ) : null}
+        {failed ? (
+          <div className="reader-block-failure">
+            <div className="kicker reader-block-failure-kicker">Block failed</div>
+            <p>{translation?.error ?? "Translation failed."}</p>
+            <div className="reader-block-failure-actions">
+              <button
+                className="button compact"
+                type="button"
+                onClick={() => onRetryBlock?.(block.blockId)}
+                disabled={!onRetryBlock}
+              >
+                Retry this block
+              </button>
+              <button className="button ghost compact" type="button" onClick={() => setFailureDismissed(true)}>
+                Show source only
+              </button>
+            </div>
+          </div>
+        ) : translation?.status === "failed" ? null : missing ? (
+          // Aligned where the text will land, so arriving translations do not
+          // shove the rest of the chapter down the page.
+          <div className="reader-block-pending">
+            <span className="reader-block-pending-rule" aria-hidden="true" />
+            <span className="kicker muted">
+              {translating ? "Translating this block" : "Not translated yet"}
+            </span>
+          </div>
+        ) : (
+          <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
+        )}
       </section>
     </article>
   );

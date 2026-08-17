@@ -264,7 +264,7 @@ Rules:
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
-  fontFamily: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
+  fontFamily: '"Lora", Georgia, serif',
   fontSize: 18,
   lineHeight: 1.75,
   pagePadding: 24,

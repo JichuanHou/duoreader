@@ -74,7 +74,7 @@ export function App() {
   if (!ready) {
     return (
       <div className="app-shell">
-        <div className="app-card loading-card">
+        <div className="app-shell-main loading-card">
           <h1 className="section-title">DuoReader</h1>
           <p className="muted">Loading your local library and settings…</p>
         </div>
@@ -85,7 +85,7 @@ export function App() {
   if (startupError) {
     return (
       <div className="app-shell">
-        <div className="app-card loading-card">
+        <div className="app-shell-main loading-card">
           <h1 className="section-title">DuoReader</h1>
           <p className="muted">{startupError}</p>
         </div>

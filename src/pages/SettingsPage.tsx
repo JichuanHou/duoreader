@@ -1,14 +1,21 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { DEFAULT_SETTINGS, type AppSettings } from "../app/types";
+import { DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
 import { TranslationAdapter } from "../services/translation";
 
-const FONT_OPTIONS = [
-  '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif',
-  '"Baskerville", "Times New Roman", serif',
-  '"Avenir Next", "Segoe UI", sans-serif',
-  '"IBM Plex Sans", "Trebuchet MS", sans-serif',
+const FONT_OPTIONS: { value: string; label: string }[] = [
+  { value: '"Lora", Georgia, serif', label: "Lora — book serif" },
+  { value: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif', label: "Iowan Old Style" },
+  { value: '"Baskerville", "Times New Roman", serif', label: "Baskerville" },
+  { value: '"Avenir Next", "Segoe UI", sans-serif', label: "Avenir Next — sans" },
+  { value: '"IBM Plex Sans", "Trebuchet MS", sans-serif', label: "IBM Plex Sans" },
+];
+
+const THEMES: { value: ThemeId; label: string }[] = [
+  { value: "paper", label: "Paper" },
+  { value: "night", label: "Night" },
+  { value: "forest", label: "Forest" },
 ];
 
 const translationAdapter = new TranslationAdapter();
@@ -19,6 +26,7 @@ export function SettingsPage() {
   const [globalGlossaryText, setGlobalGlossaryText] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [verifiedAt, setVerifiedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,6 +46,12 @@ export function SettingsPage() {
       cancelled = true;
     };
   }, [glossaryRepository, settings.targetLanguage]);
+
+  // A verification is about one set of credentials; changing any of them
+  // retires it rather than leaving a stale reassurance on screen.
+  useEffect(() => {
+    setVerifiedAt(null);
+  }, [draft.baseUrl, draft.apiKey, draft.model]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -74,8 +88,10 @@ export function SettingsPage() {
         apiKey: draft.apiKey,
         model: draft.model,
       });
+      setVerifiedAt(Date.now());
       setMessage(result.message);
     } catch (testError) {
+      setVerifiedAt(null);
       setMessage(testError instanceof Error ? testError.message : "Connection test failed.");
     } finally {
       setTesting(false);
@@ -83,236 +99,243 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="page-stack">
-      <section className="page-section app-card settings-card fade-in">
-        <div className="section-header">
-          <div>
-            <h1 className="section-title">Reader Settings</h1>
-            <p className="muted">
-              API credentials are stored locally in your browser. Direct browser calls require the
-              target API to allow CORS.
-            </p>
-          </div>
-          <button className="button ghost" onClick={() => setDraft(DEFAULT_SETTINGS)} type="button">
-            Reset Defaults
-          </button>
+    <form className="settings-form" onSubmit={(event) => void handleSubmit(event)}>
+      <div className="settings-column">
+        <div>
+          <h2 className="section-title">Settings</h2>
+          <p className="settings-hint">
+            Credentials are stored in this browser only. Direct calls need the API to allow CORS.
+          </p>
         </div>
 
-        <form className="settings-form" onSubmit={(event) => void handleSubmit(event)}>
-          <div className="settings-panel-stack">
-            <section className="settings-group">
-              <h2>Reading</h2>
-              <label className="field">
-                <span>Font family</span>
-                <select
-                  className="select"
-                  value={draft.fontFamily}
-                  onChange={(event) => setDraft((current) => ({ ...current, fontFamily: event.target.value }))}
-                >
-                  {FONT_OPTIONS.map((font) => (
-                    <option key={font} value={font}>
-                      {font}
-                    </option>
-                  ))}
-                </select>
-              </label>
+        <section className="settings-section">
+          <div className="rule-heading">
+            <h6>Reading</h6>
+            <span className="rule" />
+          </div>
+          <div className="settings-fields">
+            <label htmlFor="reading-typeface">Reading typeface</label>
+            <select
+              id="reading-typeface"
+              className="select"
+              value={draft.fontFamily}
+              onChange={(event) => setDraft((current) => ({ ...current, fontFamily: event.target.value }))}
+            >
+              {FONT_OPTIONS.map((font) => (
+                <option key={font.value} value={font.value}>
+                  {font.label}
+                </option>
+              ))}
+              {FONT_OPTIONS.every((font) => font.value !== draft.fontFamily) ? (
+                <option value={draft.fontFamily}>{draft.fontFamily}</option>
+              ) : null}
+            </select>
 
-              <label className="field">
-                <span>Font size</span>
-                <div className="range-field">
+            <label htmlFor="text-size">Text size</label>
+            <div className="range-field">
+              <input
+                id="text-size"
+                type="range"
+                min={14}
+                max={28}
+                value={draft.fontSize}
+                style={rangeFill(draft.fontSize, 14, 28)}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, fontSize: Number(event.target.value) || 18 }))
+                }
+              />
+              <span className="fig range-value">{draft.fontSize} px</span>
+            </div>
+
+            <label htmlFor="line-height">Line height</label>
+            <div className="range-field">
+              <input
+                id="line-height"
+                type="range"
+                min={1.3}
+                max={2.2}
+                step={0.05}
+                value={draft.lineHeight}
+                style={rangeFill(draft.lineHeight, 1.3, 2.2)}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, lineHeight: Number(event.target.value) || 1.75 }))
+                }
+              />
+              <span className="fig range-value">{draft.lineHeight.toFixed(2)}</span>
+            </div>
+
+            <label htmlFor="page-margins">Page margins</label>
+            <div className="range-field">
+              <input
+                id="page-margins"
+                type="range"
+                min={8}
+                max={56}
+                step={2}
+                value={draft.pagePadding}
+                style={rangeFill(draft.pagePadding, 8, 56)}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, pagePadding: Number(event.target.value) || 24 }))
+                }
+              />
+              <span className="fig range-value">{draft.pagePadding} px</span>
+            </div>
+
+            <span>Theme</span>
+            <div className="seg" role="group" aria-label="Theme">
+              {THEMES.map((theme) => (
+                <label className="seg-opt" key={theme.value}>
                   <input
-                    className="range-input"
-                    type="range"
-                    min={14}
-                    max={28}
-                    value={draft.fontSize}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, fontSize: Number(event.target.value) || 18 }))
-                    }
+                    type="radio"
+                    name="theme"
+                    checked={draft.theme === theme.value}
+                    onChange={() => setDraft((current) => ({ ...current, theme: theme.value }))}
                   />
-                  <span className="pill">{draft.fontSize}px</span>
-                </div>
-              </label>
+                  {theme.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </section>
 
-              <label className="field">
-                <span>Line height</span>
-                <div className="range-field">
-                  <input
-                    className="range-input"
-                    type="range"
-                    min={1.3}
-                    max={2.2}
-                    step={0.05}
-                    value={draft.lineHeight}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, lineHeight: Number(event.target.value) || 1.75 }))
-                    }
-                  />
-                  <span className="pill">{draft.lineHeight.toFixed(2)}</span>
-                </div>
-              </label>
+        <section className="settings-section">
+          <div className="rule-heading">
+            <h6>Translation</h6>
+            <span className="rule" />
+          </div>
+          <div className="settings-fields">
+            <label htmlFor="target-language">Target language</label>
+            <input
+              id="target-language"
+              className="input"
+              value={draft.targetLanguage}
+              placeholder="Chinese (Simplified)"
+              onChange={(event) => setDraft((current) => ({ ...current, targetLanguage: event.target.value }))}
+            />
 
-              <label className="field">
-                <span>Page whitespace</span>
-                <div className="range-field">
-                  <input
-                    className="range-input"
-                    type="range"
-                    min={8}
-                    max={56}
-                    step={2}
-                    value={draft.pagePadding}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, pagePadding: Number(event.target.value) || 24 }))
-                    }
-                  />
-                  <span className="pill">{draft.pagePadding}px</span>
-                </div>
-              </label>
+            <label htmlFor="base-url">Base URL</label>
+            <input
+              id="base-url"
+              className="input fig"
+              value={draft.baseUrl}
+              onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+            />
 
-              <label className="field">
-                <span>Theme</span>
-                <select
-                  className="select"
-                  value={draft.theme}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      theme: event.target.value as AppSettings["theme"],
-                    }))
-                  }
-                >
-                  <option value="paper">Paper</option>
-                  <option value="night">Night</option>
-                  <option value="forest">Forest</option>
-                </select>
-              </label>
-
-              <label className="field">
-                <span>Default target language</span>
-                <input
-                  className="input"
-                  value={draft.targetLanguage}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, targetLanguage: event.target.value }))
-                  }
-                  placeholder="Chinese (Simplified)"
-                />
-              </label>
-            </section>
-
-            <section className="settings-group">
-              <h2>OpenAI-Compatible API</h2>
-              <label className="field">
-                <span>Base URL</span>
-                <input
-                  className="input"
-                  value={draft.baseUrl}
-                  onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
-                />
-              </label>
-
-              <label className="field">
-                <span>API key</span>
-                <input
-                  className="input"
-                  type="password"
-                  value={draft.apiKey}
-                  onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
-                />
-              </label>
-
-              <label className="field">
-                <span>Model name</span>
-                <input
-                  className="input"
-                  value={draft.model}
-                  onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
-                />
-              </label>
-            </section>
-
-            <section className="settings-group settings-group-wide">
-              <h2>Prompt</h2>
-              <label className="field">
-                <span>Default translation prompt</span>
-                <textarea
-                  className="textarea"
-                  value={draft.prompt}
-                  onChange={(event) => setDraft((current) => ({ ...current, prompt: event.target.value }))}
-                />
-              </label>
-            </section>
-
-            <section className="settings-group settings-group-wide">
-              <h2>Global Glossary</h2>
-              <label className="field">
-                <span>One entry per line</span>
-                <textarea
-                  className="textarea glossary-textarea"
-                  value={globalGlossaryText}
-                  onChange={(event) => setGlobalGlossaryText(event.target.value)}
-                  placeholder={"Kaladin = 卡拉丁\nShallan = 莎兰\nBridge Four = 桥四 | 团队名"}
-                />
-              </label>
-              <p className="muted">
-                Format: <code>source = target</code>. Optional notes: <code>source = target | note</code>.
-                Book-specific glossary entries in the reader will override these global entries.
-              </p>
-            </section>
-
-            <div className="settings-actions">
-              <button className="button" type="submit" disabled={saving}>
-                {saving ? "Saving…" : "Save Settings"}
-              </button>
+            <label htmlFor="api-key">API key</label>
+            <div className="input-with-action">
+              <input
+                id="api-key"
+                className="input fig"
+                type="password"
+                value={draft.apiKey}
+                onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
+              />
               <button
                 className="button secondary"
                 type="button"
                 onClick={() => void handleTestConnection()}
                 disabled={testing}
               >
-                {testing ? "Testing…" : "Test API Connection"}
+                {testing ? "Testing…" : "Test"}
               </button>
-              {message ? <span className="pill">{message}</span> : null}
             </div>
+
+            <label htmlFor="model">Model</label>
+            <input
+              id="model"
+              className="input fig"
+              value={draft.model}
+              onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
+            />
           </div>
 
-          <aside className="settings-preview-panel">
-            <section className="settings-group settings-preview-sticky">
-              <h2>Live Preview</h2>
-              <p className="muted">
-                This preview stays pinned near the top while you scroll, so the reading surface remains visible.
-              </p>
-              <div className={`reading-preview-frame theme-${draft.theme}`}>
-                <div
-                  className="reading-preview-page"
-                  style={{
-                    fontFamily: draft.fontFamily,
-                    fontSize: `${draft.fontSize}px`,
-                    lineHeight: String(draft.lineHeight),
-                    paddingInline: `${draft.pagePadding}px`,
-                  }}
-                >
-                  <div className="reading-preview-kicker">Preview Chapter</div>
-                  <h3>The Shattered Plains</h3>
-                  <p>
-                    Kaladin looked east over the broken landscape, wind tugging at his coat while the
-                    bridge crews assembled below. He had learned to judge a day by the rhythm of boots,
-                    shouted orders, and the quiet space between commands.
-                  </p>
-                  <blockquote>
-                    “Steady,” he said. “Let the line breathe before it moves.”
-                  </blockquote>
-                  <p>
-                    This preview updates as you change font family, font size, line height, theme, and
-                    page whitespace, so you can tune the reading surface before saving the settings.
-                  </p>
-                </div>
-              </div>
-            </section>
-          </aside>
-        </form>
-      </section>
-    </div>
+          {verifiedAt ? (
+            <div className="verified-line">Connection verified {relativeMinutes(verifiedAt)}</div>
+          ) : null}
+          {message ? <p className="settings-hint">{message}</p> : null}
+        </section>
+
+        <section className="settings-section">
+          <div className="rule-heading">
+            <h6>Prompt &amp; glossary</h6>
+            <span className="rule" />
+          </div>
+
+          <label className="field">
+            <span>Translation prompt</span>
+            <textarea
+              className="textarea"
+              value={draft.prompt}
+              onChange={(event) => setDraft((current) => ({ ...current, prompt: event.target.value }))}
+            />
+          </label>
+
+          <label className="field">
+            <span>
+              Global glossary — one entry per line, <span className="fig">source = target | note</span>
+            </span>
+            <textarea
+              className="textarea glossary-textarea"
+              value={globalGlossaryText}
+              onChange={(event) => setGlobalGlossaryText(event.target.value)}
+              placeholder={"Kaladin = 卡拉丁\nShallan = 莎兰\nBridge Four = 桥四 | 团队名"}
+            />
+          </label>
+
+          <p className="settings-hint">A book's own terms override these.</p>
+        </section>
+
+        <div className="settings-actions">
+          <button className="button" type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save settings"}
+          </button>
+          <button className="button ghost" type="button" onClick={() => setDraft(DEFAULT_SETTINGS)}>
+            Reset to defaults
+          </button>
+        </div>
+      </div>
+
+      <aside className="settings-preview">
+        <div className="rule-heading">
+          <h6>Preview</h6>
+          <span className="rule" />
+        </div>
+        <div
+          className={`preview-plate theme-${draft.theme}`}
+          style={{
+            fontFamily: draft.fontFamily,
+            fontSize: `${draft.fontSize}px`,
+            lineHeight: String(draft.lineHeight),
+            paddingInline: `${draft.pagePadding}px`,
+          }}
+        >
+          <div className="kicker muted">Chapter preview</div>
+          <h3>The Shattered Plains</h3>
+          <p>
+            Kaladin looked east over the broken landscape, wind tugging at his coat while the bridge crews
+            assembled below. He had learned to judge a day by the rhythm of boots, shouted orders, and the
+            quiet space between commands.
+          </p>
+          <blockquote>“Steady,” he said. “Let the line breathe before it moves.”</blockquote>
+        </div>
+        <p className="settings-hint">Typeface, size, leading and margins apply as you move them.</p>
+      </aside>
+    </form>
   );
+}
+
+/** The track is a hairline; the read portion of it is the accent. */
+function rangeFill(value: number, min: number, max: number): { background: string } {
+  const percent = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+  return {
+    background: `linear-gradient(to right, var(--accent) 0 ${percent}%, var(--panel-border) ${percent}% 100%)`,
+  };
+}
+
+function relativeMinutes(at: number): string {
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
 }
