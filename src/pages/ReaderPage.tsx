@@ -97,7 +97,10 @@ export function ReaderPage() {
   const translatedCount = Object.values(segmentsByBlockId).filter(
     (segment) => segment.status === "completed" && !!segment.translatedText,
   ).length;
-  const totalTranslatableBlocks = currentChapter?.blocks.filter((block) => block.translatable).length ?? 0;
+  // Matches the orchestrator's own filter. A translatable block with no text
+  // is never sent, so counting it would put 100% out of reach.
+  const totalTranslatableBlocks =
+    currentChapter?.blocks.filter((block) => block.translatable && block.sourceText.trim()).length ?? 0;
   const translationBusy = job?.status === "running" || translationRequested || translationStopping;
   const canRetranslate = translatedCount > 0 && !translationBusy;
   // Proposals from other chapters are not this chapter's business.
@@ -106,11 +109,20 @@ export function ReaderPage() {
   const termContradictions = detectTermContradictions(chapterTerms);
   const attentionCount = glossaryConflicts.length + termContradictions.length;
 
-  // The rule under the header, and the one figure beside the action. Storage
-  // and the live job can each be ahead of the other, so take the larger.
-  const totalBlocks = job?.totalBlocks || totalTranslatableBlocks;
-  const completedBlocks = Math.max(job?.completedBlocks ?? 0, translatedCount);
-  const progressPercent = totalBlocks ? Math.min(100, (completedBlocks / totalBlocks) * 100) : 0;
+  /*
+   * The rule under the header, and the one figure beside the action, both
+   * describe the chapter — never the run.
+   *
+   * A job's totalBlocks is the size of the work list it was given, so a resume
+   * over a nearly-finished chapter reports 19 rather than the chapter's 165.
+   * Reading completed from storage and total from the job mixed the two scales
+   * and produced "165/19". Both now come from the chapter: every block that
+   * can be translated, and every one that currently has a translation. Blocks
+   * arriving mid-run land in segmentsByBlockId, so this still climbs live.
+   */
+  const totalBlocks = totalTranslatableBlocks;
+  const completedBlocks = Math.min(translatedCount, totalBlocks);
+  const progressPercent = totalBlocks ? (completedBlocks / totalBlocks) * 100 : 0;
 
   useEffect(() => {
     setHeaderSlot(document.getElementById("reader-header-slot"));
@@ -298,6 +310,10 @@ export function ReaderPage() {
    * How far each chapter has been translated. Read only while the contents
    * panel is open — it is the reason to open it, and asking for every chapter
    * on every chapter change would not earn its keep.
+   *
+   * Counted from the stored segments rather than the chapter's last job: a job
+   * describes the run it was given, so a chapter whose last run was a single
+   * retried block would report itself 1/1 and read as fully translated.
    */
   useEffect(() => {
     if (!contentsOpen || !promptHash || !chapters.length) {
@@ -308,22 +324,25 @@ export function ReaderPage() {
     void (async () => {
       const entries = await Promise.all(
         chapters.map(async (chapter) => {
-          const chapterJob = await translationRepository.getJob({
+          const segments = await translationRepository.getSegments({
             bookId,
             chapterId: chapter.chapterId,
             targetLanguage: settings.targetLanguage,
             model: settings.model,
             promptHash,
           });
-          const total =
-            chapterJob?.totalBlocks || chapter.blocks.filter((block) => block.translatable).length;
-          const completed = chapterJob?.completedBlocks ?? 0;
+          const total = chapter.blocks.filter(
+            (block) => block.translatable && block.sourceText.trim(),
+          ).length;
+          const completed = segments.filter(
+            (segment) => segment.status === "completed" && !!segment.translatedText,
+          ).length;
           return [
             chapter.chapterId,
             {
               completedBlocks: completed,
               totalBlocks: total,
-              complete: chapterJob?.status === "completed" || (total > 0 && completed >= total),
+              complete: total > 0 && completed >= total,
             },
           ] as const;
         }),
