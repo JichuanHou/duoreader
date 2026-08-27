@@ -109,13 +109,30 @@ export class TranslationAdapter {
   }
 
   async translateBatch(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
+    let streamedText: string;
     try {
-      const streamedText = await this.requestStreamingTranslation(args);
-      return parseModelJson(streamedText, args.blocks);
-    } catch {
+      streamedText = await this.requestStreamingTranslation(args);
+    } catch (error) {
+      // A cancellation is not a fault to work around. The bare catch that used
+      // to stand here answered the reader pressing Stop by sending the batch a
+      // second time.
+      if (args.signal.aborted) {
+        throw error;
+      }
+      // A definite answer from the server is not a streaming problem, and
+      // asking again without the stream only spends a second request on the
+      // same refusal — after this has already backed off and retried it.
+      if (error instanceof HttpResponseError) {
+        throw error;
+      }
+      // What is left means nothing readable came back over the stream —
+      // a dropped connection, or text the chunk merge could not reassemble —
+      // so ask once more without it.
       const text = await this.requestNonStreamingTranslation(args);
       return parseModelJson(text, args.blocks);
     }
+
+    return parseModelJson(streamedText, args.blocks);
   }
 
   private async requestStreamingTranslation(args: TranslateBatchArgs): Promise<string> {
@@ -187,10 +204,36 @@ export class TranslationAdapter {
     return text;
   }
 
+  /**
+   * Sends the batch, and gives a rate limiter or a stumbling gateway a chance
+   * to recover before giving up on it. One 429 used to fail 2400 characters
+   * outright, and every batch of a chapter hit the same limit at the same
+   * moment, so a burst could end a whole run.
+   */
   private async sendChatCompletionRequest(
     args: TranslateBatchArgs,
     stream: boolean,
   ): Promise<Response> {
+    for (let attempt = 1; ; attempt += 1) {
+      const response = await this.sendOnce(args, stream);
+      if (response.ok) {
+        return response;
+      }
+
+      const body = await response.text().catch(() => "");
+      const failure = new HttpResponseError(
+        `Translation request failed (${response.status}): ${body || response.statusText}`,
+        response.status,
+      );
+      if (attempt >= MAX_REQUEST_ATTEMPTS || !RETRYABLE_STATUSES.has(response.status)) {
+        throw failure;
+      }
+
+      await delay(retryDelayMs(response, attempt), args.signal);
+    }
+  }
+
+  private async sendOnce(args: TranslateBatchArgs, stream: boolean): Promise<Response> {
     const requestBody = {
       model: args.model,
       stream,
@@ -243,13 +286,71 @@ export class TranslationAdapter {
       window.clearTimeout(timeoutId);
     }
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(`Translation request failed (${response.status}): ${body || response.statusText}`);
-    }
-
     return response;
   }
+}
+
+/** An answer from the server, as opposed to never having reached it. */
+class HttpResponseError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "HttpResponseError";
+    this.status = status;
+  }
+}
+
+/**
+ * Statuses worth asking again about: the server is busy or briefly unwell,
+ * not refusing. A 400 or a 401 would answer the same way every time.
+ */
+const RETRYABLE_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+const MAX_REQUEST_ATTEMPTS = 3;
+const BASE_RETRY_DELAY_MS = 1_000;
+const MAX_RETRY_DELAY_MS = 30_000;
+
+/**
+ * How long to wait before asking again. A server that says Retry-After is
+ * answered on its own terms; otherwise the wait doubles each time, with
+ * jitter — the batches of one chapter meet a rate limit together, and
+ * returning together would only meet it again.
+ */
+function retryDelayMs(response: Response, attempt: number): number {
+  const header = response.headers.get("retry-after");
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1_000, MAX_RETRY_DELAY_MS);
+    }
+    const until = Date.parse(header);
+    if (!Number.isNaN(until)) {
+      return Math.min(Math.max(0, until - Date.now()), MAX_RETRY_DELAY_MS);
+    }
+  }
+
+  const backoff = Math.min(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS);
+  return backoff * (0.5 + Math.random() * 0.5);
+}
+
+/** A wait the reader can interrupt; Stop should not have to outlast a backoff. */
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Translation cancelled.", "AbortError"));
+      return;
+    }
+
+    const onAbort = (): void => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Translation cancelled.", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export class TranslationOrchestrator {
@@ -414,26 +515,35 @@ export class TranslationOrchestrator {
           });
 
           const segmentMap = new Map(results.map((result) => [result.blockId, result.translatedText]));
-          const completedSegments = batch.map<TranslationSegmentRecord>((block) => ({
-            id: `${jobId}::${block.blockId}`,
-            bookId: args.bookId,
-            chapterId: args.chapterId,
-            targetLanguage: args.targetLanguage,
-            model: args.model,
-            promptHash,
-            blockId: block.blockId,
-            translatedText: segmentMap.get(block.blockId) ?? "",
-            status: "completed",
-            updatedAt: nowIso(),
-          }));
+          const batchSegments = batch.map<TranslationSegmentRecord>((block) => {
+            const translatedText = segmentMap.get(block.blockId) ?? "";
+            return {
+              id: `${jobId}::${block.blockId}`,
+              bookId: args.bookId,
+              chapterId: args.chapterId,
+              targetLanguage: args.targetLanguage,
+              model: args.model,
+              promptHash,
+              blockId: block.blockId,
+              translatedText,
+              // A block the model left out is one block to retry. Marking it
+              // completed with nothing in it, as this did, put it out of reach
+              // of Retry failed and left a permanent hole in the chapter.
+              status: translatedText ? "completed" : "failed",
+              error: translatedText ? undefined : "The model returned no translation for this block.",
+              updatedAt: nowIso(),
+            };
+          });
 
-          await this.repository.saveSegments(completedSegments);
-          for (const segment of completedSegments) {
+          await this.repository.saveSegments(batchSegments);
+          for (const segment of batchSegments) {
             if (segment.translatedText.trim()) {
               renderedText.set(segment.blockId, segment.translatedText);
             }
           }
-          completedBlocks += completedSegments.length;
+          const batchCompleted = batchSegments.filter((segment) => segment.status === "completed").length;
+          completedBlocks += batchCompleted;
+          failedBlocks += batchSegments.length - batchCompleted;
           const completedJob = {
             ...baseJob,
             completedBatches: index + 1,
@@ -446,7 +556,7 @@ export class TranslationOrchestrator {
           latestJob = completedJob;
           await this.repository.saveJob(completedJob);
           this.emit(jobId, {
-            segments: completedSegments,
+            segments: batchSegments,
             job: toSnapshot(completedJob),
           });
         } catch (error) {
@@ -621,14 +731,11 @@ function parseModelJson(
     throw new Error("Model response did not contain an items array.");
   }
 
+  // A block missing from an otherwise readable reply is not raised here. It
+  // used to be, and it threw away every translation that did come back and
+  // sent the whole batch again; the caller now keeps what arrived and fails
+  // only what did not.
   const requestedIds = new Set(requestedBlocks.map((block) => block.blockId));
-  const resultIds = new Set(items.map((item) => item.blockId));
-  for (const blockId of requestedIds) {
-    if (!resultIds.has(blockId)) {
-      throw new Error(`Model omitted block ${blockId}.`);
-    }
-  }
-
   return items
     .filter((item) => requestedIds.has(item.blockId))
     .map((item) => ({

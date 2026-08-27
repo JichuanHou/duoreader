@@ -43,6 +43,8 @@ const MAX_CHAPTER_CHARS = 7000;
  */
 const MAX_NAMES_PER_CHAPTER = 14;
 const MAX_VOCABULARY_PER_CHAPTER = 6;
+/** Failed scans in a row before this book stops asking on its own. */
+const MAX_SCAN_FAILURES = 3;
 
 export class BookEntityAnalyzer {
   private readonly repository = new BookEntityAnalysisRepository();
@@ -64,6 +66,13 @@ export class BookEntityAnalyzer {
       return existing ?? null;
     }
 
+    // Three failures in a row is a broken setting, not a run of chapters
+    // without names. Stop spending a request before every translation and
+    // leave the reason on the record; Rescan asks again.
+    if (!args.force && (existing?.consecutiveFailures ?? 0) >= MAX_SCAN_FAILURES) {
+      return existing ?? null;
+    }
+
     const text = args.chapter.blocks
       .filter((block) => block.translatable && block.sourceText.trim())
       .map((block) => block.sourceText.trim())
@@ -72,14 +81,29 @@ export class BookEntityAnalyzer {
       return existing ?? null;
     }
 
-    const entities = await requestEntityChunk({
-      baseUrl: args.baseUrl,
-      apiKey: args.apiKey,
-      model: args.model,
-      targetLanguage: args.targetLanguage,
-      signal: args.signal,
-      chunk: excerpt(text, MAX_CHAPTER_CHARS),
-    });
+    let entities: BookEntityRecord[];
+    try {
+      entities = await requestEntityChunk({
+        baseUrl: args.baseUrl,
+        apiKey: args.apiKey,
+        model: args.model,
+        targetLanguage: args.targetLanguage,
+        signal: args.signal,
+        chunk: excerpt(text, MAX_CHAPTER_CHARS),
+      });
+    } catch (error) {
+      // Recorded rather than thrown. A scan must not hold up the translation
+      // it runs before, and the caller swallowing the throw was what made a
+      // permanently broken scan look like a book with no names in it.
+      return this.recordFailure({
+        id,
+        existing,
+        bookId: args.bookId,
+        targetLanguage: args.targetLanguage,
+        model: args.model,
+        message: error instanceof Error ? error.message : "Unknown error.",
+      });
+    }
     const written = await this.saveProposals(
       args.bookId,
       args.targetLanguage,
@@ -97,7 +121,39 @@ export class BookEntityAnalyzer {
       status: "completed",
       termCount: (existing?.termCount ?? 0) + written,
       scannedChapterIds: Array.from(new Set([...scanned, args.chapter.chapterId])),
+      consecutiveFailures: 0,
       lastError: undefined,
+      updatedAt: nowIso(),
+    };
+    await this.repository.saveAnalysis(record);
+    return record;
+  }
+
+  private async recordFailure(input: {
+    id: string;
+    existing: BookEntityAnalysisRecord | undefined;
+    bookId: string;
+    targetLanguage: string;
+    model: string;
+    message: string;
+  }): Promise<BookEntityAnalysisRecord> {
+    const consecutiveFailures = (input.existing?.consecutiveFailures ?? 0) + 1;
+    const paused = consecutiveFailures >= MAX_SCAN_FAILURES;
+    // Messages arrive both with and without one; two sentences must not run on.
+    const message = /[.!?。！？]$/.test(input.message) ? input.message : `${input.message}.`;
+    const record: BookEntityAnalysisRecord = {
+      ...(input.existing ?? {
+        id: input.id,
+        bookId: input.bookId,
+        targetLanguage: input.targetLanguage,
+        model: input.model,
+        termCount: 0,
+      }),
+      status: "failed",
+      consecutiveFailures,
+      lastError: paused
+        ? `Term scan failed ${consecutiveFailures} times: ${message} Scanning is paused for this book — use Rescan this chapter to try again.`
+        : `Term scan failed: ${message}`,
       updatedAt: nowIso(),
     };
     await this.repository.saveAnalysis(record);

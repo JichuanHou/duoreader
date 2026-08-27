@@ -164,6 +164,14 @@ export interface BookEntityAnalysisRecord {
   termCount: number;
   /** Chapters already mined for terms, so each is scanned at most once. */
   scannedChapterIds?: string[];
+  /**
+   * Failed scans since the last one that worked. A scan is allowed to fail
+   * quietly — it must never hold up a translation — but a scan that fails
+   * every time is a broken setting, not a chapter without names, and it
+   * should say so rather than spend a request before each translation
+   * forever.
+   */
+  consecutiveFailures?: number;
   lastError?: string;
   updatedAt: string;
 }
