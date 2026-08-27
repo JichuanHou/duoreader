@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
+import { DEFAULT_PROMPT, DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
 import { TranslationAdapter } from "../services/translation";
@@ -261,14 +261,26 @@ export function SettingsPage() {
             <span className="rule" />
           </div>
 
-          <label className="field">
-            <span>Translation prompt</span>
+          <div className="field">
+            <div className="field-header">
+              <label htmlFor="translation-prompt">Translation prompt</label>
+              {draft.prompt !== DEFAULT_PROMPT ? (
+                <button
+                  className="button ghost"
+                  type="button"
+                  onClick={() => setDraft((current) => ({ ...current, prompt: DEFAULT_PROMPT }))}
+                >
+                  Reset prompt
+                </button>
+              ) : null}
+            </div>
             <textarea
+              id="translation-prompt"
               className="textarea"
               value={draft.prompt}
               onChange={(event) => setDraft((current) => ({ ...current, prompt: event.target.value }))}
             />
-          </label>
+          </div>
 
           <label className="field">
             <span>

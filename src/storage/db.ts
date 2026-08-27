@@ -8,6 +8,7 @@ import type {
   TranslationJobRecord,
   TranslationSegmentRecord,
 } from "../app/types";
+import { translationKey } from "../services/utils";
 
 type StoreMap = {
   books: BookRecord;
@@ -21,7 +22,7 @@ type StoreMap = {
 };
 
 const DB_NAME = "duoreader-db";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let dbPromise: Promise<IDBDatabase> | undefined;
 let activeDb: IDBDatabase | undefined;
@@ -40,8 +41,9 @@ export function openDatabase(): Promise<IDBDatabase> {
           new Error("Local database upgrade is blocked. Close other DuoReader tabs, then refresh this page."),
         );
       };
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         const db = request.result;
+        const upgradeTx = request.transaction;
 
         if (!db.objectStoreNames.contains("books")) {
           db.createObjectStore("books", { keyPath: "id" });
@@ -71,7 +73,7 @@ export function openDatabase(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("bookEntityAnalyses")) {
           const store = db.createObjectStore("bookEntityAnalyses", { keyPath: "id" });
           store.createIndex("bookId", "bookId", { unique: false });
-          store.createIndex("analysisLookup", ["bookId", "targetLanguage", "model"], { unique: false });
+          store.createIndex("analysisLookup", ["bookId", "targetLanguage"], { unique: false });
         }
 
         if (!db.objectStoreNames.contains("translationJobs")) {
@@ -81,11 +83,13 @@ export function openDatabase(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("translationSegments")) {
           const store = db.createObjectStore("translationSegments", { keyPath: "id" });
           store.createIndex("chapterLookup", ["bookId", "chapterId"], { unique: false });
-          store.createIndex(
-            "translationLookup",
-            ["bookId", "chapterId", "targetLanguage", "model", "promptHash"],
-            { unique: false },
-          );
+          store.createIndex("translationLookup", ["bookId", "chapterId", "targetLanguage"], {
+            unique: false,
+          });
+        }
+
+        if (event.oldVersion > 0 && event.oldVersion < 4 && upgradeTx) {
+          narrowTranslationIdentity(db, upgradeTx);
         }
       };
       request.onsuccess = () => {
@@ -101,6 +105,95 @@ export function openDatabase(): Promise<IDBDatabase> {
   }
 
   return dbPromise;
+}
+
+/** How a record moves to the new key, and how good a candidate it is to keep. */
+interface Rewrite {
+  /** Records sharing this are the same thing under the old key; one survives. */
+  group: string;
+  id: string;
+  rank: number;
+}
+
+/**
+ * v4 narrows the identity of a translation to book + chapter + language,
+ * dropping the model and the prompt hash it also used to carry. Everything
+ * written under the old key is rewritten to the new one. Where several records
+ * now collide — one per model or prompt the reader ever used, none of them
+ * reachable since the day the setting changed — the best survives: a finished
+ * translation beats a failed one, and among equals the newest wins. The rest
+ * are deleted, which is the only chance they will ever get to be.
+ */
+function narrowTranslationIdentity(db: IDBDatabase, tx: IDBTransaction): void {
+  if (db.objectStoreNames.contains("translationSegments")) {
+    const store = tx.objectStore("translationSegments");
+    if (store.indexNames.contains("translationLookup")) {
+      store.deleteIndex("translationLookup");
+    }
+    store.createIndex("translationLookup", ["bookId", "chapterId", "targetLanguage"], {
+      unique: false,
+    });
+    rekeyStore<TranslationSegmentRecord>(store, (segment) => ({
+      group: `${translationKey(segment)}::${segment.blockId}`,
+      id: `${translationKey(segment)}::${segment.blockId}`,
+      rank: segment.status === "completed" && segment.translatedText ? 1 : 0,
+    }));
+  }
+
+  if (db.objectStoreNames.contains("translationJobs")) {
+    // Jobs were never deleted by anything, so this is also the first sweep of
+    // every run that ever finished under a setting since changed.
+    rekeyStore<TranslationJobRecord>(tx.objectStore("translationJobs"), (job) => ({
+      group: translationKey(job),
+      id: translationKey(job),
+      rank: 0,
+    }));
+  }
+
+  if (db.objectStoreNames.contains("bookEntityAnalyses")) {
+    const store = tx.objectStore("bookEntityAnalyses");
+    if (store.indexNames.contains("analysisLookup")) {
+      store.deleteIndex("analysisLookup");
+    }
+    // Terms a book was scanned for do not depend on which model found them.
+    // getAnalysis already takes the newest of whatever it matches, so the
+    // records themselves need no rewriting.
+    store.createIndex("analysisLookup", ["bookId", "targetLanguage"], { unique: false });
+  }
+}
+
+function rekeyStore<T extends { id: string; updatedAt: string }>(
+  store: IDBObjectStore,
+  describe: (record: T) => Rewrite,
+): void {
+  const request = store.getAll();
+  request.onsuccess = () => {
+    const records = request.result as T[];
+    if (!records.length) {
+      return;
+    }
+
+    const survivors = new Map<string, { record: T; rewrite: Rewrite }>();
+    for (const record of records) {
+      const rewrite = describe(record);
+      const held = survivors.get(rewrite.group);
+      const better =
+        !held ||
+        rewrite.rank > held.rewrite.rank ||
+        (rewrite.rank === held.rewrite.rank && record.updatedAt > held.record.updatedAt);
+      if (better) {
+        survivors.set(rewrite.group, { record, rewrite });
+      }
+    }
+
+    // Cleared rather than deleted one by one: every old id is being replaced,
+    // and a survivor whose new id equals an old one it did not come from would
+    // otherwise be overwritten by the delete that follows it.
+    store.clear();
+    for (const { record, rewrite } of survivors.values()) {
+      store.put({ ...record, id: rewrite.id });
+    }
+  };
 }
 
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {

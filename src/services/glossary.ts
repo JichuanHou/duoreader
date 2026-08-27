@@ -119,6 +119,10 @@ export function createTermEntry(input: {
   };
 }
 
+/** Kept in step with UNSPACED_SCRIPT, minus the Latin range ids already use. */
+const UNSPACED_SCRIPT_ID_SAFE =
+  /[^a-z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/giu;
+
 /** The language is part of the key: the same name needs a different word per language. */
 export function glossaryEntryId(
   scope: GlossaryScope,
@@ -126,8 +130,11 @@ export function glossaryEntryId(
   bookId: string | undefined,
   targetLanguage: string,
 ): string {
+  // Same blindness as the old boundary test: every kana character was punched
+  // out, collapsing やばい and エモい to one id. Latin is left exactly as it
+  // was — widening it would move the ids of entries already stored.
   const normalize = (value: string) =>
-    value.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gi, "-");
+    value.trim().toLowerCase().replace(UNSPACED_SCRIPT_ID_SAFE, "-");
   return [scope, bookId ?? "shared", normalize(targetLanguage) || "any", normalize(sourceTerm)].join("::");
 }
 
@@ -465,11 +472,24 @@ export function guessTargetTermInContext(
     .sort((left, right) => right[0].length - left[0].length || right[1] - left[1])[0][0];
 }
 
+/**
+ * Asked of the whole term, not of its first character. The old test was
+ * "does it start with a Han ideograph", which 推し passes and やばい does not —
+ * so a kana term fell through to the word-boundary branch, where the Japanese
+ * on either side of it counts as letters and the lookarounds can never
+ * succeed. Such a term could be stored, shown, and never once matched.
+ * Han here also covers the rarer ideographs that the \u4e00-\u9fff range
+ * left out. Scripts that space their words, Latin included, are unaffected.
+ */
+const UNSPACED_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 export function containsSourceTerm(text: string, sourceTerm: string): boolean {
   const escaped = sourceTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  // CJK runs together with no separators, so a boundary would never match.
-  if (/^[\u4e00-\u9fff]/.test(sourceTerm)) {
+  // These scripts run words together with no separator, so a boundary would
+  // never match inside them.
+  if (UNSPACED_SCRIPT.test(sourceTerm)) {
     return new RegExp(escaped).test(text);
   }
 

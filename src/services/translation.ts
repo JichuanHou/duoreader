@@ -21,6 +21,7 @@ interface TranslateBatchArgs {
   prompt: string;
   glossaryEntries: GlossaryEntry[];
   blocks: TranslationBlockInput[];
+  contextBlocks?: TranslationContextBlock[];
   signal: AbortSignal;
   timeoutMs?: number;
   onDelta?: (value: string) => void;
@@ -55,8 +56,16 @@ interface TranslateChapterArgs {
  */
 export type TranslationListener = (update: TranslationBatchUpdate) => void;
 
+/** A block shown to the model for reference only, never translated. */
+export interface TranslationContextBlock {
+  sourceText: string;
+  translatedText?: string;
+}
+
 const MAX_BATCH_CHARS = 2400;
 const TRANSLATION_REQUEST_TIMEOUT_MS = 120_000;
+const CONTEXT_BLOCK_COUNT = 3;
+const MAX_CONTEXT_CHARS = 800;
 
 export class TranslationAdapter {
   async testConnection(args: TestConnectionArgs): Promise<{ ok: true; message: string }> {
@@ -186,6 +195,7 @@ export class TranslationAdapter {
       model: args.model,
       stream,
       temperature: 0.2,
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
@@ -201,7 +211,8 @@ export class TranslationAdapter {
           role: "user",
           content: JSON.stringify({
             instruction:
-              "Translate each block and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved.",
+              "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
+            ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
             items: args.blocks,
           }),
         },
@@ -289,8 +300,6 @@ export class TranslationOrchestrator {
       bookId: args.bookId,
       chapterId: args.chapterId,
       targetLanguage: args.targetLanguage,
-      model: args.model,
-      promptHash,
     });
 
     const controller = new AbortController();
@@ -308,10 +317,20 @@ export class TranslationOrchestrator {
       bookId: args.bookId,
       chapterId: args.chapterId,
       targetLanguage: args.targetLanguage,
-      model: args.model,
-      promptHash,
     });
     const existingMap = new Map(existingSegments.map((segment) => [segment.blockId, segment]));
+
+    // Chapter order, unscoped: what precedes a batch is a fact about the
+    // chapter, not about which blocks this run happens to be redoing.
+    const orderedBlocks = args.blocks.filter((block) => block.translatable && block.sourceText.trim());
+    const blockPositions = new Map(orderedBlocks.map((block, index) => [block.blockId, index]));
+    const renderedText = new Map<string, string>();
+    for (const segment of existingSegments) {
+      if (segment.status === "completed" && segment.translatedText.trim()) {
+        renderedText.set(segment.blockId, segment.translatedText);
+      }
+    }
+
     const mode = args.mode ?? "resume";
     const blocksToTranslate = allTranslatableBlocks.filter((block) => {
       if (mode === "retranslate") {
@@ -385,6 +404,7 @@ export class TranslationOrchestrator {
             timeoutMs: args.requestTimeoutMs,
             glossaryEntries: args.glossaryEntries ?? [],
             blocks: batch,
+            contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
             signal: controller.signal,
             onDelta: (streamText) => {
               this.emit(jobId, {
@@ -408,6 +428,11 @@ export class TranslationOrchestrator {
           }));
 
           await this.repository.saveSegments(completedSegments);
+          for (const segment of completedSegments) {
+            if (segment.translatedText.trim()) {
+              renderedText.set(segment.blockId, segment.translatedText);
+            }
+          }
           completedBlocks += completedSegments.length;
           const completedJob = {
             ...baseJob,
@@ -543,6 +568,45 @@ function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][
   }
 
   return batches;
+}
+
+/**
+ * The blocks immediately before a batch, as read-only reference. A line whose
+ * sense sits in the one before it — a book named a sentence earlier, a pronoun
+ * pointing back, a joke set up and then landed — is invisible to a batch that
+ * happens to start after it, and batch boundaries fall wherever the character
+ * budget runs out. Translations already made ride along so wording chosen on
+ * one side of a seam carries over to the other.
+ */
+function buildBatchContext(
+  batch: TranslationBlockInput[],
+  orderedBlocks: NormalizedBlock[],
+  positions: Map<string, number>,
+  renderedText: Map<string, string>,
+): TranslationContextBlock[] {
+  const first = positions.get(batch[0]?.blockId ?? "");
+  if (!first) {
+    return [];
+  }
+
+  const preceding = orderedBlocks.slice(Math.max(0, first - CONTEXT_BLOCK_COUNT), first);
+  const context: TranslationContextBlock[] = [];
+  let chars = 0;
+
+  // Walked nearest-first so trimming drops the furthest block, which is the
+  // one least likely to be what the batch's opening line refers to.
+  for (const block of [...preceding].reverse()) {
+    chars += block.sourceText.length;
+    if (context.length && chars > MAX_CONTEXT_CHARS) {
+      break;
+    }
+    context.unshift({
+      sourceText: block.sourceText,
+      translatedText: renderedText.get(block.blockId),
+    });
+  }
+
+  return context;
 }
 
 function parseModelJson(

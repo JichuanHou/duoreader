@@ -554,18 +554,20 @@ export function chapterStorageId(bookId: string, chapterId: string): string {
   return `${bookId}::${chapterId}`;
 }
 
+/**
+ * What identifies a translation: the book, the chapter, and the language it is
+ * in. Deliberately not the model or the prompt. Those are global settings a
+ * reader changes for reasons that have nothing to do with the book — a cheaper
+ * model, a newer one, a typo fixed in the prompt — and keying on them meant
+ * every such change emptied the whole library on screen while the old
+ * translations sat in the database under a key nothing could name again, so
+ * they could be neither read nor deleted. Both are still stamped on every
+ * segment, so a translation can say what produced it.
+ */
 export function translationKey(input: {
   bookId: string;
   chapterId: string;
   targetLanguage: string;
-  model: string;
-  promptHash: string;
 }): string {
-  return [
-    input.bookId,
-    input.chapterId,
-    input.targetLanguage,
-    input.model,
-    input.promptHash,
-  ].join("::");
+  return [input.bookId, input.chapterId, input.targetLanguage].join("::");
 }

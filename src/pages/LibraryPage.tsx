@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { Icon } from "../components/Icon";
-import { humanBytes, sha256Hex } from "../services/utils";
+import { humanBytes } from "../services/utils";
 
 /** Everything the opening needs to put you back where you stopped. */
 interface ResumeState {
@@ -40,8 +40,9 @@ export function LibraryPage() {
     void loadBooks();
   }, []);
 
-  // The opening depends on the prompt in effect, because how much of a chapter
-  // is translated is only true for one prompt at a time.
+  // The opening depends on the language in effect: how much of a chapter is
+  // translated is a fact about one language at a time, and no longer about the
+  // model or prompt that happened to produce it.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -53,7 +54,7 @@ export function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [books, progressByBook, settings.model, settings.prompt, settings.targetLanguage]);
+  }, [books, progressByBook, settings.targetLanguage]);
 
   async function loadBooks(): Promise<void> {
     setLoading(true);
@@ -95,13 +96,10 @@ export function LibraryPage() {
       return null;
     }
 
-    const promptHash = (await sha256Hex(settings.prompt)).slice(0, 16);
     const job = await translationRepository.getJob({
       bookId: latest.book.id,
       chapterId: chapter.chapterId,
       targetLanguage: settings.targetLanguage,
-      model: settings.model,
-      promptHash,
     });
     const totalBlocks = job?.totalBlocks || chapter.blocks.filter((block) => block.translatable).length;
 

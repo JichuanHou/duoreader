@@ -94,10 +94,8 @@ export class TranslationRepository {
     bookId: string;
     chapterId: string;
     targetLanguage: string;
-    model: string;
-    promptHash: string;
   }): Promise<TranslationSegmentRecord[]> {
-    const key = [input.bookId, input.chapterId, input.targetLanguage, input.model, input.promptHash];
+    const key = [input.bookId, input.chapterId, input.targetLanguage];
     const records = await dbGetAllByIndex("translationSegments", "translationLookup", IDBKeyRange.only(key));
     return records.sort((left, right) => left.blockId.localeCompare(right.blockId));
   }
@@ -106,8 +104,6 @@ export class TranslationRepository {
     bookId: string;
     chapterId: string;
     targetLanguage: string;
-    model: string;
-    promptHash: string;
   }): Promise<TranslationJobRecord | undefined> {
     return dbGet("translationJobs", translationKey(input));
   }
@@ -126,8 +122,6 @@ export class TranslationRepository {
     bookId: string;
     chapterId: string;
     targetLanguage: string;
-    model: string;
-    promptHash: string;
   }): Promise<void> {
     const records = await this.getSegments(input);
     for (const record of records) {
@@ -213,12 +207,11 @@ export class BookEntityAnalysisRepository {
   async getAnalysis(input: {
     bookId: string;
     targetLanguage: string;
-    model: string;
   }): Promise<BookEntityAnalysisRecord | undefined> {
     const records = await dbGetAllByIndex(
       "bookEntityAnalyses",
       "analysisLookup",
-      IDBKeyRange.only([input.bookId, input.targetLanguage, input.model]),
+      IDBKeyRange.only([input.bookId, input.targetLanguage]),
     );
     return records.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
   }

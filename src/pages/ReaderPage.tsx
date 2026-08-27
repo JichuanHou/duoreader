@@ -121,6 +121,19 @@ export function ReaderPage() {
    * arriving mid-run land in segmentsByBlockId, so this still climbs live.
    */
   const totalBlocks = totalTranslatableBlocks;
+  /**
+   * Whether the text on screen was made under settings since changed. The
+   * prompt and the model no longer decide which translation a chapter has, so
+   * this is what is left to say the text came from an older recipe — without
+   * it, editing the prompt would silently change nothing visible. Only
+   * finished translations are asked: a failure's stamp describes a request
+   * that produced no text.
+   */
+  const staleSettings = describeStaleSettings(
+    Object.values(segmentsByBlockId),
+    settings.model,
+    promptHash,
+  );
   const completedBlocks = Math.min(translatedCount, totalBlocks);
   const progressPercent = totalBlocks ? (completedBlocks / totalBlocks) * 100 : 0;
 
@@ -238,10 +251,10 @@ export function ReaderPage() {
     return () => {
       cancelled = true;
     };
-  }, [bookEntityAnalysisRepository, bookId, glossaryRepository, settings.model, settings.targetLanguage]);
+  }, [bookEntityAnalysisRepository, bookId, glossaryRepository, settings.targetLanguage]);
 
   useEffect(() => {
-    if (!currentChapter || !promptHash) {
+    if (!currentChapter) {
       setSegmentsByBlockId({});
       setJob(null);
       return;
@@ -257,15 +270,11 @@ export function ReaderPage() {
             bookId,
             chapterId: currentChapter.chapterId,
             targetLanguage: settings.targetLanguage,
-            model: settings.model,
-            promptHash,
           }),
           translationRepository.getJob({
             bookId,
             chapterId: currentChapter.chapterId,
             targetLanguage: settings.targetLanguage,
-            model: settings.model,
-            promptHash,
           }),
         ]);
 
@@ -300,8 +309,6 @@ export function ReaderPage() {
     bookId,
     currentChapter,
     progressRepository,
-    promptHash,
-    settings.model,
     settings.targetLanguage,
     translationRepository,
   ]);
@@ -316,7 +323,7 @@ export function ReaderPage() {
    * retried block would report itself 1/1 and read as fully translated.
    */
   useEffect(() => {
-    if (!contentsOpen || !promptHash || !chapters.length) {
+    if (!contentsOpen || !chapters.length) {
       return;
     }
 
@@ -328,8 +335,6 @@ export function ReaderPage() {
             bookId,
             chapterId: chapter.chapterId,
             targetLanguage: settings.targetLanguage,
-            model: settings.model,
-            promptHash,
           });
           const total = chapter.blocks.filter(
             (block) => block.translatable && block.sourceText.trim(),
@@ -356,15 +361,7 @@ export function ReaderPage() {
     return () => {
       cancelled = true;
     };
-  }, [
-    bookId,
-    chapters,
-    contentsOpen,
-    promptHash,
-    settings.model,
-    settings.targetLanguage,
-    translationRepository,
-  ]);
+  }, [bookId, chapters, contentsOpen, settings.targetLanguage, translationRepository]);
 
   /** A new chapter starts at the top until we know where it should sit. */
   useLayoutEffect(() => {
@@ -493,16 +490,13 @@ export function ReaderPage() {
     };
   }, [overflowOpen]);
 
-  const jobId =
-    currentChapter && promptHash
-      ? translationKey({
-          bookId,
-          chapterId: currentChapter.chapterId,
-          targetLanguage: settings.targetLanguage,
-          model: settings.model,
-          promptHash,
-        })
-      : "";
+  const jobId = currentChapter
+    ? translationKey({
+        bookId,
+        chapterId: currentChapter.chapterId,
+        targetLanguage: settings.targetLanguage,
+      })
+    : "";
 
   // Follows the job rather than the run that started it, so leaving the reader
   // mid-translation and coming back reattaches to the progress still arriving.
@@ -597,7 +591,7 @@ export function ReaderPage() {
   }
 
   async function stopTranslation(): Promise<void> {
-    if (!jobId || !currentChapter || !promptHash) {
+    if (!jobId || !currentChapter) {
       return;
     }
 
@@ -666,7 +660,6 @@ export function ReaderPage() {
       bookEntityAnalysisRepository.getAnalysis({
         bookId,
         targetLanguage: settings.targetLanguage,
-        model: settings.model,
       }),
     ]);
     return { bookTerms: entries, analysis: analysis ?? null };
@@ -827,15 +820,11 @@ export function ReaderPage() {
         bookId,
         chapterId: targetChapterId,
         targetLanguage: settings.targetLanguage,
-        model: settings.model,
-        promptHash,
       }),
       translationRepository.getJob({
         bookId,
         chapterId: targetChapterId,
         targetLanguage: settings.targetLanguage,
-        model: settings.model,
-        promptHash,
       }),
     ]);
     setSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
@@ -926,6 +915,15 @@ export function ReaderPage() {
                       totalBlocks,
                     })}
                   </span>
+
+                  {staleSettings ? (
+                    <span
+                      className="reader-stale-badge"
+                      title={`This chapter was translated with ${staleSettings}. Retranslate it to redo it with the settings in effect now.`}
+                    >
+                      Older settings
+                    </span>
+                  ) : null}
 
                   {translationBusy ? (
                     <button
@@ -1180,6 +1178,36 @@ function toSnapshot(job: TranslationJobRecord): TranslationProgressSnapshot {
     status: job.status,
     lastError: job.lastError,
   };
+}
+
+/**
+ * Names the settings a chapter's existing translation disagrees with, or
+ * nothing when it was made under the ones in effect. Blank stamps are read as
+ * agreement: segments written before either field existed have nothing to say.
+ */
+function describeStaleSettings(
+  segments: TranslationSegmentRecord[],
+  model: string,
+  promptHash: string,
+): string | null {
+  const finished = segments.filter(
+    (segment) => segment.status === "completed" && !!segment.translatedText,
+  );
+  if (!finished.length) {
+    return null;
+  }
+
+  const staleModel = finished.some((segment) => segment.model && segment.model !== model);
+  const stalePrompt =
+    !!promptHash && finished.some((segment) => segment.promptHash && segment.promptHash !== promptHash);
+
+  if (staleModel && stalePrompt) {
+    return "an older prompt and a different model";
+  }
+  if (staleModel) {
+    return "a different model";
+  }
+  return stalePrompt ? "an older prompt" : null;
 }
 
 /** One line where three status chips used to be. */

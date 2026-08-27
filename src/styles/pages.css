@@ -319,6 +319,19 @@
   grid-column: 1 / -1;
 }
 
+/* Label on the left, its own escape hatch on the right. */
+.field-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.field-header .button {
+  font-size: 13px;
+  padding-block: 0;
+}
+
 .range-field {
   display: flex;
   align-items: center;

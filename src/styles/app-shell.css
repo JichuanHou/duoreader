@@ -451,3 +451,17 @@
     gap: 10px;
   }
 }
+
+/* The translation on screen predates the current prompt or model. Quiet: it is
+   a fact about how the text was made, not a fault in it. */
+.reader-stale-badge {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  cursor: default;
+}

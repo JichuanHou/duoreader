@@ -30,7 +30,19 @@ interface RawEntityCandidate {
 }
 
 const MAX_CHAPTER_CHARS = 7000;
-const MAX_ENTITIES_PER_CHAPTER = 14;
+/**
+ * Two budgets rather than one, asked for in a single request. Sharing a pool
+ * made names and vocabulary compete for the same slots, and the loser was
+ * whichever the model happened to notice second — while a second request would
+ * have sent the whole excerpt twice to avoid it.
+ *
+ * Vocabulary needs far fewer: new characters keep arriving all book, but the
+ * slang a book runs on is nearly all present by the third chapter, and a later
+ * chapter re-proposing a word costs one skipped write — mergeProposals leaves
+ * anything already ruled on alone.
+ */
+const MAX_NAMES_PER_CHAPTER = 14;
+const MAX_VOCABULARY_PER_CHAPTER = 6;
 
 export class BookEntityAnalyzer {
   private readonly repository = new BookEntityAnalysisRepository();
@@ -46,7 +58,6 @@ export class BookEntityAnalyzer {
     const existing = await this.repository.getAnalysis({
       bookId: args.bookId,
       targetLanguage: args.targetLanguage,
-      model: args.model,
     });
     const scanned = existing?.scannedChapterIds ?? [];
     if (!args.force && scanned.includes(args.chapter.chapterId)) {
@@ -101,8 +112,15 @@ export class BookEntityAnalyzer {
   ): Promise<number> {
     // Real people and places have an established rendering; prefer it over the
     // model's guess. Fictional names miss here and keep the model's version.
+    //
+    // Vocabulary is not asked at all. An encyclopedia has no entry for 推し,
+    // and the lookup answers a near-miss rather than nothing — which here
+    // would overwrite a reading taken from the actual page with the name of
+    // something else entirely.
     const authoritative = await lookupAuthoritativeTerms({
-      terms: entities.map((entity) => entity.sourceTerm),
+      terms: entities
+        .filter((entity) => entity.category !== "vocabulary")
+        .map((entity) => entity.sourceTerm),
       targetLanguage,
     });
 
@@ -159,19 +177,21 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
         {
           role: "system",
           content: [
-            "You are extracting a translation entity map for a novel.",
+            "You are building a translation term map for a novel: the words this book must render the same way every time.",
             `Target language: ${args.targetLanguage}.`,
-            `Return valid JSON only using this shape: {"items":[{"sourceTerm":"...","targetTerm":"...","category":"person|place|organization|artifact|concept|other","summary":"...","aliases":["..."]}]}.`,
-            `Include only recurring or translation-critical named entities and world terms.`,
-            `Each summary must be short (8 to 20 words) and factual.`,
+            `Return valid JSON only using this shape: {"names":[{"sourceTerm":"...","targetTerm":"...","category":"person|place|organization|artifact|concept","summary":"...","aliases":["..."]}],"vocabulary":[{"sourceTerm":"...","targetTerm":"...","summary":"..."}]}.`,
+            `"names" holds recurring or translation-critical named entities and world terms. At most ${MAX_NAMES_PER_CHAPTER}.`,
+            `"vocabulary" holds ordinary words the book leans on that a translator could plausibly render several ways and must not vary: slang, internet usage, in-group shorthand, coinages, and forms of address. At most ${MAX_VOCABULARY_PER_CHAPTER}.`,
+            `Leave a word out of "vocabulary" if its translation is obvious and stable — the list is for words that would otherwise drift.`,
+            `Each summary must be short (8 to 20 words) and factual: who or what for a name, what it means for a vocabulary word.`,
             `Prefer stable literary translations in the target language.`,
-            `Return at most ${MAX_ENTITIES_PER_CHAPTER} items.`,
           ].join("\n"),
         },
         {
           role: "user",
           content: JSON.stringify({
-            instruction: "Extract the important entities from this book excerpt for translation consistency.",
+            instruction:
+              "Extract the terms this excerpt must translate consistently: the named entities, and separately the ordinary words whose rendering could otherwise drift.",
             excerpt: args.chunk,
           }),
         },
@@ -192,15 +212,31 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
     }>;
   };
   const rawText = contentToText(payload.choices?.[0]?.message?.content);
-  const parsed = extractStructuredPayload(rawText) as { items?: RawEntityCandidate[] };
-  const items = Array.isArray(parsed.items) ? parsed.items : [];
+  const parsed = extractStructuredPayload(rawText) as {
+    names?: RawEntityCandidate[];
+    vocabulary?: RawEntityCandidate[];
+    /** What the single-list shape used to be called, still accepted. */
+    items?: RawEntityCandidate[];
+  };
+  const names = asCandidates(parsed.names ?? parsed.items).slice(0, MAX_NAMES_PER_CHAPTER);
+  const vocabulary = asCandidates(parsed.vocabulary).slice(0, MAX_VOCABULARY_PER_CHAPTER);
 
-  return items
-    .map(normalizeEntityCandidate)
-    .filter((entity): entity is BookEntityRecord => Boolean(entity));
+  return [
+    // A vocabulary word carries its category whatever the model called it:
+    // which list it arrived in is the answer.
+    ...names.map((candidate) => normalizeEntityCandidate(candidate)),
+    ...vocabulary.map((candidate) => normalizeEntityCandidate(candidate, "vocabulary")),
+  ].filter((entity): entity is BookEntityRecord => Boolean(entity));
 }
 
-function normalizeEntityCandidate(candidate: RawEntityCandidate): BookEntityRecord | undefined {
+function asCandidates(value: RawEntityCandidate[] | undefined): RawEntityCandidate[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeEntityCandidate(
+  candidate: RawEntityCandidate,
+  forcedCategory?: BookEntityCategory,
+): BookEntityRecord | undefined {
   const sourceTerm = candidate.sourceTerm?.trim();
   const targetTerm = candidate.targetTerm?.trim();
   if (!sourceTerm || !targetTerm) {
@@ -210,7 +246,7 @@ function normalizeEntityCandidate(candidate: RawEntityCandidate): BookEntityReco
   return {
     sourceTerm,
     targetTerm,
-    category: normalizeCategory(candidate.category),
+    category: forcedCategory ?? normalizeCategory(candidate.category),
     summary: candidate.summary?.trim() || "",
     aliases: candidate.aliases?.map((alias) => alias.trim()).filter(Boolean).slice(0, 6),
   };
@@ -245,6 +281,11 @@ function normalizeCategory(value: string | undefined): BookEntityCategory {
     case "concept":
     case "term":
       return "concept";
+    case "vocabulary":
+    case "slang":
+    case "idiom":
+    case "expression":
+      return "vocabulary";
     default:
       return "other";
   }

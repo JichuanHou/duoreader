@@ -126,7 +126,20 @@ export interface GlossaryEntry {
   updatedAt: string;
 }
 
-export type BookEntityCategory = "person" | "place" | "organization" | "artifact" | "concept" | "other";
+/**
+ * "vocabulary" is the odd one out: not a thing in the story but a word the book
+ * keeps using — slang, in-group shorthand, a coinage — whose rendering has to
+ * be settled once and then held to. It is what a scan looking only for named
+ * entities never proposed.
+ */
+export type BookEntityCategory =
+  | "person"
+  | "place"
+  | "organization"
+  | "artifact"
+  | "concept"
+  | "vocabulary"
+  | "other";
 
 export interface BookEntityRecord {
   sourceTerm: string;
@@ -253,14 +266,24 @@ export interface TranslationBatchUpdate {
   job: TranslationProgressSnapshot;
 }
 
-export const DEFAULT_PROMPT = `You are a precise literary translator.
-Translate the provided blocks into the target language while preserving the tone and paragraph boundaries.
-Return valid JSON only using this shape: [{"blockId":"...", "translatedText":"..."}].
-Rules:
-- Preserve the order and number of items exactly.
-- Do not merge, omit, or split blocks.
-- Do not add commentary, explanations, notes, or markdown fences.
-- For headings, lists, quotations, and code-like excerpts, preserve their style and intent.`;
+export const DEFAULT_PROMPT = `You are a literary translator. Translate the provided blocks into the target language.
+
+Voice:
+- Match the register of each block. Dialogue stays spoken and stays in character; narration keeps the narrator's own voice. Do not lift casual speech into written formality.
+- Carry over humour, bluntness, evasion, and hesitation rather than smoothing them out.
+
+Meaning:
+- Translate each word once. Where a word has more than one possible reading, pick the one the context supports and commit to it. Never place a literal rendering beside an idiomatic one for the same word.
+- Render slang and internet usage as the everyday equivalent in the target language, not word by word.
+- Where the text plays on a title, a name, or a double meaning, keep the play if the target language allows it; otherwise choose the reading that reads naturally. Do not annotate, gloss, or offer alternatives.
+- Preceding blocks may be supplied as context. Use them to resolve what the text refers to and to stay consistent with wording already chosen. Never translate them and never repeat them in the output.
+
+Output:
+- Return valid JSON only, shaped {"items":[{"blockId":"...","translatedText":"..."}]}.
+- Preserve the order and number of items exactly. Do not merge, omit, or split blocks.
+- Reproduce the newline characters of each sourceText in the matching translatedText.
+- For headings, lists, quotations, and code-like excerpts, preserve their style and intent.
+- No commentary, explanations, notes, or markdown fences.`;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
