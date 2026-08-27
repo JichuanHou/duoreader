@@ -237,6 +237,7 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
             `Target language: ${args.targetLanguage}.`,
             `Return valid JSON only using this shape: {"names":[{"sourceTerm":"...","targetTerm":"...","category":"person|place|organization|artifact|concept","summary":"...","aliases":["..."]}],"vocabulary":[{"sourceTerm":"...","targetTerm":"...","summary":"..."}]}.`,
             `"names" holds recurring or translation-critical named entities and world terms. At most ${MAX_NAMES_PER_CHAPTER}.`,
+            `Where the book habitually refers to someone by name plus a title or honorific — 月之木先輩, 八奈見さん — give that whole form its own entry, rendered whole, rather than listing it as an alias of the bare name. An alias is a shorter way of writing the same rendering; a title is translated too, and folding it into the name leaves nothing deciding how it reads.`,
             `"vocabulary" holds ordinary words the book leans on that a translator could plausibly render several ways and must not vary: slang, internet usage, in-group shorthand, coinages, and forms of address. At most ${MAX_VOCABULARY_PER_CHAPTER}.`,
             `Leave a word out of "vocabulary" if its translation is obvious and stable — the list is for words that would otherwise drift.`,
             `Each summary must be short (8 to 20 words) and factual: who or what for a name, what it means for a vocabulary word.`,

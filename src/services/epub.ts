@@ -78,7 +78,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * Block ids are derived from position, so re-ingesting keeps every cached
  * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -917,8 +917,17 @@ function collectTextWithBreaks(node: Node): string {
   }
 
   const element = node as Element;
-  if (element.tagName.toUpperCase() === "BR") {
+  const tagName = element.tagName.toUpperCase();
+  if (tagName === "BR") {
     return LINE_BREAK_MARKER;
+  }
+  // Furigana is printed above the line, not in it. Walking into <rt> spliced
+  // every reading into the middle of the word it annotates — 温水 arrived as
+  // 温ぬく水みず and 八奈見 as 八や奈な見み — in 22% of this book's blocks, and
+  // most often on names, which are exactly what the glossary is trying to hold
+  // steady. <rp> is the parenthesis shown only where ruby is unsupported.
+  if (tagName === "RT" || tagName === "RP") {
+    return "";
   }
   return Array.from(element.childNodes).map(collectTextWithBreaks).join("");
 }

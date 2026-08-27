@@ -358,6 +358,17 @@ function sentenceClassName(sentenceId: string, activeSentenceId?: string): strin
   return sentenceId === activeSentenceId ? "sentence-token active" : "sentence-token";
 }
 
+/** A reading printed above the line, rather than text sitting on it. */
+function isInsideRubyAnnotation(node: Node): boolean {
+  for (let current = node.parentElement; current; current = current.parentElement) {
+    const tagName = current.tagName.toUpperCase();
+    if (tagName === "RT" || tagName === "RP") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function annotateSourceHtmlWithSentences(
   sourceHtml: string,
   sentenceIds: string[] | undefined,
@@ -373,15 +384,15 @@ export function annotateSourceHtmlWithSentences(
     return sourceHtml;
   }
 
-  const fullText = root.textContent ?? "";
-  const sentenceTexts = alignSentenceSegments(fullText, sentenceIds.length);
-  const ranges = sentenceTexts.map((text, index) => ({
-    id: sentenceIds[index],
-    start: sentenceTexts.slice(0, index).join("").length,
-    end: sentenceTexts.slice(0, index + 1).join("").length,
-  }));
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // Ruby readings are skipped here for the same reason the parser skips them:
+  // they are not part of the sentence. Collected first and joined, so the text
+  // the offsets are measured against is by construction the text that gets
+  // wrapped — counting furigana in one and not the other would slide every
+  // highlight along by the length of the readings above it.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      isInsideRubyAnnotation(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
   const textNodes: Text[] = [];
   let currentNode = walker.nextNode();
   while (currentNode) {
@@ -390,6 +401,14 @@ export function annotateSourceHtmlWithSentences(
     }
     currentNode = walker.nextNode();
   }
+
+  const fullText = textNodes.map((textNode) => textNode.textContent ?? "").join("");
+  const sentenceTexts = alignSentenceSegments(fullText, sentenceIds.length);
+  const ranges = sentenceTexts.map((text, index) => ({
+    id: sentenceIds[index],
+    start: sentenceTexts.slice(0, index).join("").length,
+    end: sentenceTexts.slice(0, index + 1).join("").length,
+  }));
 
   let globalOffset = 0;
   for (const textNode of textNodes) {
