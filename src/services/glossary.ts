@@ -499,10 +499,7 @@ export function detectTermContradictions(entries: GlossaryEntry[]): TermContradi
       continue;
     }
     const disagreeing = group.filter((entry) =>
-      group.some(
-        (other) =>
-          other !== entry && rendersSharedPartDifferently(entry.targetTerm, other.targetTerm, word),
-      ),
+      group.some((other) => other !== entry && entriesDisagree(entry, other)),
     );
     if (disagreeing.length > 1) {
       found.push({ word, entries: disagreeing });
@@ -550,11 +547,30 @@ function dedupeContradictions(found: TermContradiction[]): TermContradiction[] {
  * glance at a row the reader can wave through, against a check that fired for
  * nothing written in Japanese or Chinese at all.
  */
-function rendersSharedPartDifferently(left: string, right: string, shared: string): boolean {
-  if (UNSPACED_SCRIPT.test(shared)) {
-    return longestCommonRun(left, right) < requiredSharedRendering(shared, left, right);
+function entriesDisagree(entry: GlossaryEntry, other: GlossaryEntry): boolean {
+  if (!UNSPACED_SCRIPT.test(entry.sourceTerm) && !UNSPACED_SCRIPT.test(other.sourceTerm)) {
+    return areNearVariants(entry.targetTerm, other.targetTerm);
   }
-  return areNearVariants(left, right);
+
+  // Measured against what the two source terms themselves share, not against
+  // the key they were grouped under. That key can arrive through an alias and
+  // be longer than anything the two terms have in common: 温水君 and 温水和彦
+  // met under 温水君 and were then asked to agree on three characters where
+  // the names share two, so a title translated as 同学 beside a bare name
+  // looked like a misspelling of it.
+  const shared = longestCommonSubstring(entry.sourceTerm, other.sourceTerm);
+
+  // Nothing shared, nothing to spell two ways. Entries reaching each other
+  // only through an alias — 慎太郎 and 玉木部長 — are two ways of addressing
+  // one person, which is what having separate entries is for.
+  if (shared.length < MIN_SHARED_RENDERING) {
+    return false;
+  }
+
+  return (
+    longestCommonRun(entry.targetTerm, other.targetTerm) <
+    requiredSharedRendering(shared, entry.targetTerm, other.targetTerm)
+  );
 }
 
 /** Shortest rendering two entries can share and still be said to agree. */
