@@ -454,6 +454,12 @@
   padding-left: 18px;
 }
 
+.reader-block-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .reader-block-review-note li,
 .reader-block-review-note p {
   margin: 0;

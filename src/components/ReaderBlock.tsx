@@ -26,12 +26,19 @@ interface ReaderBlockProps {
   reviewNote?: ReviewNote;
   onReviewBlock?: (blockId: string) => void;
   onDismissReview?: (blockId: string) => void;
+  onRevertReview?: (blockId: string) => void;
 }
 
 /** What a review of one line said. */
 export interface ReviewNote {
   suggestions: string[];
   changed: boolean;
+  /**
+   * The line as it stood before the review rewrote it, so the reader can put
+   * it back. Kept for the session only — a revision the reader leaves standing
+   * is one they have accepted, and there is nothing to carry into the next.
+   */
+  previousText?: string;
 }
 
 export function ReaderBlock({
@@ -52,6 +59,7 @@ export function ReaderBlock({
   reviewNote,
   onReviewBlock,
   onDismissReview,
+  onRevertReview,
 }: ReaderBlockProps) {
   // Dismissing the failure note leaves the source in its place, so a block that
   // will not translate stops interrupting the column.
@@ -163,7 +171,7 @@ export function ReaderBlock({
             {reviewNote ? (
               <div className="reader-block-review-note">
                 <div className="kicker muted">
-                  {reviewNote.changed ? "Revised" : "Left as it was"}
+                  {reviewing ? "Reading…" : reviewNote.changed ? "Revised" : "Left as it was"}
                 </div>
                 {reviewNote.suggestions.length ? (
                   <ul>
@@ -174,13 +182,47 @@ export function ReaderBlock({
                 ) : (
                   <p>Nothing to change against the source.</p>
                 )}
-                <button
-                  className="button ghost compact"
-                  type="button"
-                  onClick={() => onDismissReview?.(block.blockId)}
-                >
-                  Dismiss
-                </button>
+                {/* The revision has already been applied by the time this is
+                    read, so the note is a report and closing it settles
+                    nothing on its own. That made "Dismiss" the wrong word
+                    beside a change that stays: it reads as rejecting the
+                    suggestion, which is what Revert does. The pair says which
+                    is which — and where nothing changed there is nothing to
+                    keep, so the closing button says only that. */}
+                <div className="reader-block-review-actions">
+                  {reviewNote.previousText ? (
+                    <button
+                      className="button secondary compact"
+                      type="button"
+                      onClick={() => onRevertReview?.(block.blockId)}
+                      disabled={reviewBusy}
+                      title="Put the line back as it was before this review"
+                    >
+                      Revert
+                    </button>
+                  ) : null}
+                  <button
+                    className="button ghost compact"
+                    type="button"
+                    onClick={() => onReviewBlock?.(block.blockId)}
+                    disabled={reviewBusy}
+                  >
+                    Review again
+                  </button>
+                  <button
+                    className="button ghost compact"
+                    type="button"
+                    onClick={() => onDismissReview?.(block.blockId)}
+                    disabled={reviewing}
+                    title={
+                      reviewNote.previousText
+                        ? "Close this note and leave the revision in place"
+                        : "Close this note"
+                    }
+                  >
+                    {reviewNote.previousText ? "Keep" : "Close"}
+                  </button>
+                </div>
               </div>
             ) : null}
           </>

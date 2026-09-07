@@ -690,13 +690,41 @@ export function ReaderPage() {
 
       setReviewNotes((current) => ({
         ...current,
-        [blockId]: { suggestions: result.suggestions, changed: result.changed },
+        [blockId]: {
+          suggestions: result.suggestions,
+          changed: result.changed,
+          // A reading that changed nothing leaves the earlier reading's
+          // starting point in place, so Revert still reaches the last edit
+          // rather than being emptied by a second look that agreed.
+          previousText: result.changed ? existing.translatedText : current[blockId]?.previousText,
+        },
       }));
     } catch (reviewError) {
       setError(reviewError instanceof Error ? reviewError.message : "Reviewing this line failed.");
     } finally {
       setReviewingBlockId(null);
     }
+  }
+
+  /** Puts a reviewed line back the way it was, and retires the note with it. */
+  async function revertReview(blockId: string): Promise<void> {
+    const note = reviewNotes[blockId];
+    const existing = segmentsByBlockId[blockId];
+    if (!note?.previousText || !existing || reviewingBlockId) {
+      return;
+    }
+
+    const restored: TranslationSegmentRecord = {
+      ...existing,
+      translatedText: note.previousText,
+      updatedAt: new Date().toISOString(),
+    };
+    await translationRepository.saveSegments([restored]);
+    setSegmentsByBlockId((current) => ({ ...current, [blockId]: restored }));
+    setReviewNotes((current) => {
+      const { [blockId]: _reverted, ...rest } = current;
+      return rest;
+    });
   }
 
   async function stopTranslation(): Promise<void> {
@@ -1193,6 +1221,7 @@ export function ReaderPage() {
                     return rest;
                   })
                 }
+                onRevertReview={(blockId) => void revertReview(blockId)}
               />
             ))}
 
