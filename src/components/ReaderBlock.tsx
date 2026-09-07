@@ -112,6 +112,9 @@ export function ReaderBlock({
       <section
         className={`reader-cell target-pane chapter-scope ${bodyClassName ?? ""}`.trim()}
         data-chapter-scope={chapterScopeId}
+        /* The source opens this paragraph indented; the translation follows,
+           at the width its own language indents by rather than the source's. */
+        data-indented={block.indented ? "true" : undefined}
         dir={bodyDir}
         lang={bodyLang}
         onMouseOver={handleMouseOver}

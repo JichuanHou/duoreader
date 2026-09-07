@@ -78,7 +78,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * Block ids are derived from position, so re-ingesting keeps every cached
  * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 7;
+export const PARSER_VERSION = 8;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -853,6 +853,7 @@ function elementToBlock(
   const blockId = `${chapterPath}::${order}`;
   const sourceHtml = element.outerHTML;
   const sourceText = extractBlockText(element);
+  const indented = hasOpeningIndent(element);
   const tagName = element.tagName.toLowerCase();
   const kind = resolveBlockKind(tagName);
   const hasMedia = !!element.querySelector("img, svg, figure, image") || tagName === "img" || tagName === "svg";
@@ -892,6 +893,7 @@ function elementToBlock(
     sourceHtml,
     sourceText,
     translatable,
+    indented,
     order,
     sentenceIds,
   };
@@ -938,6 +940,27 @@ function extractBlockText(element: Element): string {
     .replace(/\s+/g, " ")
     .replace(/(?:\s*\u0000\s*)+/g, "\n")
     .trim();
+}
+
+/**
+ * Whether the source printed this paragraph with an opening indent.
+ *
+ * Recorded as a fact about the paragraph rather than carried as a character.
+ * The indent here is a real 　 in the text, not a CSS rule, and extractBlockText
+ * trims it, so the model never sees it and the translation never has one. What
+ * it does reach is the rendering: the translation is laid into a copy of this
+ * markup, and a whitespace-only text node is skipped there and left in place —
+ * so the indent survived exactly where the book happened to split it into its
+ * own node, which is where a page anchor sits between the space and the first
+ * word, and nowhere else. One paragraph in six, by accident of the file.
+ *
+ * A flag instead of the character also lets each language indent the way it
+ * indents. Japanese opens with one full-width space and Chinese with two; the
+ * translation column can be given the width its own convention asks for rather
+ * than the width the source used.
+ */
+function hasOpeningIndent(element: Element): boolean {
+  return /^\s/.test(collectTextWithBreaks(element).replaceAll(LINE_BREAK_MARKER, ""));
 }
 
 function collectTextWithBreaks(node: Node): string {

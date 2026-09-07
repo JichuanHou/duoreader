@@ -40,6 +40,12 @@ export interface NormalizedBlock {
   sourceHtml: string;
   sourceText: string;
   translatable: boolean;
+  /**
+   * The source printed this paragraph with an opening indent. Kept as a fact
+   * rather than as the space itself, so the translation can indent by its own
+   * language's convention instead of inheriting the source's width.
+   */
+  indented?: boolean;
   order: number;
   sentenceIds?: string[];
   meta?: TableMeta | ImageMeta;

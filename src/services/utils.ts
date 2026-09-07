@@ -585,6 +585,19 @@ function layTranslationIntoSourceMarkup(input: {
     return undefined;
   }
 
+  // Whitespace-only nodes belong to the source's own spacing — the full-width
+  // space a paragraph opens with, the gaps between inline runs. None of it
+  // describes the translation, and leaving it made a paragraph's indent survive
+  // in the one place the book happened to give the space a node of its own.
+  // The indent is carried by the block's own flag now, and applied in CSS.
+  for (const unit of units) {
+    for (const node of Array.from(unit.owner.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) {
+        node.remove();
+      }
+    }
+  }
+
   units.forEach((unit, index) => {
     const line = lines[index];
     // Placed where the line's inline run begins, not where its first text node
