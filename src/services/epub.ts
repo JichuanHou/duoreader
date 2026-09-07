@@ -78,7 +78,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * Block ids are derived from position, so re-ingesting keeps every cached
  * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 4;
+export const PARSER_VERSION = 5;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -231,19 +231,26 @@ async function parseToc(
     return Array.from(fallbackMap.values());
   }
 
-  const entry = zip.file(resolvePath(opfPath, navItem.href));
+  // Manifest hrefs were resolved against the OPF when the manifest was built,
+  // so navItem.href is already the path inside the archive. Resolving it a
+  // second time asked for OEBPS/OEBPS/nav.xhtml, which no zip holds, and the
+  // guard below then handed back the fallback — a book whose contents were
+  // sitting there, unopened, listed as Chapter 1..59. It went unnoticed
+  // because resolving twice is harmless when the OPF sits at the archive
+  // root: only books that keep it in a subdirectory lost their contents.
+  const entry = zip.file(navItem.href);
   if (!entry) {
     return Array.from(fallbackMap.values());
   }
 
   if (navItem.mediaType.includes("ncx")) {
-    return parseNcx(await entry.async("text"), fallbackMap);
+    return parseNcx(await entry.async("text"), navItem.href, fallbackMap);
   }
 
-  return parseNavDocument(await entry.async("text"), resolvePath(opfPath, navItem.href), fallbackMap);
+  return parseNavDocument(await entry.async("text"), navItem.href, fallbackMap);
 }
 
-function parseNcx(xml: string, fallbackMap: Map<string, TocItem>): TocItem[] {
+function parseNcx(xml: string, ncxPath: string, fallbackMap: Map<string, TocItem>): TocItem[] {
   const document = new DOMParser().parseFromString(xml, "application/xml");
   const result: TocItem[] = [];
   findAllByLocalName(document, "navPoint").forEach((point, index) => {
@@ -251,7 +258,9 @@ function parseNcx(xml: string, fallbackMap: Map<string, TocItem>): TocItem[] {
     if (!src) {
       return;
     }
-    const href = stripFragment(src);
+    // An NCX src is written relative to the NCX, while the keys here are full
+    // archive paths, so the two only met when the NCX sat at the root.
+    const href = stripFragment(resolvePath(ncxPath, src));
     const fallback = fallbackMap.get(href);
     if (!fallback) {
       return;
