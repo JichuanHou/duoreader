@@ -415,6 +415,53 @@
   gap: 8px;
 }
 
+/* A line is a line until you stop on it. The control is laid out but not
+   painted, so revealing it never reflows the column under the cursor.
+   The fade lives on this wrapper rather than on the button, which has an
+   opacity of its own when disabled. */
+.reader-block-review-slot {
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.reader-row:hover .reader-block-review-slot,
+.reader-block-review-slot:focus-within,
+/* The line being read stays visible wherever the cursor has wandered off to. */
+.reader-block-review-slot.reading {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .reader-block-review-slot {
+    opacity: 1;
+  }
+}
+
+.reader-block-review-note {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.reader-block-review-note ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.reader-block-review-note li,
+.reader-block-review-note p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
 .translation-placeholder {
   color: var(--muted);
   font-style: italic;

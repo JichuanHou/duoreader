@@ -273,9 +273,10 @@ export function SettingsPage() {
           </div>
 
           <p className="settings-hint">
-            With the review on, each batch is translated, read back against the source for what it added,
-            dropped, or stiffened, and then corrected. It reads better and costs about three times the
-            requests and the time.
+            With the review on, each finished batch is read back against the source and its worst few
+            lines are corrected — a handful per batch, not a line-by-line proofread, so a line can be
+            wrong and still go by. Costs about three times the requests and the time. To put one line in
+            front of the reviewer on its own, use Review line in the reader.
           </p>
 
           {verifiedAt ? (

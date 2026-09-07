@@ -79,6 +79,28 @@ interface BlockSuggestions {
   suggestions: string[];
 }
 
+/** A reader pointing at one line and asking for it to be looked at again. */
+export interface ReviewBlockArgs {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  targetLanguage: string;
+  prompt: string;
+  glossaryEntries: GlossaryEntry[];
+  block: TranslationBlockInput;
+  currentTranslation: string;
+  contextBlocks?: TranslationContextBlock[];
+  signal: AbortSignal;
+  timeoutMs?: number;
+}
+
+export interface ReviewBlockResult {
+  /** What the reading found, verbatim, so the reader can see why it changed. */
+  suggestions: string[];
+  translatedText: string;
+  changed: boolean;
+}
+
 const MAX_BATCH_CHARS = 2400;
 const TRANSLATION_REQUEST_TIMEOUT_MS = 120_000;
 const CONTEXT_BLOCK_COUNT = 3;
@@ -172,6 +194,62 @@ export class TranslationAdapter {
       // one they cannot.
       return draft;
     }
+  }
+
+  /**
+   * The same reading, aimed at one line the reader picked out.
+   *
+   * Worth having as its own entry point because what the reviewer reports is
+   * not a fixed share of what it was given: measured across batches of 1, 4,
+   * 8, 12, 20 and 57 blocks, it returns one to five findings either way. It is
+   * triage, and the bar it applies is relative to the batch — a line that
+   * places fourth out of eight is never mentioned, and the same line alone is
+   * the thing worth mentioning. Sending one line is the only way to put it
+   * above the bar, and no wording of the brief substitutes: telling the
+   * reviewer not to shortlist, and telling it to read the batch as continuous
+   * prose, each changed nothing over four runs.
+   *
+   * Repeating the pass does not substitute either. Three readings of one draft
+   * returned the identical three blocks; three rounds of read-and-correct
+   * found four blocks in the first round and nothing new after it, rewriting
+   * one block three times over.
+   *
+   * Unlike the batch path, a failure here is raised. The reader asked, and is
+   * waiting for an answer; their translation is left untouched on the way out.
+   */
+  async reviewBlock(args: ReviewBlockArgs): Promise<ReviewBlockResult> {
+    const batchArgs: TranslateBatchArgs = {
+      baseUrl: args.baseUrl,
+      apiKey: args.apiKey,
+      model: args.model,
+      targetLanguage: args.targetLanguage,
+      prompt: args.prompt,
+      glossaryEntries: args.glossaryEntries,
+      blocks: [args.block],
+      contextBlocks: args.contextBlocks,
+      signal: args.signal,
+      timeoutMs: args.timeoutMs,
+    };
+    const draft: TranslationBatchResult[] = [
+      { blockId: args.block.blockId, translatedText: args.currentTranslation },
+    ];
+
+    const critique = await this.complete(buildReflectionRequest(batchArgs, draft), batchArgs);
+    const found = parseSuggestionJson(critique, draft);
+    if (!found.length) {
+      return { suggestions: [], translatedText: args.currentTranslation, changed: false };
+    }
+
+    const request = buildImprovementRequest(batchArgs, draft, found);
+    const revised = await this.complete(request.chat, batchArgs);
+    const merged = applyImprovements(draft, parseModelJson(revised, request.blocks));
+    const translatedText = merged[0]?.translatedText ?? args.currentTranslation;
+
+    return {
+      suggestions: found[0]?.suggestions ?? [],
+      translatedText,
+      changed: translatedText !== args.currentTranslation,
+    };
   }
 
   private async requestDraft(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {

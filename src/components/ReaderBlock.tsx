@@ -19,6 +19,19 @@ interface ReaderBlockProps {
   onSentenceLeave: () => void;
   onLinkActivate?: (href: string) => void;
   onRetryBlock?: (blockId: string) => void;
+  /** This line is being read again right now. */
+  reviewing?: boolean;
+  /** Some line is, so the others do not offer to start a second one. */
+  reviewBusy?: boolean;
+  reviewNote?: ReviewNote;
+  onReviewBlock?: (blockId: string) => void;
+  onDismissReview?: (blockId: string) => void;
+}
+
+/** What a review of one line said. */
+export interface ReviewNote {
+  suggestions: string[];
+  changed: boolean;
 }
 
 export function ReaderBlock({
@@ -34,6 +47,11 @@ export function ReaderBlock({
   onSentenceLeave,
   onLinkActivate,
   onRetryBlock,
+  reviewing = false,
+  reviewBusy = false,
+  reviewNote,
+  onReviewBlock,
+  onDismissReview,
 }: ReaderBlockProps) {
   // Dismissing the failure note leaves the source in its place, so a block that
   // will not translate stops interrupting the column.
@@ -42,6 +60,9 @@ export function ReaderBlock({
   const translatedHtml = getTranslatedHtml(block, translation, activeSentenceId);
   const failed = translation?.status === "failed" && !failureDismissed;
   const missing = block.translatable && !translation?.translatedText && translation?.status !== "failed";
+  // Only a line that has a translation to read back, and only while a note
+  // about the last reading is not already standing in that spot.
+  const canReview = !!onReviewBlock && !!translation?.translatedText.trim() && !reviewNote;
 
   const handleMouseOver = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -117,7 +138,52 @@ export function ReaderBlock({
             </span>
           </div>
         ) : (
-          <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
+          <>
+            <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
+            {/* Held to the row's hover, so the column stays a page of prose
+                until the reader has actually stopped on a line. */}
+            {canReview ? (
+              // The slot carries the fade, never the button. Hiding by opacity
+              // on the button itself put it in a fight with .button:disabled,
+              // whose own opacity is the more specific rule — so the moment any
+              // line was under review, every other line's button faded up to
+              // 45% instead of staying out of the way.
+              <div className={`reader-block-review-slot${reviewing ? " reading" : ""}`}>
+                <button
+                  className="button ghost compact"
+                  type="button"
+                  onClick={() => onReviewBlock?.(block.blockId)}
+                  disabled={reviewBusy}
+                  title="Read this line back against the source"
+                >
+                  {reviewing ? "Reading…" : "Review line"}
+                </button>
+              </div>
+            ) : null}
+            {reviewNote ? (
+              <div className="reader-block-review-note">
+                <div className="kicker muted">
+                  {reviewNote.changed ? "Revised" : "Left as it was"}
+                </div>
+                {reviewNote.suggestions.length ? (
+                  <ul>
+                    {reviewNote.suggestions.map((suggestion) => (
+                      <li key={suggestion}>{suggestion}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>Nothing to change against the source.</p>
+                )}
+                <button
+                  className="button ghost compact"
+                  type="button"
+                  onClick={() => onDismissReview?.(block.blockId)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
+          </>
         )}
       </section>
     </article>

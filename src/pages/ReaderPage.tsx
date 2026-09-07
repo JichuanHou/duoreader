@@ -15,7 +15,7 @@ import type {
 } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { Icon } from "../components/Icon";
-import { ReaderBlock } from "../components/ReaderBlock";
+import { ReaderBlock, type ReviewNote } from "../components/ReaderBlock";
 import { TermsPanel } from "../components/TermsPanel";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { ContentsOverlay, type ChapterTranslationState } from "../components/ContentsOverlay";
@@ -31,10 +31,43 @@ import {
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
 import { PARSER_VERSION } from "../services/epub";
+import { TranslationAdapter, type TranslationContextBlock } from "../services/translation";
 import { resolvePath, sha256Hex, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 
 const bookEntityAnalyzer = new BookEntityAnalyzer();
+const translationAdapter = new TranslationAdapter();
+/** Preceding lines handed to a single-line review, matching a batch's own context. */
+const REVIEW_CONTEXT_BLOCKS = 3;
+
+/**
+ * The lines immediately before one block, with their translations.
+ *
+ * A batch gets its context from what precedes the batch, so only its opening
+ * line is ever near it; a line in the middle of a chapter-sized batch is read
+ * with nothing around it. Here the reader has named the line, so the context
+ * can be gathered around that line instead — which is what lets the reviewer
+ * say what is wrong rather than merely that something reads oddly. Given the
+ * same line and no context it reported stiff phrasing; given these three it
+ * named the actual fault, a kindness rendered as something done against her.
+ */
+function buildLineContext(
+  chapter: ChapterRecord,
+  blockId: string,
+  segments: Record<string, TranslationSegmentRecord>,
+): TranslationContextBlock[] {
+  const ordered = chapter.blocks.filter((block) => block.translatable && block.sourceText.trim());
+  const index = ordered.findIndex((block) => block.blockId === blockId);
+  if (index <= 0) {
+    return [];
+  }
+
+  return ordered.slice(Math.max(0, index - REVIEW_CONTEXT_BLOCKS), index).map((block) => ({
+    sourceText: block.sourceText,
+    translatedText: segments[block.blockId]?.translatedText || undefined,
+  }));
+}
+
 const SIDEBAR_PREFERENCE_KEY = "duoreader:reader-sidebar-open";
 
 export function ReaderPage() {
@@ -79,6 +112,9 @@ export function ReaderPage() {
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreference());
   const [translationRequested, setTranslationRequested] = useState(false);
   const [translationStopping, setTranslationStopping] = useState(false);
+  /** The line currently being looked at again, and what the last look said. */
+  const [reviewingBlockId, setReviewingBlockId] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
   /**
    * Where to jump once the chapter is loaded. State rather than a ref because
    * the position is read from IndexedDB: a ref written inside that await is
@@ -593,6 +629,76 @@ export function ReaderPage() {
     }
   }
 
+  /**
+   * Reads one line back against its source, on the reader's say-so.
+   *
+   * A whole-batch review is triage: it reports the few worst lines and passes
+   * over the rest, however the batch is sized. Pointing at a line is what puts
+   * it in front of the reviewer on its own, which is the only arrangement that
+   * reliably gets it looked at — and it costs one or two requests, spent where
+   * the reader already suspects something.
+   */
+  async function reviewBlock(blockId: string): Promise<void> {
+    if (!currentChapter || reviewingBlockId) {
+      return;
+    }
+    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
+      setError("Please configure Base URL, API key, and model in Settings before reviewing a line.");
+      return;
+    }
+
+    const block = currentChapter.blocks.find((item) => item.blockId === blockId);
+    const existing = segmentsByBlockId[blockId];
+    if (!block || !existing?.translatedText.trim()) {
+      return;
+    }
+
+    setError(null);
+    setReviewingBlockId(blockId);
+    try {
+      const glossaryEntries = selectForChapter(
+        await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
+        currentChapter.chapterId,
+      );
+      const result = await translationAdapter.reviewBlock({
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        targetLanguage: settings.targetLanguage,
+        prompt: settings.prompt,
+        glossaryEntries,
+        block: { blockId: block.blockId, kind: block.kind, sourceText: block.sourceText },
+        currentTranslation: existing.translatedText,
+        contextBlocks: buildLineContext(currentChapter, blockId, segmentsByBlockId),
+        signal: new AbortController().signal,
+        timeoutMs: 120_000,
+      });
+
+      if (result.changed) {
+        const revised: TranslationSegmentRecord = {
+          ...existing,
+          translatedText: result.translatedText,
+          model: settings.model,
+          promptHash,
+          status: "completed",
+          error: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        await translationRepository.saveSegments([revised]);
+        setSegmentsByBlockId((current) => ({ ...current, [blockId]: revised }));
+      }
+
+      setReviewNotes((current) => ({
+        ...current,
+        [blockId]: { suggestions: result.suggestions, changed: result.changed },
+      }));
+    } catch (reviewError) {
+      setError(reviewError instanceof Error ? reviewError.message : "Reviewing this line failed.");
+    } finally {
+      setReviewingBlockId(null);
+    }
+  }
+
   async function stopTranslation(): Promise<void> {
     if (!jobId || !currentChapter) {
       return;
@@ -1076,6 +1182,16 @@ export function ReaderPage() {
                 onLinkActivate={handleInternalLinkNavigation}
                 onRetryBlock={(blockId) =>
                   void runTranslation("retranslate", { blockIds: [blockId], skipConfirm: true })
+                }
+                reviewing={reviewingBlockId === block.blockId}
+                reviewBusy={!!reviewingBlockId}
+                reviewNote={reviewNotes[block.blockId]}
+                onReviewBlock={(blockId) => void reviewBlock(blockId)}
+                onDismissReview={(blockId) =>
+                  setReviewNotes((current) => {
+                    const { [blockId]: _removed, ...rest } = current;
+                    return rest;
+                  })
                 }
               />
             ))}
