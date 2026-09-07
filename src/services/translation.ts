@@ -647,6 +647,27 @@ export class TranslationOrchestrator {
       return;
     }
 
+    // A retranslate discards what it is about to redo, and does it before the
+    // first request rather than block by block as answers arrive. It costs the
+    // reader the old text for the length of the run — which is the trade they
+    // asked for, since nobody reads a chapter while replacing all of it — and
+    // it buys a figure that means something: with the old translations gone,
+    // the count of blocks that have one climbs from nothing, instead of
+    // sitting at 42/42 from the first moment to the last.
+    //
+    // Scoped to the blocks this run will redo, so redoing one block over a
+    // term conflict empties that block and leaves the chapter alone.
+    if (mode === "retranslate") {
+      const clearedBlockIds = blocksToTranslate.map((block) => block.blockId);
+      await this.repository.deleteSegments({
+        bookId: args.bookId,
+        chapterId: args.chapterId,
+        targetLanguage: args.targetLanguage,
+        blockIds: clearedBlockIds,
+      });
+      this.emit(jobId, { clearedBlockIds, job: toSnapshot(baseJob) });
+    }
+
     let completedBlocks = 0;
     let failedBlocks = 0;
 

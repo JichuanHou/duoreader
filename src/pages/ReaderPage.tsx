@@ -548,8 +548,14 @@ export function ReaderPage() {
       setJob(active);
     }
 
-    return translationOrchestrator.subscribe(jobId, ({ job: nextJob, segments }) => {
+    return translationOrchestrator.subscribe(jobId, ({ job: nextJob, segments, clearedBlockIds }) => {
       setJob(nextJob);
+      if (clearedBlockIds?.length) {
+        const discarded = new Set(clearedBlockIds);
+        setSegmentsByBlockId((current) =>
+          Object.fromEntries(Object.entries(current).filter(([blockId]) => !discarded.has(blockId))),
+        );
+      }
       if (segments?.length) {
         setSegmentsByBlockId((current) => ({
           ...current,
@@ -584,7 +590,7 @@ export function ReaderPage() {
       mode === "retranslate" &&
       !options.skipConfirm &&
       !window.confirm(
-        `Retranslate "${currentChapter.title}"? Every block is sent to the model again and the current translation is replaced as results arrive.`,
+        `Retranslate "${currentChapter.title}"? The current translation is discarded first, then every block is sent to the model again. Stopping partway leaves the chapter part-translated.`,
       )
     ) {
       return;

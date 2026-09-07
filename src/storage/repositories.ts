@@ -118,13 +118,19 @@ export class TranslationRepository {
     }
   }
 
+  /** Without blockIds, the chapter's translation in that language, entire. */
   async deleteSegments(input: {
     bookId: string;
     chapterId: string;
     targetLanguage: string;
+    blockIds?: string[];
   }): Promise<void> {
+    const wanted = input.blockIds?.length ? new Set(input.blockIds) : undefined;
     const records = await this.getSegments(input);
     for (const record of records) {
+      if (wanted && !wanted.has(record.blockId)) {
+        continue;
+      }
       await dbDelete("translationSegments", record.id);
     }
   }

@@ -287,6 +287,12 @@ export interface TranslationProgressSnapshot {
 export interface TranslationBatchUpdate {
   /** Present only when a batch just landed; progress-only ticks omit it. */
   segments?: TranslationSegmentRecord[];
+  /**
+   * Blocks a retranslate has just discarded, before it begins. Sent so a view
+   * empties the same moment the store does, rather than showing text that is
+   * no longer there.
+   */
+  clearedBlockIds?: string[];
   job: TranslationProgressSnapshot;
 }
 
