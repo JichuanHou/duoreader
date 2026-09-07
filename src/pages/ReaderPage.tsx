@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type {
@@ -130,6 +130,26 @@ export function ReaderPage() {
   const currentIndex = chapters.findIndex((chapter) => chapter.chapterId === currentChapter?.chapterId);
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
   const nextChapter = currentIndex >= 0 ? chapters[currentIndex + 1] : undefined;
+
+  /**
+   * Which chapter holds a given document of the book, for resolving the links
+   * the book writes between its own files. A chapter is several documents, and
+   * a block remembers which one it came from in its id, so the mapping needs
+   * nothing stored alongside it.
+   */
+  const chapterByDocument = useMemo(() => {
+    const byDocument = new Map<string, ChapterRecord>();
+    for (const chapter of chapters) {
+      byDocument.set(stripFragment(chapter.href), chapter);
+      for (const block of chapter.blocks) {
+        const separator = block.blockId.indexOf("::");
+        if (separator > 0) {
+          byDocument.set(block.blockId.slice(0, separator), chapter);
+        }
+      }
+    }
+    return byDocument;
+  }, [chapters]);
   const failedCount = Object.values(segmentsByBlockId).filter((segment) => segment.status === "failed").length;
   const translatedCount = Object.values(segmentsByBlockId).filter(
     (segment) => segment.status === "completed" && !!segment.translatedText,
@@ -779,15 +799,19 @@ export function ReaderPage() {
     const fragment = decodeURIComponent(rawFragment);
     const resolvedHref = pathPart ? resolvePath(currentChapter.href, pathPart) : currentChapter.href;
 
-    if (stripFragment(resolvedHref) === stripFragment(currentChapter.href)) {
-      if (fragment) {
-        scrollToFragment(scrollRef.current, fragment);
-      }
+    // Matched against every document the chapter is made of, not just the one
+    // it starts at. A note, a plate, the second half of a chapter — anything
+    // gathered into a chapter keeps its own href in the book's own links, and
+    // looking only at chapter.href left those links doing nothing at all.
+    const destinationChapter = chapterByDocument.get(stripFragment(resolvedHref));
+    if (!destinationChapter) {
       return;
     }
 
-    const destinationChapter = chapters.find((chapter) => stripFragment(chapter.href) === stripFragment(resolvedHref));
-    if (!destinationChapter) {
+    if (destinationChapter.chapterId === currentChapter.chapterId) {
+      if (fragment) {
+        scrollToFragment(scrollRef.current, fragment);
+      }
       return;
     }
 
