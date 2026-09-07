@@ -35,24 +35,32 @@ export function ContentsOverlay({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
+  // The book's contents, not the archive's file list. A chapter the book does
+  // not name is still read — turning the page reaches it — but naming it here
+  // would mean naming it ourselves, and a list of "Chapter 1..59" describes
+  // how the publisher split the files rather than what the book contains.
+  const named = useMemo(() => chapters.filter((chapter) => !!chapter.title), [chapters]);
+
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     if (!needle) {
-      return chapters;
+      return named;
     }
-    return chapters.filter(
+    return named.filter(
       (chapter) =>
         chapter.title.toLowerCase().includes(needle) || String(chapter.order + 1).startsWith(needle),
     );
-  }, [chapters, filter]);
+  }, [named, filter]);
 
   // The row the arrow keys are on. Opens where you are reading, so Enter alone
-  // is a no-op rather than a jump somewhere you did not ask for.
+  // is a no-op rather than a jump somewhere you did not ask for. Reading a
+  // chapter the contents do not name — a plate, an afterword — there is no such
+  // row, so it opens at the top rather than pretending one is current.
   const [cursor, setCursor] = useState(() =>
-    Math.max(0, chapters.findIndex((chapter) => chapter.chapterId === currentChapterId)),
+    Math.max(0, named.findIndex((chapter) => chapter.chapterId === currentChapterId)),
   );
 
-  const translatedCount = chapters.filter((chapter) => chapterStates[chapter.chapterId]?.complete).length;
+  const translatedCount = named.filter((chapter) => chapterStates[chapter.chapterId]?.complete).length;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -102,7 +110,7 @@ export function ContentsOverlay({
           <div className="contents-head-title">
             <h4>Contents</h4>
             <span className="fig muted">
-              {chapters.length} chapter{chapters.length === 1 ? "" : "s"}
+              {named.length} chapter{named.length === 1 ? "" : "s"}
               {translatedCount ? ` · ${translatedCount} translated` : ""}
             </span>
           </div>
@@ -145,7 +153,13 @@ export function ContentsOverlay({
               </button>
             );
           })}
-          {!visible.length ? <p className="terms-note muted">No chapter matches.</p> : null}
+          {!visible.length ? (
+            <p className="terms-note muted">
+              {named.length
+                ? "No chapter matches."
+                : "This book carries no table of contents. Turn the page to read it."}
+            </p>
+          ) : null}
         </nav>
 
         <div className="contents-foot">

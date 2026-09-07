@@ -234,7 +234,10 @@ export function ReaderPage() {
             updatedAt: new Date().toISOString(),
           };
           await libraryRepository.saveBook(refreshedBook);
-          await libraryRepository.saveChapters(reparsed.chapters);
+          // Replace rather than write over: this parser can group the spine
+          // into different chapters than the stored ones, and what it no
+          // longer produces has to go rather than linger unreachable.
+          await libraryRepository.replaceChapters(bookId, reparsed.chapters);
           setBook(refreshedBook);
           setChapters(reparsed.chapters);
         } else {
@@ -590,7 +593,7 @@ export function ReaderPage() {
       mode === "retranslate" &&
       !options.skipConfirm &&
       !window.confirm(
-        `Retranslate "${currentChapter.title}"? The current translation is discarded first, then every block is sent to the model again. Stopping partway leaves the chapter part-translated.`,
+        `Retranslate ${currentChapter.title ? `"${currentChapter.title}"` : "this chapter"}? The current translation is discarded first, then every block is sent to the model again. Stopping partway leaves the chapter part-translated.`,
       )
     ) {
       return;
@@ -1029,7 +1032,9 @@ export function ReaderPage() {
                     title="Contents"
                   >
                     <Icon name="menu" size={15} />
-                    <span className="reader-chapter-name">{currentChapter?.title ?? "Contents"}</span>
+                    {/* A chapter the book's contents do not name has no name;
+                        the button falls back to what it opens. */}
+                    <span className="reader-chapter-name">{currentChapter?.title || "Contents"}</span>
                     {currentChapter ? (
                       <span className="fig reader-chapter-count">
                         {String(currentChapter.order + 1).padStart(2, "0")}/{chapters.length}

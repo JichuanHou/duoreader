@@ -75,10 +75,16 @@ const LINE_BREAK_MARKER = "\u0000";
 /**
  * Bumped whenever block normalization changes shape. Chapters stored by an older
  * parser are re-ingested from the archived EPUB blob on the next reader open.
- * Block ids are derived from position, so re-ingesting keeps every cached
- * translation; only the blocks and their sentence ids are rebuilt.
+ * Block ids are derived from position, so a bump that leaves the chapters
+ * themselves alone keeps every cached translation; only the blocks and their
+ * sentence ids are rebuilt.
+ *
+ * A bump that changes which documents make up a chapter does not: translations
+ * are stored under the chapter they were made for, and a chapter that no longer
+ * exists takes them with it. Version 10 is such a bump, which is why re-ingest
+ * sweeps what it supersedes rather than writing over it.
  */
-export const PARSER_VERSION = 8;
+export const PARSER_VERSION = 10;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -216,19 +222,24 @@ async function parseToc(
     Array.from(manifest.values()).find((item) => item.properties.includes("nav")) ??
     Array.from(manifest.values()).find((item) => item.mediaType.includes("ncx"));
 
-  const fallbackMap = new Map<string, TocItem>();
+  // Every spine document, addressable by the href a TOC entry would name it
+  // by. Only a document the book's own TOC points at becomes a chapter, so
+  // this is a lookup and never an answer: a book with no TOC has no contents,
+  // and inventing "Chapter 1..59" for it would fill the list with the names of
+  // files rather than the names of anything the book has.
+  const spineMap = new Map<string, TocItem>();
   spineItems.forEach((item, index) => {
     const chapterId = chapterIdFromHref(bookId, item.href, index);
-    fallbackMap.set(stripFragment(item.href), {
+    spineMap.set(stripFragment(item.href), {
       id: `${chapterId}-toc`,
-      label: `Chapter ${index + 1}`,
+      label: "",
       chapterId,
       order: index,
     });
   });
 
   if (!navItem) {
-    return Array.from(fallbackMap.values());
+    return [];
   }
 
   // Manifest hrefs were resolved against the OPF when the manifest was built,
@@ -240,20 +251,21 @@ async function parseToc(
   // root: only books that keep it in a subdirectory lost their contents.
   const entry = zip.file(navItem.href);
   if (!entry) {
-    return Array.from(fallbackMap.values());
+    return [];
   }
 
   if (navItem.mediaType.includes("ncx")) {
-    return parseNcx(await entry.async("text"), navItem.href, fallbackMap);
+    return parseNcx(await entry.async("text"), navItem.href, spineMap);
   }
 
-  return parseNavDocument(await entry.async("text"), navItem.href, fallbackMap);
+  return parseNavDocument(await entry.async("text"), navItem.href, spineMap);
 }
 
-function parseNcx(xml: string, ncxPath: string, fallbackMap: Map<string, TocItem>): TocItem[] {
+function parseNcx(xml: string, ncxPath: string, spineMap: Map<string, TocItem>): TocItem[] {
   const document = new DOMParser().parseFromString(xml, "application/xml");
+  const claimed = new Set<string>();
   const result: TocItem[] = [];
-  findAllByLocalName(document, "navPoint").forEach((point, index) => {
+  findAllByLocalName(document, "navPoint").forEach((point) => {
     const src = findFirstChildByLocalName(point, "content")?.getAttribute("src");
     if (!src) {
       return;
@@ -261,48 +273,113 @@ function parseNcx(xml: string, ncxPath: string, fallbackMap: Map<string, TocItem
     // An NCX src is written relative to the NCX, while the keys here are full
     // archive paths, so the two only met when the NCX sat at the root.
     const href = stripFragment(resolvePath(ncxPath, src));
-    const fallback = fallbackMap.get(href);
-    if (!fallback) {
+    const spineItem = spineMap.get(href);
+    const label = findFirstByLocalName(point, "text")?.textContent?.trim();
+    // A second entry into a document already claimed is a heading within a
+    // chapter, not a chapter of its own: the two would name the same file and
+    // the later one would take the earlier one's text away from it.
+    if (!spineItem || !label || claimed.has(href)) {
       return;
     }
-    result.push({
-      ...fallback,
-      label: findFirstByLocalName(point, "text")?.textContent?.trim() || fallback.label,
-      order: index,
-    });
+    claimed.add(href);
+    result.push({ ...spineItem, label, order: result.length });
   });
-  return result.length ? result : Array.from(fallbackMap.values());
+  return result;
 }
 
 function parseNavDocument(
   html: string,
   navPath: string,
-  fallbackMap: Map<string, TocItem>,
+  spineMap: Map<string, TocItem>,
 ): TocItem[] {
   const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
+  // The toc nav in preference to any other, because a book carrying a
+  // page-list offers a few hundred anchors labelled with page numbers and
+  // those are not its contents. Any nav at all only as a last resort.
   const nav =
     document.querySelector('nav[epub\\:type="toc"]') ??
     document.querySelector('nav[role="doc-toc"]') ??
     document.querySelector("nav");
   const anchors = nav?.querySelectorAll("a") ?? [];
+  const claimed = new Set<string>();
   const result: TocItem[] = [];
-  anchors.forEach((anchor, index) => {
+  anchors.forEach((anchor) => {
     const href = anchor.getAttribute("href");
     if (!href) {
       return;
     }
     const resolved = stripFragment(resolvePath(navPath, href));
-    const fallback = fallbackMap.get(resolved);
-    if (!fallback) {
+    const spineItem = spineMap.get(resolved);
+    const label = anchor.textContent?.trim();
+    // See parseNcx: a repeat entry into one document is a heading inside it.
+    if (!spineItem || !label || claimed.has(resolved)) {
       return;
     }
-    result.push({
-      ...fallback,
-      label: anchor.textContent?.trim() || fallback.label,
-      order: index,
-    });
+    claimed.add(resolved);
+    result.push({ ...spineItem, label, order: result.length });
   });
-  return result.length ? result : Array.from(fallbackMap.values());
+  return result;
+}
+
+/** The documents one chapter is made of, and the name the book gives it. */
+interface SpineGroup {
+  lead: ManifestItem;
+  leadIndex: number;
+  title: string;
+  items: ManifestItem[];
+}
+
+/**
+ * The spine, cut into chapters where the book's own TOC says a chapter begins.
+ *
+ * A full-page plate cannot sit inside a spine document, so a chapter printed
+ * with one is filed as text, plate, text — three documents where the book has
+ * one chapter, and the TOC names only the first. Read one document per chapter
+ * that became "Chapter 12", an illustration, listed among the contents as
+ * though it were a story; this book filed 59 documents for 22 chapters, and 37
+ * of the rows in its contents were names no part of the book uses.
+ *
+ * Cutting only at the TOC also settles what to do with an afterword the TOC
+ * omits: it belongs to the chapter it is printed after, because that is all the
+ * book says about it. Naming it ourselves would be inventing contents.
+ *
+ * Only between two names, though. A document sitting between them is bounded by
+ * the book's own account of itself — this chapter starts here, the next one
+ * there, so what lies between belongs to the first. Past the last name the book
+ * has stopped describing itself, and absorbing there is guessing rather than
+ * reading: When Nietzsche Wept names its title page and nothing else, and a
+ * chapter that ran to the last name would have been the entire novel, filed as
+ * one chapter of 34 documents. Held to what the names bound, it keeps 34.
+ *
+ * A book with no TOC keeps a chapter per document, so that turning the page
+ * still works; those chapters carry no title and the contents list is empty,
+ * which is the truth about such a book.
+ */
+function groupSpine(bookId: string, parsedPackage: ParsedPackage): SpineGroup[] {
+  const titleByChapterId = new Map(
+    parsedPackage.tocItems.map((item) => [item.chapterId, item.label]),
+  );
+  const titleAt = (item: ManifestItem, index: number): string | undefined =>
+    titleByChapterId.get(chapterIdFromHref(bookId, item.href, index));
+
+  const lastNamed = parsedPackage.spine.reduce(
+    (last, item, index) => (titleAt(item, index) === undefined ? last : index),
+    -1,
+  );
+
+  const groups: SpineGroup[] = [];
+  parsedPackage.spine.forEach((item, index) => {
+    const title = titleAt(item, index);
+    // Documents ahead of the first named one — a cover, a colophon — are their
+    // own untitled chapter rather than a prologue to the first story.
+    if (title !== undefined || index > lastNamed || !groups.length) {
+      groups.push({ lead: item, leadIndex: index, title: title ?? "", items: [item] });
+      return;
+    }
+    groups[groups.length - 1].items.push(item);
+  });
+
+  return groups;
 }
 
 async function parseChapters(
@@ -310,54 +387,72 @@ async function parseChapters(
   bookId: string,
   parsedPackage: ParsedPackage,
 ): Promise<ChapterRecord[]> {
-  const tocByHref = new Map(parsedPackage.tocItems.map((item) => [item.chapterId, item]));
   const chapters: ChapterRecord[] = [];
 
-  for (const [order, item] of parsedPackage.spine.entries()) {
-    const chapterId = chapterIdFromHref(bookId, item.href, order);
-    const entry = zip.file(item.href);
-    if (!entry) {
-      continue;
+  for (const [order, group] of groupSpine(bookId, parsedPackage).entries()) {
+    // Built from where the chapter starts in the spine, not from its position
+    // among the chapters, so the id survives a book gaining a plate.
+    const chapterId = chapterIdFromHref(bookId, group.lead.href, group.leadIndex);
+    const seenStyles = new Set<string>();
+    const styleChunks: string[] = [];
+    const blocks: NormalizedBlock[] = [];
+    let body: { className?: string; style?: string; dir?: string; lang?: string } | undefined;
+
+    for (const item of group.items) {
+      const entry = zip.file(item.href);
+      if (!entry) {
+        continue;
+      }
+
+      const html = await entry.async("text");
+      const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
+      const styleText = await collectChapterStyles(zip, item.href, chapterId, document, seenStyles);
+      if (styleText) {
+        styleChunks.push(styleText);
+      }
+      await sanitizeChapterDocument(document, zip, item.href);
+      // The chapter's own attributes are the ones it opens with; a plate
+      // halfway through does not get to restate them.
+      body ??= {
+        className: document.body?.getAttribute("class") ?? undefined,
+        style: document.body?.getAttribute("style") ?? undefined,
+        dir: document.body?.getAttribute("dir") ?? undefined,
+        lang:
+          document.body?.getAttribute("lang") ??
+          document.body?.getAttribute("xml:lang") ??
+          undefined,
+      };
+      blocks.push(...(await normalizeChapter(document.body, item.href)));
     }
 
-    const html = await entry.async("text");
-    const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
-    const styleText = await collectChapterStyles(zip, item.href, chapterId, document);
-    await sanitizeChapterDocument(document, zip, item.href);
-    const bodyClassName = document.body?.getAttribute("class") ?? undefined;
-    const bodyStyle = document.body?.getAttribute("style") ?? undefined;
-    const bodyDir = document.body?.getAttribute("dir") ?? undefined;
-    const bodyLang =
-      document.body?.getAttribute("lang") ?? document.body?.getAttribute("xml:lang") ?? undefined;
-    const blocks = await normalizeChapter(document.body, item.href, order);
-    const firstHeading = blocks.find((block) => /^h[1-6]$/.test(block.tagName))?.sourceText;
-    const chapterTitle = parsedPackage.tocItems.find((tocItem) => tocItem.chapterId === chapterId)?.label;
+    if (!body) {
+      continue;
+    }
 
     chapters.push({
       id: chapterStorageId(bookId, chapterId),
       bookId,
       chapterId,
-      href: item.href,
-      title: chapterTitle || firstHeading || `Chapter ${order + 1}`,
+      href: group.lead.href,
+      // Whatever the book calls it, or nothing. A chapter the contents do not
+      // name is reachable by turning the page and absent from the list.
+      title: group.title,
       order,
-      styleText,
-      bodyClassName,
-      bodyStyle,
-      bodyDir,
-      bodyLang: resolveChapterLanguage(bodyLang, blocks),
-      blocks: blocks.length ? blocks : createEmptyChapter(order),
+      styleText: styleChunks.join("\n"),
+      bodyClassName: body.className,
+      bodyStyle: body.style,
+      bodyDir: body.dir,
+      bodyLang: resolveChapterLanguage(body.lang, blocks),
+      // Renumbered across the chapter: each document counts its own blocks
+      // from zero, and the ordinal is the block's place in what is read.
+      blocks: blocks.length
+        ? blocks.map((block, index) => ({ ...block, order: index }))
+        : createEmptyChapter(order),
       parserVersion: PARSER_VERSION,
     });
   }
 
-  if (!parsedPackage.tocItems.length) {
-    return chapters;
-  }
-
-  return chapters.map((chapter) => {
-    const tocItem = tocByHref.get(chapter.chapterId);
-    return tocItem ? { ...chapter, title: tocItem.label } : chapter;
-  });
+  return chapters;
 }
 
 /** Kana. No Chinese or Korean text contains it, which is what makes it decisive. */
@@ -399,18 +494,33 @@ function createEmptyChapter(order: number): NormalizedBlock[] {
   ];
 }
 
+/**
+ * The chapter's CSS, scoped to it.
+ *
+ * `seen` runs across every document in the chapter. A book that links one
+ * stylesheet from each of its files used to be read one file per chapter, so
+ * each copy landed in a chapter of its own; gathered into chapters, the same
+ * sheet would arrive once per document and a chapter of nine files would carry
+ * nine identical copies of it.
+ */
 async function collectChapterStyles(
   zip: JSZip,
   chapterPath: string,
   chapterId: string,
   document: Document,
+  seen: Set<string>,
 ): Promise<string> {
   const scopeSelector = `.chapter-scope[data-chapter-scope="${chapterId}"]`;
   const styleChunks: string[] = [];
 
   const styleTags = Array.from(document.querySelectorAll("style"));
   for (const style of styleTags) {
-    const css = await rewriteCssUrls(style.textContent ?? "", chapterPath, zip);
+    const source = style.textContent ?? "";
+    if (seen.has(`inline:${source}`)) {
+      continue;
+    }
+    seen.add(`inline:${source}`);
+    const css = await rewriteCssUrls(source, chapterPath, zip);
     styleChunks.push(scopeCssText(css, scopeSelector));
   }
 
@@ -421,10 +531,14 @@ async function collectChapterStyles(
       continue;
     }
     const resolved = resolvePath(chapterPath, href);
+    if (seen.has(`link:${resolved}`)) {
+      continue;
+    }
     const entry = zip.file(resolved);
     if (!entry) {
       continue;
     }
+    seen.add(`link:${resolved}`);
     const css = await rewriteCssUrls(await entry.async("text"), resolved, zip);
     styleChunks.push(scopeCssText(css, scopeSelector));
   }
@@ -599,7 +713,6 @@ function normalizeScopedSelector(selector: string): string {
 async function normalizeChapter(
   body: Element | null,
   chapterPath: string,
-  chapterOrder: number,
 ): Promise<NormalizedBlock[]> {
   if (!body) {
     return [];
@@ -687,7 +800,10 @@ async function normalizeChapter(
     await visit(child);
   }
 
-  return blocks.length ? blocks : createEmptyChapter(chapterOrder);
+  // Empty is a fact about this document, not about the chapter: a chapter is
+  // several documents now, and standing in for one of them would put "no
+  // readable text" between two paragraphs. The caller answers for the whole.
+  return blocks;
 }
 
 /**

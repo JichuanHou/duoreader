@@ -34,9 +34,54 @@ export class LibraryRepository {
     await dbPut("books", { ...book, updatedAt: nowIso() });
   }
 
-  async saveChapters(chapters: ChapterRecord[]): Promise<void> {
+  /**
+   * The book's chapters, as the parser now reads them, and nothing else.
+   *
+   * Writing chapters used to be a put per chapter, which is only a replacement
+   * while the ids stay the same: re-ingesting under a parser that groups the
+   * spine differently leaves every superseded chapter on disk, along with the
+   * translations, jobs and proposals filed under it — reachable by nothing,
+   * removable by nothing short of deleting the book, and counted against the
+   * origin's storage quota for as long as it exists.
+   *
+   * Sweeping by what survives rather than emptying the book outright keeps a
+   * later bump that changes no chapter cheap: it deletes what is genuinely
+   * orphaned and leaves a still-valid translation where it is.
+   */
+  async replaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
+    const live = new Set(chapters.map((chapter) => chapter.chapterId));
     for (const chapter of chapters) {
       await dbPut("chapters", chapter);
+    }
+
+    const orphaned = (record: { bookId: string; chapterId: string }): boolean =>
+      record.bookId === bookId && !live.has(record.chapterId);
+
+    await dbDeleteWhere("chapters", orphaned);
+    await dbDeleteWhere("translationSegments", orphaned);
+    await dbDeleteWhere("translationJobs", orphaned);
+    // Only a proposal carries a chapter; a term ruled on belongs to the book.
+    await dbDeleteWhere(
+      "glossaryEntries",
+      (entry) => entry.bookId === bookId && !!entry.chapterId && !live.has(entry.chapterId),
+    );
+
+    // A scan is remembered so a chapter is mined once. Chapters that no longer
+    // exist would keep that record growing for the life of the book.
+    for (const analysis of await dbGetAll("bookEntityAnalyses")) {
+      if (analysis.bookId !== bookId || !analysis.scannedChapterIds?.length) {
+        continue;
+      }
+      const scanned = analysis.scannedChapterIds.filter((chapterId) => live.has(chapterId));
+      if (scanned.length !== analysis.scannedChapterIds.length) {
+        await dbPut("bookEntityAnalyses", { ...analysis, scannedChapterIds: scanned });
+      }
+    }
+
+    // Reading position outlives a re-ingest only if it still points somewhere.
+    const progress = await dbGet("progress", bookId);
+    if (progress && !live.has(progress.chapterId)) {
+      await dbDelete("progress", bookId);
     }
   }
 

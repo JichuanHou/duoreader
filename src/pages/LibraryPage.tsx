@@ -125,7 +125,7 @@ export function LibraryPage() {
     try {
       const { book, chapters } = await epubIngestService.ingest(file);
       await libraryRepository.saveBook(book);
-      await libraryRepository.saveChapters(chapters);
+      await libraryRepository.replaceChapters(book.id, chapters);
       await loadBooks();
       setError(null);
     } catch (uploadError) {
