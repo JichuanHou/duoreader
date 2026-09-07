@@ -798,7 +798,13 @@ function buildBatchContext(
   renderedText: Map<string, string>,
 ): TranslationContextBlock[] {
   const first = positions.get(batch[0]?.blockId ?? "");
-  if (!first) {
+  // Compared against undefined, not truthiness: position 0 is a real position.
+  // It read as "no position" before, and only came to the right answer because
+  // a batch starting at the chapter's first block has nothing before it to
+  // gather anyway. The case the guard is actually for is a block missing from
+  // the map, where undefined would carry NaN into the slice below and hand the
+  // whole chapter back as context.
+  if (first === undefined) {
     return [];
   }
 
