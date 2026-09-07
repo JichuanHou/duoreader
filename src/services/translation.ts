@@ -252,9 +252,37 @@ export class TranslationAdapter {
     };
   }
 
+  /**
+   * A reply that will not parse is asked for again.
+   *
+   * The server answered 200 and the model simply wandered — echoing the input
+   * fields back, or stopping mid-object — so the retry ladder for busy servers
+   * does not cover it, and one wander used to fail a whole batch: six blocks
+   * red in a chapter of forty-two, for one request out of seven. Sampling is
+   * what produced it and sampling is what fixes it, so the same request is
+   * simply sent again, with no backoff — nothing is busy — and its own budget,
+   * because a request that already spent attempts waiting out a 429 should not
+   * arrive here with fewer chances of being read.
+   *
+   * Retries cost nothing unless something is wrong: at the rate one chapter
+   * showed, they add about one request to a chapter and remove roughly
+   * nineteen failures in twenty. What they cannot fix is a batch whose content
+   * derails the model every time, and that is why the count is on the error —
+   * a failure that says it spent three attempts is a different animal from one
+   * that never got a second.
+   */
   private async requestDraft(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
-    const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
-    return parseModelJson(text, args.blocks);
+    for (let attempt = 1; ; attempt += 1) {
+      const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
+      try {
+        return parseModelJson(text, args.blocks);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The model's reply could not be read.";
+        if (args.signal.aborted || attempt >= MAX_UNREADABLE_REPLY_ATTEMPTS) {
+          throw new Error(`${message} Asked ${attempt} time${attempt === 1 ? "" : "s"}.`);
+        }
+      }
+    }
   }
 
   /** What a second reading would change, per block, and nothing where it would change nothing. */
@@ -324,6 +352,7 @@ export class TranslationAdapter {
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder("utf-8");
+    const accumulate = createStreamAccumulator();
     let buffer = "";
     let streamedText = "";
 
@@ -355,7 +384,7 @@ export class TranslationAdapter {
         const content = parsed.choices?.[0]?.delta?.content;
         const chunk = contentToText(content);
         if (chunk) {
-          streamedText = mergeStreamContent(streamedText, chunk);
+          streamedText = accumulate(chunk);
           onDelta?.(streamedText);
         }
       }
@@ -476,6 +505,14 @@ class HttpResponseError extends Error {
  */
 const RETRYABLE_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 const MAX_REQUEST_ATTEMPTS = 3;
+/**
+ * Separate from MAX_REQUEST_ATTEMPTS, which counts trips to a server that is
+ * refusing or busy. This counts replies that arrived intact and could not be
+ * read. Three because the second ask clears most of them and the third nearly
+ * all of what is left; a fourth would be spent almost only on batches that are
+ * going to fail whatever happens.
+ */
+const MAX_UNREADABLE_REPLY_ATTEMPTS = 3;
 const BASE_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 
@@ -1159,20 +1196,40 @@ function contentToText(
   return "";
 }
 
-function mergeStreamContent(current: string, incoming: string): string {
-  if (!current) {
-    return incoming;
-  }
+/**
+ * Chunks arrive as deltas from most servers and as the whole text so far from
+ * a few. Which one a stream is doing is a fact about that stream, so it is
+ * settled once — on the second chunk, the first that can tell them apart —
+ * and held to for the rest of it.
+ *
+ * Deciding per chunk, as this did, cost content. A delta that happened to
+ * repeat the tail of what was already there was read as a resend and dropped,
+ * and in a JSON reply the commonest short chunks are exactly the repeaters:
+ * a quote, a quote-comma-quote, a quote-brace. Losing one character of that
+ * reply loses the whole batch, which is a lot to pay for a guess.
+ *
+ * No provider is known to send cumulative chunks — the branch has been here
+ * since the first commit with nothing recorded behind it — but concatenating
+ * one that does would produce a reply duplicated on every chunk, so the
+ * capability stays.
+ */
+function createStreamAccumulator(): (chunk: string) => string {
+  let text = "";
+  let cumulative: boolean | undefined;
 
-  if (incoming.startsWith(current)) {
-    return incoming;
-  }
+  return (chunk) => {
+    if (!text) {
+      text = chunk;
+      return text;
+    }
 
-  if (current.endsWith(incoming)) {
-    return current;
-  }
+    if (cumulative === undefined) {
+      cumulative = chunk.length > text.length && chunk.startsWith(text);
+    }
 
-  return `${current}${incoming}`;
+    text = cumulative ? chunk : `${text}${chunk}`;
+    return text;
+  };
 }
 
 function extractStructuredPayload(rawText: string): unknown {
