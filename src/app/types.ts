@@ -314,6 +314,7 @@ Meaning:
 - Translate each word once. Where a word has more than one possible reading, pick the one the context supports and commit to it. Never place a literal rendering beside an idiomatic one for the same word.
 - Render slang and in-group usage as the target language's own equivalent rather than word by word, and at the source's own level and period: a modern coinage becomes a modern one, an older or more formal turn of phrase is not modernised.
 - Where the text plays on a title, a name, or a double meaning, keep the play if the target language allows it; otherwise choose the reading that reads naturally. Do not annotate, gloss, or offer alternatives.
+- Set letters and digits at the width the target language sets them, not the width the source used. Japanese runs Latin and Arabic numerals full-width through its own text; Chinese runs them half-width. A class written ２‐Ｅ in Japanese is 2-E in a Chinese line. This covers letters and digits only: a full-width comma or period is the target language's own punctuation and stays as that language writes it.
 - Preceding blocks may be supplied as context. Use them to resolve what the text refers to and to stay consistent with wording already chosen. Never translate them and never repeat them in the output.
 
 Restraint:
