@@ -1207,7 +1207,7 @@ export function ReaderPage() {
                 chapterScopeId={currentChapter.chapterId}
                 bodyClassName={currentChapter.bodyClassName}
                 bodyDir={currentChapter.bodyDir}
-                bodyLang={currentChapter.bodyLang}
+                bodyLang={currentChapter.bodyLang ?? book?.language}
                 translation={segmentsByBlockId[block.blockId]}
                 translating={translationBusy}
                 activeSentenceId={activeSentenceId}

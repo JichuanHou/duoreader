@@ -238,6 +238,18 @@
   text-wrap: pretty;
 }
 
+/* The reading typeface is a Latin face and carries no CJK, so a CJK source fell
+   through it to whatever the system called serif — which is chosen for the
+   page's language, not the text's, and set a Japanese book in a Chinese face.
+   The chapter now says what it is and the face follows. */
+.source-pane .reader-block-html:lang(ja) {
+  font-family: var(--font-jp);
+}
+
+.source-pane .reader-block-html:lang(zh) {
+  font-family: var(--font-cjk);
+}
+
 /* The translation column sets in a CJK book face, a step smaller and a step
    looser — the same measure reads denser in Chinese than in English. */
 .target-pane {

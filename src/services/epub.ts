@@ -78,7 +78,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * Block ids are derived from position, so re-ingesting keeps every cached
  * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 6;
+export const PARSER_VERSION = 7;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -344,7 +344,7 @@ async function parseChapters(
       bodyClassName,
       bodyStyle,
       bodyDir,
-      bodyLang,
+      bodyLang: resolveChapterLanguage(bodyLang, blocks),
       blocks: blocks.length ? blocks : createEmptyChapter(order),
       parserVersion: PARSER_VERSION,
     });
@@ -358,6 +358,30 @@ async function parseChapters(
     const tocItem = tocByHref.get(chapter.chapterId);
     return tocItem ? { ...chapter, title: tocItem.label } : chapter;
   });
+}
+
+/** Kana. No Chinese or Korean text contains it, which is what makes it decisive. */
+const KANA = /[぀-ゟ゠-ヿ]/;
+
+/**
+ * Which language the chapter is actually in, which is what decides the face it
+ * is set in — the same character is drawn differently in a Japanese and a
+ * Chinese one, and a reader of the original notices.
+ *
+ * The body's own attribute is taken as given, except where the text carries
+ * kana and the attribute does not say Japanese. Metadata is not always right:
+ * this shelf holds a Japanese light novel whose package declares zh-CN, and
+ * believing it would set the whole book in Chinese letterforms. Kana settles
+ * it in the other direction with no room for argument.
+ */
+function resolveChapterLanguage(
+  declared: string | undefined,
+  blocks: NormalizedBlock[],
+): string | undefined {
+  if (declared?.toLowerCase().startsWith("ja")) {
+    return declared;
+  }
+  return blocks.some((block) => KANA.test(block.sourceText)) ? "ja" : declared;
 }
 
 function createEmptyChapter(order: number): NormalizedBlock[] {

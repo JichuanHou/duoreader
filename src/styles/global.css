@@ -26,6 +26,12 @@
   --font-ui: "Lora", Georgia, serif; /* buttons, labels, tables, kickers */
   --font-ui-weight: 600;
   --font-cjk: "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+  /* Japanese is not Chinese set in another language. 直, 骨, 今 and 令 are drawn
+     differently in the two, and a reader who came for the original sees it. The
+     generic serif is no help: on this machine it resolves to Songti SC, so a
+     Japanese book was being set in Chinese letterforms. */
+  --font-jp: "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP",
+    "Source Han Serif JP", serif;
 
   /* paper — DuoReader's own cream, flattened (no gradient) */
   --page-bg: #f5f0e6;
