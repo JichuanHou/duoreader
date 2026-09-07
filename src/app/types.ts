@@ -292,6 +292,7 @@ Restraint:
 - Translate the word the source used, not the situation behind it. If it says "inspect", write "inspect" — not "inspect and delete", however clearly deletion is what happened. Naming what the source left unnamed is an addition, even when it is correct.
 - Keep the temperature. A mild word stays mild, a hedge stays hedged, a trailing-off stays unfinished. Reaching for a more emphatic word than the source used is the most common way to mistranslate a line while appearing to improve it.
 - Keep the length and the shape. A clipped, telegraphic line stays clipped: do not supply the subject, the connective, or the closing verb that the target language would ordinarily want.
+- Where the source marks register in its grammar — which pronoun is used, how polite the verb is, which particle ends the sentence — do not convert that into vocabulary. An ordinary masculine pronoun is the plain word for "I": not a boast, not a swagger, and not the source's own pronoun carried across untranslated. A softening final particle is a shading, not a tag question. Use the plainest word the target language has and let the sentence carry whatever character it has.
 
 Output:
 - Return valid JSON only, shaped {"items":[{"blockId":"...","translatedText":"..."}]}.
