@@ -4,12 +4,28 @@ import { useAppContext } from "../app/AppContext";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
 import { TranslationAdapter } from "../services/translation";
 
+/**
+ * Faces for the source column, which is the Latin one — a CJK source is set in
+ * a face chosen by its own language and none of this reaches it.
+ *
+ * Each was checked for actually being installed rather than assumed: the list
+ * used to offer IBM Plex Sans, which is not on macOS, so choosing it changed
+ * the page to Trebuchet MS and looked like the setting was broken. Every entry
+ * still carries a fallback chain for the machines where the first name is
+ * missing.
+ */
 const FONT_OPTIONS: { value: string; label: string }[] = [
   { value: '"Lora", Georgia, serif', label: "Lora — book serif" },
   { value: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif', label: "Iowan Old Style" },
+  { value: '"Charter", "Bitstream Charter", Georgia, serif', label: "Charter" },
+  { value: '"Hoefler Text", "Baskerville Old Face", Garamond, serif', label: "Hoefler Text" },
+  { value: '"Athelas", "Palatino", "Palatino Linotype", serif', label: "Athelas" },
+  { value: '"Palatino", "Palatino Linotype", "Book Antiqua", serif', label: "Palatino" },
   { value: '"Baskerville", "Times New Roman", serif', label: "Baskerville" },
+  { value: 'Georgia, "Times New Roman", serif', label: "Georgia" },
   { value: '"Avenir Next", "Segoe UI", sans-serif', label: "Avenir Next — sans" },
-  { value: '"IBM Plex Sans", "Trebuchet MS", sans-serif', label: "IBM Plex Sans" },
+  { value: '"Optima", "Segoe UI", "Helvetica Neue", sans-serif', label: "Optima — sans" },
+  { value: '"Seravek", "Segoe UI", "Helvetica Neue", sans-serif', label: "Seravek — sans" },
 ];
 
 const THEMES: { value: ThemeId; label: string }[] = [
