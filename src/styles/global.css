@@ -25,12 +25,20 @@
   --font-body: "Lora", Georgia, serif;
   --font-ui: "Lora", Georgia, serif; /* buttons, labels, tables, kickers */
   --font-ui-weight: 600;
-  --font-cjk: "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+  /* Both CJK stacks lead with a Latin face, because fallback is per character:
+     Lora has no CJK — its unicode-range says so — so the ideographs skip it and
+     only the Latin runs inside them are caught. The Latin a CJK face carries is
+     drawn as a guest inside a full-width box and sits like one. Measured
+     against the em at 100px: Songti's o ends 4.4 above the baseline where
+     Lora's overshoots 1.6 below it, its x-height is 44 against Lora's 50, and
+     its descenders are half the depth. That is the float under a romanised
+     word set in a line of Chinese. Hiragino's Latin floats too, by 2. */
+  --font-cjk: "Lora", "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
   /* Japanese is not Chinese set in another language. 直, 骨, 今 and 令 are drawn
      differently in the two, and a reader who came for the original sees it. The
      generic serif is no help: on this machine it resolves to Songti SC, so a
      Japanese book was being set in Chinese letterforms. */
-  --font-jp: "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP",
+  --font-jp: "Lora", "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP",
     "Source Han Serif JP", serif;
 
   /* paper — DuoReader's own cream, flattened (no gradient) */
