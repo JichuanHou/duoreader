@@ -403,12 +403,7 @@ export function annotateSourceHtmlWithSentences(
   }
 
   const fullText = textNodes.map((textNode) => textNode.textContent ?? "").join("");
-  const sentenceTexts = alignSentenceSegments(fullText, sentenceIds.length);
-  const ranges = sentenceTexts.map((text, index) => ({
-    id: sentenceIds[index],
-    start: sentenceTexts.slice(0, index).join("").length,
-    end: sentenceTexts.slice(0, index + 1).join("").length,
-  }));
+  const ranges = sentenceRanges(alignSentenceSegments(fullText, sentenceIds.length), sentenceIds);
 
   let globalOffset = 0;
   for (const textNode of textNodes) {
@@ -417,30 +412,194 @@ export function annotateSourceHtmlWithSentences(
       continue;
     }
 
-    const fragment = document.createDocumentFragment();
-    let localOffset = 0;
-    while (localOffset < value.length) {
-      const range = ranges.find(
-        (entry) => globalOffset + localOffset >= entry.start && globalOffset + localOffset < entry.end,
-      );
-      if (!range) {
-        fragment.append(value.slice(localOffset));
-        break;
-      }
+    textNode.replaceWith(wrapSentenceSpans(document, value, globalOffset, ranges, activeSentenceId));
+    globalOffset += value.length;
+  }
 
-      const sliceEnd = Math.min(value.length, range.end - globalOffset);
-      const sliceText = value.slice(localOffset, sliceEnd);
-      const span = document.createElement("span");
-      span.className = sentenceClassName(range.id, activeSentenceId);
-      span.dataset.sentenceId = range.id;
-      span.textContent = sliceText;
-      fragment.append(span);
-      localOffset = sliceEnd;
+  return root.outerHTML;
+}
+
+interface SentenceRange {
+  id: string;
+  start: number;
+  end: number;
+}
+
+/** Where each sentence sits in the text it was cut from. */
+function sentenceRanges(sentenceTexts: string[], sentenceIds: string[]): SentenceRange[] {
+  let offset = 0;
+  return sentenceTexts.map((text, index) => {
+    const start = offset;
+    offset += text.length;
+    return { id: sentenceIds[index], start, end: offset };
+  });
+}
+
+/**
+ * Wraps one run of text in the sentence spans covering it, given where that run
+ * begins in the whole block. Shared by both columns so a highlight lands on the
+ * same sentence on each side.
+ */
+function wrapSentenceSpans(
+  document: Document,
+  value: string,
+  globalOffset: number,
+  ranges: SentenceRange[],
+  activeSentenceId?: string,
+): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  let localOffset = 0;
+
+  while (localOffset < value.length) {
+    const range = ranges.find(
+      (entry) => globalOffset + localOffset >= entry.start && globalOffset + localOffset < entry.end,
+    );
+    if (!range) {
+      fragment.append(value.slice(localOffset));
+      break;
     }
 
-    globalOffset += value.length;
-    textNode.replaceWith(fragment);
+    const sliceEnd = Math.min(value.length, range.end - globalOffset);
+    const span = document.createElement("span");
+    span.className = sentenceClassName(range.id, activeSentenceId);
+    span.dataset.sentenceId = range.id;
+    span.textContent = value.slice(localOffset, sliceEnd);
+    fragment.append(span);
+    localOffset = sliceEnd;
   }
+
+  return fragment;
+}
+
+/**
+ * The outermost thing still inside the line that this text belongs to: the top
+ * of whatever inline wrappers hold it, or the text node itself when the line
+ * holds it directly. Nothing between a line and its text can belong to another
+ * line, since a second line would have had a tag of its own to be owned by.
+ */
+function inlineChainTop(node: Text, owner: Element): ChildNode {
+  let current: ChildNode = node;
+  while (current.parentElement && current.parentElement !== owner) {
+    current = current.parentElement;
+  }
+  return current;
+}
+
+/** Tags that stand on their own line, and so mark where one unit of text ends. */
+const LINE_LEVEL_TAGS = new Set([
+  "P",
+  "DIV",
+  "BLOCKQUOTE",
+  "LI",
+  "SECTION",
+  "ARTICLE",
+  "ASIDE",
+  "HEADER",
+  "FOOTER",
+  "FIGURE",
+  "FIGCAPTION",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "UL",
+  "OL",
+  "MAIN",
+  "NAV",
+]);
+
+/**
+ * Puts the translation into a copy of the source's own markup rather than into
+ * a wrapper built from its outermost tag.
+ *
+ * A block is often more than a paragraph. The letter that begins chapter 4 of
+ * When Nietzsche Wept is one blockquote holding four divs — a date, a
+ * salutation, a body, a signature — each with the class that ranges it left or
+ * right. Rebuilding from the outermost tag alone kept the blockquote and threw
+ * the four away, so the translation arrived as a single justified lump while
+ * the source beside it kept its shape.
+ *
+ * The seams are the newlines. The source text carries one per line-level
+ * boundary and the model is asked to reproduce them, so when the counts agree
+ * each line has a place to go. When they do not — the model merged two lines,
+ * or the block has structure the text never recorded — this returns nothing and
+ * the flat wrapper is used, because a translation in the wrong compartment
+ * reads worse than one in no compartment.
+ *
+ * Inline markup is deliberately not preserved. Emphasis sits on particular
+ * words, and which words carry it after translation is a question about
+ * meaning, not offsets: laying it back by position would put italics on
+ * whatever happened to land there.
+ */
+function layTranslationIntoSourceMarkup(input: {
+  sourceHtml: string;
+  translatedText: string;
+  ranges: SentenceRange[];
+  activeSentenceId?: string;
+}): string | undefined {
+  const document = new DOMParser().parseFromString(input.sourceHtml, "text/html");
+  const root = document.body.firstElementChild;
+  if (!root) {
+    return undefined;
+  }
+
+  // Text nodes grouped by the line they belong to: the nearest ancestor that
+  // stands on its own line, or the block itself for text directly inside it.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      isInsideRubyAnnotation(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  const units: { owner: Element; nodes: Text[] }[] = [];
+  let currentNode = walker.nextNode();
+  while (currentNode) {
+    const textNode = currentNode as Text;
+    currentNode = walker.nextNode();
+    if (!textNode.textContent?.trim()) {
+      continue;
+    }
+
+    let owner: Element = root;
+    for (let node = textNode.parentElement; node && node !== root; node = node.parentElement) {
+      if (LINE_LEVEL_TAGS.has(node.tagName.toUpperCase())) {
+        owner = node;
+        break;
+      }
+    }
+
+    const last = units[units.length - 1];
+    if (last?.owner === owner) {
+      last.nodes.push(textNode);
+    } else {
+      units.push({ owner, nodes: [textNode] });
+    }
+  }
+
+  const lines: { text: string; start: number }[] = [];
+  for (const match of input.translatedText.matchAll(/[^\n]+/g)) {
+    lines.push({ text: match[0], start: match.index });
+  }
+
+  if (!units.length || units.length !== lines.length) {
+    return undefined;
+  }
+
+  units.forEach((unit, index) => {
+    const line = lines[index];
+    // Placed where the line's inline run begins, not where its first text node
+    // does. Those differ whenever the line opens inside emphasis — the chapter's
+    // "“Our plan, our view, our need" opens inside an <i> — and dropping the
+    // translation at the text node would have set the whole line in italics.
+    const anchor = inlineChainTop(unit.nodes[0], unit.owner);
+    anchor.parentNode?.insertBefore(
+      wrapSentenceSpans(document, line.text, line.start, input.ranges, input.activeSentenceId),
+      anchor,
+    );
+    for (const node of unit.nodes) {
+      inlineChainTop(node, unit.owner).remove();
+    }
+  });
 
   return root.outerHTML;
 }
@@ -501,13 +660,24 @@ export function buildTranslatedHtmlWithSentences(input: {
       .join("")}</tbody></table>`;
   }
 
-  const descriptor = getWrapperDescriptor(input.sourceHtml);
   const sentenceIds = input.sentenceIds?.length ? input.sentenceIds : ["fallback-sentence"];
   const sentenceTexts = alignSentenceSegments(
     input.translatedText,
     sentenceIds.length,
     input.sourceText ? splitSentenceSegments(input.sourceText) : undefined,
   );
+
+  const structured = layTranslationIntoSourceMarkup({
+    sourceHtml: input.sourceHtml,
+    translatedText: input.translatedText,
+    ranges: sentenceRanges(sentenceTexts, sentenceIds),
+    activeSentenceId: input.activeSentenceId,
+  });
+  if (structured) {
+    return structured;
+  }
+
+  const descriptor = getWrapperDescriptor(input.sourceHtml);
   const innerHtml = sentenceTexts
     .map((sentence, index) => {
       const sentenceId = sentenceIds[index];

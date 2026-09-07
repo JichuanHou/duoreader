@@ -78,7 +78,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * Block ids are derived from position, so re-ingesting keeps every cached
  * translation; only the blocks and their sentence ids are rebuilt.
  */
-export const PARSER_VERSION = 5;
+export const PARSER_VERSION = 6;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -912,8 +912,7 @@ function normalizeTextContent(text: string): string {
 function extractBlockText(element: Element): string {
   return collectTextWithBreaks(element)
     .replace(/\s+/g, " ")
-    .replace(/\s*\u0000\s*/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
+    .replace(/(?:\s*\u0000\s*)+/g, "\n")
     .trim();
 }
 
@@ -938,7 +937,14 @@ function collectTextWithBreaks(node: Node): string {
   if (tagName === "RT" || tagName === "RP") {
     return "";
   }
-  return Array.from(element.childNodes).map(collectTextWithBreaks).join("");
+
+  const inner = Array.from(element.childNodes).map(collectTextWithBreaks).join("");
+  // A block-level element begins and ends a line as surely as a <br> does. Only
+  // <br> counted before, so a letter typeset as divs — a date, a salutation, a
+  // body, a signature — came through as one run of text joined by spaces, and
+  // the translation had no seams to be laid back into. Markers are collapsed
+  // upstream, so nesting one block inside another does not multiply them.
+  return STRUCTURAL_TAGS.has(tagName) ? `${LINE_BREAK_MARKER}${inner}${LINE_BREAK_MARKER}` : inner;
 }
 
 async function resolveAssetUrl(rawUrl: string, basePath: string, zip: JSZip): Promise<string | undefined> {
