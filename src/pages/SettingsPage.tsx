@@ -18,6 +18,12 @@ const THEMES: { value: ThemeId; label: string }[] = [
   { value: "forest", label: "Forest" },
 ];
 
+/** Two states, shown the way the theme is: a switch would be the odd control out. */
+const REVIEW_CHOICES: { value: boolean; label: string }[] = [
+  { value: true, label: "On" },
+  { value: false, label: "Off" },
+];
+
 const translationAdapter = new TranslationAdapter();
 
 export function SettingsPage() {
@@ -28,6 +34,8 @@ export function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [verifiedAt, setVerifiedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Settings saved before the review existed have no value here, and are on.
+  const reviewOn = draft.refineTranslation !== false;
 
   useEffect(() => {
     setDraft(settings);
@@ -247,7 +255,28 @@ export function SettingsPage() {
               value={draft.model}
               onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
             />
+
+            <span>Review pass</span>
+            <div className="seg" role="group" aria-label="Review pass">
+              {REVIEW_CHOICES.map((choice) => (
+                <label className="seg-opt" key={String(choice.value)}>
+                  <input
+                    type="radio"
+                    name="refine-translation"
+                    checked={reviewOn === choice.value}
+                    onChange={() => setDraft((current) => ({ ...current, refineTranslation: choice.value }))}
+                  />
+                  {choice.label}
+                </label>
+              ))}
+            </div>
           </div>
+
+          <p className="settings-hint">
+            With the review on, each batch is translated, read back against the source for what it added,
+            dropped, or stiffened, and then corrected. It reads better and costs about three times the
+            requests and the time.
+          </p>
 
           {verifiedAt ? (
             <div className="verified-line">Connection verified {relativeMinutes(verifiedAt)}</div>

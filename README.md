@@ -10,6 +10,8 @@ Local-first bilingual EPUB reader built with React, Vite, and TypeScript.
 - Remember reading progress by chapter, block, and scroll offset
 - Configure OpenAI-compatible `baseUrl`, `apiKey`, `model`, target language, and default prompt
 - Translate the current chapter in batches with streaming, cancellation, and retry-failed support
+- Optional review pass: each batch is translated, read back against the source for what it added,
+  dropped, or stiffened, and corrected — three requests per batch instead of one
 
 ## Development
 

@@ -196,10 +196,24 @@ export interface AppSettings {
   apiKey: string;
   model: string;
   prompt: string;
+  /**
+   * Whether a finished batch is read back against its source and corrected
+   * before it is kept. Settings written before this field existed carry no
+   * value and are read as on, so the review is what a reader gets unless they
+   * turn it off.
+   */
+  refineTranslation?: boolean;
   updatedAt: string;
 }
 
 export type TranslationSegmentStatus = "pending" | "completed" | "failed";
+/**
+ * Where a batch has got to within itself. A batch is one request when the
+ * review is off and three when it is on — translate, then read the draft
+ * against the source, then apply what that reading found — and the two later
+ * passes move no counter, so without this the figure appears to stall.
+ */
+export type TranslationBatchPhase = "translate" | "reflect" | "improve";
 /**
  * "resume" translates whatever is missing, "retryFailed" only the failures, and
  * "retranslate" redoes every block even when a cached translation exists.
@@ -266,6 +280,8 @@ export interface TranslationProgressSnapshot {
   status: TranslationJobStatus;
   lastError?: string;
   streamText?: string;
+  /** Only while running, and only for the batch in flight. */
+  phase?: TranslationBatchPhase;
 }
 
 export interface TranslationBatchUpdate {
@@ -313,5 +329,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: "",
   model: "gpt-4.1-mini",
   prompt: DEFAULT_PROMPT,
+  refineTranslation: true,
   updatedAt: new Date(0).toISOString(),
 };

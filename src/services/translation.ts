@@ -1,6 +1,7 @@
 import type {
   GlossaryEntry,
   NormalizedBlock,
+  TranslationBatchPhase,
   TranslationBatchResult,
   TranslationBatchUpdate,
   TranslationBlockInput,
@@ -24,7 +25,10 @@ interface TranslateBatchArgs {
   contextBlocks?: TranslationContextBlock[];
   signal: AbortSignal;
   timeoutMs?: number;
+  /** Reads the draft back against the source and corrects it before keeping it. */
+  refine?: boolean;
   onDelta?: (value: string) => void;
+  onPhase?: (phase: TranslationBatchPhase) => void;
 }
 
 interface TestConnectionArgs {
@@ -45,6 +49,7 @@ interface TranslateChapterArgs {
   promptHash?: string;
   requestTimeoutMs?: number;
   glossaryEntries?: GlossaryEntry[];
+  refine?: boolean;
   mode?: TranslationRunMode;
   /** Restricts the run to these blocks, e.g. redoing only what a term conflict touched. */
   onlyBlockIds?: string[];
@@ -60,6 +65,18 @@ export type TranslationListener = (update: TranslationBatchUpdate) => void;
 export interface TranslationContextBlock {
   sourceText: string;
   translatedText?: string;
+}
+
+/** One prepared exchange: everything a pass needs beyond the credentials. */
+interface ChatRequest {
+  system: string;
+  user: string;
+}
+
+/** What a reading of the draft found in one block. Empty means nothing to fix. */
+interface BlockSuggestions {
+  blockId: string;
+  suggestions: string[];
 }
 
 const MAX_BATCH_CHARS = 2400;
@@ -108,10 +125,95 @@ export class TranslationAdapter {
     };
   }
 
+  /**
+   * Three passes rather than one when the review is on: translate, read the
+   * draft back against the source, then apply what that reading found. The
+   * first pass alone is a single reading of a line with nothing to check it
+   * against, and its habitual faults — a hedge firmed up, a register lifted,
+   * a word the glossary had already settled — are ones a second look catches
+   * cheaply, because it can see the source and the draft side by side.
+   *
+   * The draft is what stands. Every later pass is an improvement on something
+   * already good enough to keep, so a review that fails, returns nothing
+   * useful, or comes back empty for a block costs the reader nothing.
+   */
   async translateBatch(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
-    let streamedText: string;
+    args.onPhase?.("translate");
+    const draft = await this.requestDraft(args);
+    if (!args.refine) {
+      return draft;
+    }
+
+    // Only lines that came back with text can be reviewed; a block the first
+    // pass dropped is a retry, not something to critique.
+    const translated = draft.filter((item) => item.translatedText.trim());
+    if (!translated.length) {
+      return draft;
+    }
+
     try {
-      streamedText = await this.requestStreamingTranslation(args);
+      args.onPhase?.("reflect");
+      const suggestions = await this.requestReflection(args, translated);
+      if (!suggestions.length) {
+        return draft;
+      }
+
+      args.onPhase?.("improve");
+      const improved = await this.requestImprovement(args, translated, suggestions);
+      return applyImprovements(draft, improved);
+    } catch (error) {
+      // Stop is still Stop, even a pass and a half in.
+      if (args.signal.aborted) {
+        throw error;
+      }
+      // Anything else — an unparseable critique, a refusal, a dropped
+      // connection — leaves the draft exactly as it was. Failing the batch
+      // here would throw away a translation the reader can read to insist on
+      // one they cannot.
+      return draft;
+    }
+  }
+
+  private async requestDraft(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
+    const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
+    return parseModelJson(text, args.blocks);
+  }
+
+  /** What a second reading would change, per block, and nothing where it would change nothing. */
+  private async requestReflection(
+    args: TranslateBatchArgs,
+    draft: TranslationBatchResult[],
+  ): Promise<BlockSuggestions[]> {
+    // No onDelta: this pass produces criticism, not the text on the page, and
+    // streaming it into the reader's column would be nonsense. The request is
+    // still streamed — a long reply over a proxy that times out idle
+    // connections is the reason streaming is here at all.
+    const text = await this.complete(buildReflectionRequest(args, draft), args);
+    return parseSuggestionJson(text, draft);
+  }
+
+  /** Only the blocks the reflection had something to say about are sent again. */
+  private async requestImprovement(
+    args: TranslateBatchArgs,
+    draft: TranslationBatchResult[],
+    suggestions: BlockSuggestions[],
+  ): Promise<TranslationBatchResult[]> {
+    const request = buildImprovementRequest(args, draft, suggestions);
+    const text = await this.complete(request.chat, args, args.onDelta);
+    return parseModelJson(text, request.blocks);
+  }
+
+  /**
+   * One reply, however it has to be fetched. Streaming first; a stream that
+   * yields nothing readable is asked again without it.
+   */
+  private async complete(
+    request: ChatRequest,
+    args: TranslateBatchArgs,
+    onDelta?: (value: string) => void,
+  ): Promise<string> {
+    try {
+      return await this.requestStreaming(request, args, onDelta);
     } catch (error) {
       // A cancellation is not a fault to work around. The bare catch that used
       // to stand here answered the reader pressing Stop by sending the batch a
@@ -128,15 +230,16 @@ export class TranslationAdapter {
       // What is left means nothing readable came back over the stream —
       // a dropped connection, or text the chunk merge could not reassemble —
       // so ask once more without it.
-      const text = await this.requestNonStreamingTranslation(args);
-      return parseModelJson(text, args.blocks);
+      return this.requestNonStreaming(request, args);
     }
-
-    return parseModelJson(streamedText, args.blocks);
   }
 
-  private async requestStreamingTranslation(args: TranslateBatchArgs): Promise<string> {
-    const response = await this.sendChatCompletionRequest(args, true);
+  private async requestStreaming(
+    request: ChatRequest,
+    args: TranslateBatchArgs,
+    onDelta?: (value: string) => void,
+  ): Promise<string> {
+    const response = await this.sendChatCompletionRequest(request, args, true);
     if (!response.body) {
       throw new Error("Translation response body is empty.");
     }
@@ -175,7 +278,7 @@ export class TranslationAdapter {
         const chunk = contentToText(content);
         if (chunk) {
           streamedText = mergeStreamContent(streamedText, chunk);
-          args.onDelta?.(streamedText);
+          onDelta?.(streamedText);
         }
       }
     }
@@ -187,8 +290,8 @@ export class TranslationAdapter {
     return streamedText;
   }
 
-  private async requestNonStreamingTranslation(args: TranslateBatchArgs): Promise<string> {
-    const response = await this.sendChatCompletionRequest(args, false);
+  private async requestNonStreaming(request: ChatRequest, args: TranslateBatchArgs): Promise<string> {
+    const response = await this.sendChatCompletionRequest(request, args, false);
     const payload = (await response.json()) as {
       choices?: Array<{
         message?: {
@@ -211,11 +314,12 @@ export class TranslationAdapter {
    * moment, so a burst could end a whole run.
    */
   private async sendChatCompletionRequest(
+    request: ChatRequest,
     args: TranslateBatchArgs,
     stream: boolean,
   ): Promise<Response> {
     for (let attempt = 1; ; attempt += 1) {
-      const response = await this.sendOnce(args, stream);
+      const response = await this.sendOnce(request, args, stream);
       if (response.ok) {
         return response;
       }
@@ -233,32 +337,19 @@ export class TranslationAdapter {
     }
   }
 
-  private async sendOnce(args: TranslateBatchArgs, stream: boolean): Promise<Response> {
+  private async sendOnce(
+    request: ChatRequest,
+    args: TranslateBatchArgs,
+    stream: boolean,
+  ): Promise<Response> {
     const requestBody = {
       model: args.model,
       stream,
       temperature: 0.2,
       response_format: { type: "json_object" },
       messages: [
-        {
-          role: "system",
-          content: [
-            args.prompt,
-            `Target language: ${args.targetLanguage}.`,
-            buildGlossaryPrompt(filterRelevantGlossary(args.glossaryEntries, args.blocks.map((block) => block.sourceText))),
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        },
-        {
-          role: "user",
-          content: JSON.stringify({
-            instruction:
-              "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
-            ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
-            items: args.blocks,
-          }),
-        },
+        { role: "system", content: request.system },
+        { role: "user", content: request.user },
       ],
     };
 
@@ -495,6 +586,11 @@ export class TranslationOrchestrator {
         await this.repository.saveJob(currentJob);
         this.emit(jobId, { job: toSnapshot(currentJob) });
 
+        // Which of the batch's passes is in flight. The block counters do not
+        // move until the last of them lands, so this is all the reader has to
+        // tell a review apart from a stall.
+        let phase: TranslationBatchPhase = "translate";
+
         try {
           const results = await this.adapter.translateBatch({
             baseUrl: args.baseUrl,
@@ -506,10 +602,17 @@ export class TranslationOrchestrator {
             glossaryEntries: args.glossaryEntries ?? [],
             blocks: batch,
             contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
+            refine: args.refine,
             signal: controller.signal,
+            onPhase: (next) => {
+              phase = next;
+              this.emit(jobId, {
+                job: toSnapshot({ ...currentJob, lastError: undefined }, { phase }),
+              });
+            },
             onDelta: (streamText) => {
               this.emit(jobId, {
-                job: toSnapshot({ ...currentJob, lastError: undefined }, streamText),
+                job: toSnapshot({ ...currentJob, lastError: undefined }, { streamText, phase }),
               });
             },
           });
@@ -719,6 +822,197 @@ function buildBatchContext(
   return context;
 }
 
+/**
+ * The standing part of every system message: the reader's own prompt is left
+ * out here and added by whichever pass is entitled to it.
+ */
+function buildStandardPreamble(args: TranslateBatchArgs, texts: string[]): string[] {
+  return [
+    `Target language: ${args.targetLanguage}.`,
+    buildGlossaryPrompt(filterRelevantGlossary(args.glossaryEntries, texts)),
+  ];
+}
+
+function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
+  return {
+    system: [args.prompt, ...buildStandardPreamble(args, args.blocks.map((block) => block.sourceText))]
+      .filter(Boolean)
+      .join("\n\n"),
+    user: JSON.stringify({
+      instruction:
+        "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
+      ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
+      items: args.blocks,
+    }),
+  };
+}
+
+/**
+ * The critic's brief. The reader's own prompt goes in as the standard being
+ * judged against rather than as the task — otherwise its closing "return
+ * translatedText" would be read as this pass's own output contract — and the
+ * shape this pass must return is stated last, where nothing follows it.
+ */
+const REFLECTION_INSTRUCTIONS = `You are a bilingual editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
+
+Each item gives you a source text and the draft translation of it. Report only defects you can point at:
+- meaning the draft adds, drops, weakens, or sharpens — anything the source does not say, and anything it says that the draft does not
+- a term rendered against the glossary, or differently from how the same term was rendered a line earlier
+- register that has drifted: speech made bookish, a hedge made firm, a mild word made emphatic, a trailing-off finished
+- length and shape that have been filled out — a subject, a connective, or a closing verb supplied where the source left it out
+- wording a reader of the target language would trip over, where fixing it costs nothing in fidelity
+- line breaks inside the block that no longer match the source
+
+Quote the words at issue and say what to do about them. One suggestion per defect, each one actable on its own.
+
+Say nothing about matters of taste. A rendering that is faithful and reads naturally needs no suggestion: give that block an empty list, or leave it out. Never suggest adding explanation, annotation, a gloss, or an alternative reading — the draft is read beside the source by someone who wants the source.`;
+
+const REFLECTION_OUTPUT = `Output:
+- Return valid JSON only, shaped {"items":[{"blockId":"...","suggestions":["..."]}]}.
+- Use each blockId exactly as given.
+- Include only the blocks you have something to say about.
+- No commentary and no markdown fences. This output shape replaces any other described above.`;
+
+function buildReflectionRequest(
+  args: TranslateBatchArgs,
+  draft: TranslationBatchResult[],
+): ChatRequest {
+  const sources = new Map(args.blocks.map((block) => [block.blockId, block.sourceText]));
+  const items = draft.map((item) => ({
+    blockId: item.blockId,
+    sourceText: sources.get(item.blockId) ?? "",
+    draftTranslation: item.translatedText,
+  }));
+
+  return {
+    system: [
+      REFLECTION_INSTRUCTIONS,
+      ...buildStandardPreamble(args, items.map((item) => item.sourceText)),
+      "The draft was written to the instructions below. Judge it against them; they are not your own task.",
+      args.prompt,
+      REFLECTION_OUTPUT,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    user: JSON.stringify({
+      instruction:
+        "Review every entry in 'items'. Any 'context' entries are the blocks immediately before this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
+      ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
+      items,
+    }),
+  };
+}
+
+/**
+ * The revision brief. Here the reader's prompt is the task itself — this pass
+ * is writing the translation that gets kept — so it leads, and the rule about
+ * what to do with the suggestions follows it.
+ */
+const IMPROVEMENT_INSTRUCTIONS = `You are producing the final version of a draft translation you already have. Each item gives you the source, the draft, and an editor's suggestions about it.
+
+Apply the suggestions that are right. Where one would take the translation further from the source, or asks for something the source does not say, ignore it and keep the draft as it stands: the editor read quickly and can be wrong, and the rules above outrank anything suggested here.
+
+Change only what a suggestion touches. A sentence no suggestion mentions comes back word for word as the draft has it. This is a revision, not a retranslation, and a fresh rendering of a line nobody complained about is a regression.
+
+Return the full final text of every block you are given, not only the parts you changed.`;
+
+function buildImprovementRequest(
+  args: TranslateBatchArgs,
+  draft: TranslationBatchResult[],
+  suggestions: BlockSuggestions[],
+): { chat: ChatRequest; blocks: TranslationBlockInput[] } {
+  const notes = new Map(suggestions.map((entry) => [entry.blockId, entry.suggestions]));
+  const drafted = new Map(draft.map((item) => [item.blockId, item.translatedText]));
+  // Blocks nobody had anything to say about are not sent. It keeps the third
+  // request to the size of the actual problem and puts the untouched lines
+  // beyond reach of a rewrite.
+  const blocks = args.blocks.filter((block) => notes.has(block.blockId) && drafted.has(block.blockId));
+  const items = blocks.map((block) => ({
+    blockId: block.blockId,
+    kind: block.kind,
+    sourceText: block.sourceText,
+    draftTranslation: drafted.get(block.blockId) ?? "",
+    suggestions: notes.get(block.blockId) ?? [],
+  }));
+
+  return {
+    blocks,
+    chat: {
+      system: [
+        args.prompt,
+        ...buildStandardPreamble(args, items.map((item) => item.sourceText)),
+        IMPROVEMENT_INSTRUCTIONS,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      user: JSON.stringify({
+        instruction:
+          "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never revise them and never include them in the output.",
+        ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
+        items,
+      }),
+    },
+  };
+}
+
+/**
+ * The revision wins where it produced text, the draft holds everywhere else.
+ * A block the third pass dropped or returned empty keeps what it had: a
+ * refinement is never allowed to leave the reader with less than the draft.
+ */
+function applyImprovements(
+  draft: TranslationBatchResult[],
+  improved: TranslationBatchResult[],
+): TranslationBatchResult[] {
+  const revised = new Map(
+    improved
+      .filter((item) => item.translatedText.trim())
+      .map((item) => [item.blockId, item.translatedText]),
+  );
+  if (!revised.size) {
+    return draft;
+  }
+
+  return draft.map((item) => ({
+    blockId: item.blockId,
+    translatedText: revised.get(item.blockId) ?? item.translatedText,
+  }));
+}
+
+function parseSuggestionJson(
+  rawText: string,
+  reviewedBlocks: TranslationBatchResult[],
+): BlockSuggestions[] {
+  const parsed = extractStructuredPayload(rawText) as
+    | { items?: Array<{ blockId?: string; suggestions?: unknown }> }
+    | Array<{ blockId?: string; suggestions?: unknown }>;
+  const items = Array.isArray(parsed) ? parsed : parsed.items;
+  if (!items || !Array.isArray(items)) {
+    throw new Error("Reflection response did not contain an items array.");
+  }
+
+  const reviewedIds = new Set(reviewedBlocks.map((block) => block.blockId));
+  return items
+    .map((item) => ({
+      blockId: typeof item.blockId === "string" ? item.blockId : "",
+      suggestions: toSuggestionList(item.suggestions),
+    }))
+    .filter((item) => reviewedIds.has(item.blockId) && item.suggestions.length > 0);
+}
+
+/** A critique arrives as a list, or as one remark, or as nothing at all. */
+function toSuggestionList(value: unknown): string[] {
+  if (typeof value === "string") {
+    return value.trim() ? [value.trim()] : [];
+  }
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
+    .filter((entry) => entry.length > 0);
+}
+
 function parseModelJson(
   rawText: string,
   requestedBlocks: TranslationBlockInput[],
@@ -853,7 +1147,10 @@ function collectJsonCandidates(value: string): string[] {
   return candidates.sort((left, right) => right.length - left.length);
 }
 
-function toSnapshot(job: TranslationJobRecord, streamText?: string): TranslationProgressSnapshot {
+function toSnapshot(
+  job: TranslationJobRecord,
+  live?: { streamText?: string; phase?: TranslationBatchPhase },
+): TranslationProgressSnapshot {
   return {
     totalBatches: job.totalBatches,
     completedBatches: job.completedBatches,
@@ -863,6 +1160,7 @@ function toSnapshot(job: TranslationJobRecord, streamText?: string): Translation
     activeBatchIndex: job.activeBatchIndex,
     status: job.status,
     lastError: job.lastError,
-    streamText,
+    streamText: live?.streamText,
+    phase: live?.phase,
   };
 }

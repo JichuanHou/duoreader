@@ -7,6 +7,7 @@ import type {
   ChapterRecord,
   GlossaryEntry,
   ProgressRecord,
+  TranslationBatchPhase,
   TranslationJobRecord,
   TranslationProgressSnapshot,
   TranslationRunMode,
@@ -580,6 +581,8 @@ export function ReaderPage() {
         promptHash,
         requestTimeoutMs: 120_000,
         glossaryEntries,
+        // Absent in settings saved before the review existed, and read as on.
+        refine: settings.refineTranslation !== false,
         mode,
         onlyBlockIds: options.blockIds,
       });
@@ -909,6 +912,7 @@ export function ReaderPage() {
                   <span className="fig reader-status-figure" aria-live="polite">
                     {statusReadout({
                       status: job?.status,
+                      phase: job?.phase,
                       stopping: translationStopping,
                       scanning: analysisBusy,
                       completedBlocks,
@@ -1213,6 +1217,7 @@ function describeStaleSettings(
 /** One line where three status chips used to be. */
 function statusReadout(input: {
   status: TranslationProgressSnapshot["status"] | undefined;
+  phase: TranslationBatchPhase | undefined;
   stopping: boolean;
   scanning: boolean;
   completedBlocks: number;
@@ -1222,7 +1227,7 @@ function statusReadout(input: {
     return "Stopping…";
   }
   if (input.status === "running") {
-    return `Translating ${input.completedBlocks}/${input.totalBlocks}`;
+    return `${PHASE_VERB[input.phase ?? "translate"]} ${input.completedBlocks}/${input.totalBlocks}`;
   }
   if (input.scanning) {
     return "Scanning terms";
@@ -1232,6 +1237,17 @@ function statusReadout(input: {
   }
   return `${input.completedBlocks}/${input.totalBlocks}`;
 }
+
+/**
+ * The figure beside the verb counts finished blocks, and the two review passes
+ * finish none — they rework the batch the first pass just produced. Naming the
+ * pass is what keeps a stationary figure from reading as a hung request.
+ */
+const PHASE_VERB: Record<TranslationBatchPhase, string> = {
+  translate: "Translating",
+  reflect: "Reviewing",
+  improve: "Refining",
+};
 
 /** "en" reads as "English"; anything unrecognised keeps its own spelling. */
 function languageLabel(code: string | undefined): string {
