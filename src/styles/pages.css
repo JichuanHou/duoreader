@@ -982,6 +982,97 @@
   font-size: 15px;
 }
 
+/* A note reads as a note, not as a panel: narrow measure, both languages
+   stacked the way the two columns are, and no chrome beyond a hairline. */
+.note-popover {
+  position: fixed;
+  z-index: 60;
+  /* Narrow while it holds one column, twice that once the translation is
+     beside it, so an untranslated note does not open a half-empty card. */
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 13px;
+  background: var(--page-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--shadow);
+}
+
+.note-popover:has(.note-popover-body.paired) {
+  width: min(820px, calc(100vw - 32px));
+}
+
+.note-popover-body.paired {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.note-popover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.note-popover-marker {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.note-popover-close {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.note-popover-source,
+.note-popover-translation {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.note-popover-source {
+  color: var(--muted);
+}
+
+.note-popover-translation {
+  padding-left: 20px;
+  border-left: 1px solid var(--panel-border);
+  font-family: var(--font-cjk);
+}
+
+/* One column over, the rule belongs above rather than to the left. */
+@media (max-width: 620px) {
+  .note-popover-body.paired {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .note-popover-translation {
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: none;
+    border-top: 1px solid var(--panel-border);
+  }
+}
+
+.note-popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--panel-border);
+}
+
 .term-arrow {
   color: var(--muted);
 }

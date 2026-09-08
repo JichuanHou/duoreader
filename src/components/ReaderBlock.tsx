@@ -17,7 +17,7 @@ interface ReaderBlockProps {
   activeSentenceId?: string;
   onSentenceEnter: (sentenceId: string) => void;
   onSentenceLeave: () => void;
-  onLinkActivate?: (href: string) => void;
+  onLinkActivate?: (link: ActivatedLink) => void;
   onRetryBlock?: (blockId: string) => void;
   /** This line is being read again right now. */
   reviewing?: boolean;
@@ -27,6 +27,18 @@ interface ReaderBlockProps {
   onReviewBlock?: (blockId: string) => void;
   onDismissReview?: (blockId: string) => void;
   onRevertReview?: (blockId: string) => void;
+}
+
+/**
+ * A link in the book's own text, as clicked. The block comes along because
+ * which document a link sits in is what its href resolves against, and the
+ * text because a note is told from a chapter link by what the link says.
+ */
+export interface ActivatedLink {
+  href: string;
+  text: string;
+  block: NormalizedBlock;
+  at: { x: number; y: number };
 }
 
 /** What a review of one line said. */
@@ -87,13 +99,24 @@ export function ReaderBlock({
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     const anchor = target.closest<HTMLAnchorElement>("a[href]");
-    const href = anchor?.getAttribute("href")?.trim();
-    if (!href || !shouldHandleInternalLink(href) || !onLinkActivate) {
+    if (!anchor || !onLinkActivate) {
+      return;
+    }
+    const href = anchor.getAttribute("href")?.trim();
+    if (!href || !shouldHandleInternalLink(href)) {
       return;
     }
 
     event.preventDefault();
-    onLinkActivate(href);
+    // Anchored under the mark rather than at the pointer, so a note opens in
+    // the same place however the reader got to the link.
+    const box = anchor.getBoundingClientRect();
+    onLinkActivate({
+      href,
+      text: anchor.textContent ?? "",
+      block,
+      at: { x: box.left, y: box.bottom + 6 },
+    });
   };
 
   return (

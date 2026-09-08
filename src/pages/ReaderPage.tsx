@@ -15,9 +15,10 @@ import type {
 } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { Icon } from "../components/Icon";
-import { ReaderBlock, type ReviewNote } from "../components/ReaderBlock";
+import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermsPanel } from "../components/TermsPanel";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
+import { NotePopover, type NoteDraft } from "../components/NotePopover";
 import { ContentsOverlay, type ChapterTranslationState } from "../components/ContentsOverlay";
 import {
   createTermEntry,
@@ -30,6 +31,13 @@ import {
   type TermContradiction,
 } from "../services/glossary";
 import { BookEntityAnalyzer } from "../services/entityAnalysis";
+import {
+  collectChapterNotes,
+  documentOfBlock,
+  findNote,
+  noteBodyText,
+  type NoteTarget,
+} from "../services/notes";
 import { PARSER_VERSION } from "../services/epub";
 import { TranslationAdapter, type TranslationContextBlock } from "../services/translation";
 import { resolvePath, sha256Hex, translationKey } from "../services/utils";
@@ -104,6 +112,10 @@ export function ReaderPage() {
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
+  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
+  const [noteTranslating, setNoteTranslating] = useState(false);
+  /** How many of the chapter's notes are still to be fetched, while it runs. */
+  const [notesRemaining, setNotesRemaining] = useState(0);
   const [fixingTerm, setFixingTerm] = useState<string | undefined>();
   const [contentsOpen, setContentsOpen] = useState(false);
   const [chapterStates, setChapterStates] = useState<Record<string, ChapterTranslationState>>({});
@@ -236,9 +248,15 @@ export function ReaderPage() {
           return;
         }
 
+        // Not "has no styleText": that is a fact about the book, not about how
+        // it was parsed. 8.5日文 ships a stylesheet.css of zero bytes, so every
+        // one of its chapters parsed to an empty style and every open of it
+        // re-parsed all 59 documents from the blob — twenty seconds, before a
+        // word appeared, for as long as the book was on the shelf. What that
+        // condition was for is a record written before the field existed, and
+        // the version below already says so.
         const requiresRefresh = nextChapters.some(
           (chapter) =>
-            !chapter.styleText ||
             (chapter.parserVersion ?? 0) < PARSER_VERSION ||
             chapter.blocks.some((block) => !block.tagName),
         );
@@ -651,10 +669,81 @@ export function ReaderPage() {
         mode,
         onlyBlockIds: options.blockIds,
       });
+      // The chapter's notes follow it, so a translated chapter is readable
+      // including the parts printed at the back of the book.
+      if (!options.blockIds?.length) {
+        await translateNotesFor(currentChapter, glossaryEntries);
+      }
       await reloadChapterState(currentChapter.chapterId);
     } finally {
+      setNotesRemaining(0);
       setTranslationStopping(false);
       setTranslationRequested(false);
+    }
+  }
+
+  /**
+   * Every note the chapter refers to, in one pass, skipping the ones already
+   * done. Always a resume even when the chapter is being retranslated: a note
+   * is a fixed citation rather than prose being reconsidered, and redoing
+   * hundreds of them is not what asking for this chapter again meant.
+   *
+   * Failures are swallowed. Notes are an extra the chapter did not ask for,
+   * and a chapter that translated cleanly must not be reported as failed
+   * because a citation at the back of the book could not be fetched.
+   */
+  async function translateNotesFor(
+    chapter: ChapterRecord,
+    glossaryEntries: GlossaryEntry[],
+  ): Promise<void> {
+    const notes = collectChapterNotes({
+      chapter,
+      chapterOfDocument: (document) => chapterByDocument.get(document),
+    });
+    if (!notes.length) {
+      return;
+    }
+
+    const byChapter = new Map<string, NoteTarget[]>();
+    for (const note of notes) {
+      byChapter.set(note.chapter.chapterId, [...(byChapter.get(note.chapter.chapterId) ?? []), note]);
+    }
+
+    setNotesRemaining(notes.length);
+    try {
+      for (const group of byChapter.values()) {
+        const noteChapter = group[0].chapter;
+        // Sent as they read, without markers or return links — see translateNote.
+        const cleaned = new Map(
+          group.map((note) => [
+            note.block.blockId,
+            noteBodyText(note.block.sourceText, note.marker, note.backLinkTexts),
+          ]),
+        );
+        await translationOrchestrator.translateChapter({
+          bookId,
+          chapterId: noteChapter.chapterId,
+          blocks: noteChapter.blocks.map((block) => {
+            const sourceText = cleaned.get(block.blockId);
+            return sourceText === undefined ? block : { ...block, sourceText };
+          }),
+          baseUrl: settings.baseUrl,
+          apiKey: settings.apiKey,
+          model: settings.model,
+          targetLanguage: settings.targetLanguage,
+          prompt: settings.prompt,
+          promptHash,
+          requestTimeoutMs: 120_000,
+          glossaryEntries,
+          refine: settings.refineTranslation !== false,
+          mode: "resume",
+          onlyBlockIds: group.map((note) => note.block.blockId),
+        });
+      }
+    } catch (notesError) {
+      console.warn("Chapter notes could not be translated", notesError);
+    } finally {
+      setNotesRemaining(0);
     }
   }
 
@@ -787,6 +876,126 @@ export function ReaderPage() {
       await reloadChapterState(currentChapter.chapterId);
     } finally {
       setTranslationStopping(false);
+    }
+  }
+
+  /**
+   * A link the book wrote. A note opens where it is referred to; anything else
+   * is somewhere to go.
+   */
+  async function handleInternalLink(link: ActivatedLink): Promise<void> {
+    if (!currentChapter) {
+      return;
+    }
+
+    const note = findNote({
+      href: link.href,
+      sourceDocument: documentOfBlock(link.block) || currentChapter.href,
+      linkText: link.text,
+      chapterOfDocument: (document) => chapterByDocument.get(document),
+    });
+
+    if (note) {
+      setNoteDraft({
+        marker: note.marker,
+        sourceText: noteBodyText(note.block.sourceText, note.marker, note.backLinkTexts),
+        translatedText: await lookUpNoteTranslation(
+          note.chapter.chapterId,
+          note.block.blockId,
+          note.marker,
+          note.backLinkTexts,
+        ),
+        chapterId: note.chapter.chapterId,
+        blockId: note.block.blockId,
+        backLinkTexts: note.backLinkTexts,
+        ...link.at,
+      });
+      return;
+    }
+
+    handleInternalLinkNavigation(link.href);
+  }
+
+  /**
+   * The note's translation, which is almost never in what the reader has
+   * loaded: the note is in another chapter, and only the chapter being read
+   * has its segments in hand.
+   */
+  async function lookUpNoteTranslation(
+    noteChapterId: string,
+    blockId: string,
+    marker: string,
+    backLinkTexts: string[],
+  ): Promise<string | undefined> {
+    const translated =
+      noteChapterId === currentChapter?.chapterId
+        ? segmentsByBlockId[blockId]?.translatedText
+        : (
+            await translationRepository.getSegments({
+              bookId,
+              chapterId: noteChapterId,
+              targetLanguage: settings.targetLanguage,
+            })
+          ).find((segment) => segment.blockId === blockId)?.translatedText;
+    return translated ? noteBodyText(translated, marker, backLinkTexts) : undefined;
+  }
+
+  /** Translates the one note being looked at, rather than the file it lives in. */
+  async function translateNote(draft: NoteDraft): Promise<void> {
+    const chapter = chapters.find((candidate) => candidate.chapterId === draft.chapterId);
+    if (!chapter || noteTranslating) {
+      return;
+    }
+    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
+      setError("Please configure Base URL, API key, and model in Settings before translating.");
+      return;
+    }
+
+    setNoteTranslating(true);
+    try {
+      await translationOrchestrator.translateChapter({
+        bookId,
+        chapterId: chapter.chapterId,
+        // The note is sent as it reads, without its marker or its way back:
+        // those are the page's furniture, and translating them puts a
+        // rendered "back to note reference 1" inside a card with no back.
+        blocks: chapter.blocks.map((block) =>
+          block.blockId === draft.blockId
+            ? {
+                ...block,
+                sourceText: noteBodyText(block.sourceText, draft.marker, draft.backLinkTexts),
+              }
+            : block,
+        ),
+        baseUrl: settings.baseUrl,
+        apiKey: settings.apiKey,
+        model: settings.model,
+        targetLanguage: settings.targetLanguage,
+        prompt: settings.prompt,
+        promptHash,
+        requestTimeoutMs: 120_000,
+        glossaryEntries: selectForChapter(
+          await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
+          chapter.chapterId,
+        ),
+        refine: settings.refineTranslation !== false,
+        mode: "resume",
+        onlyBlockIds: [draft.blockId],
+      });
+      const translatedText = await lookUpNoteTranslation(
+        draft.chapterId,
+        draft.blockId,
+        draft.marker,
+        draft.backLinkTexts,
+      );
+      setNoteDraft((current) =>
+        current && current.blockId === draft.blockId ? { ...current, translatedText } : current,
+      );
+      if (draft.chapterId === currentChapter?.chapterId) {
+        await reloadChapterState(draft.chapterId);
+      }
+    } finally {
+      setNoteTranslating(false);
     }
   }
 
@@ -1084,6 +1293,7 @@ export function ReaderPage() {
                       phase: job?.phase,
                       stopping: translationStopping,
                       scanning: analysisBusy,
+                      notesRemaining,
                       completedBlocks,
                       totalBlocks,
                     })}
@@ -1242,7 +1452,7 @@ export function ReaderPage() {
                 activeSentenceId={activeSentenceId}
                 onSentenceEnter={setActiveSentenceId}
                 onSentenceLeave={() => setActiveSentenceId(undefined)}
-                onLinkActivate={handleInternalLinkNavigation}
+                onLinkActivate={(link) => void handleInternalLink(link)}
                 onRetryBlock={(blockId) =>
                   void runTranslation("retranslate", { blockIds: [blockId], skipConfirm: true })
                 }
@@ -1287,6 +1497,15 @@ export function ReaderPage() {
           onScan={() => void scanCurrentChapter(true)}
         />
       </aside>
+
+      {noteDraft ? (
+        <NotePopover
+          draft={noteDraft}
+          translating={noteTranslating}
+          onTranslate={(draft) => void translateNote(draft)}
+          onDismiss={() => setNoteDraft(null)}
+        />
+      ) : null}
 
       {termDraft ? (
         <TermPopover
@@ -1400,6 +1619,8 @@ function statusReadout(input: {
   phase: TranslationBatchPhase | undefined;
   stopping: boolean;
   scanning: boolean;
+  /** Notes run under their own chapter's job, so this counter is the only sign. */
+  notesRemaining: number;
   completedBlocks: number;
   totalBlocks: number;
 }): string {
@@ -1408,6 +1629,12 @@ function statusReadout(input: {
   }
   if (input.status === "running") {
     return `${PHASE_VERB[input.phase ?? "translate"]} ${input.completedBlocks}/${input.totalBlocks}`;
+  }
+  // After the chapter, before the run is over: the chapter's own job has gone
+  // quiet and the notes are being fetched under another chapter's, so without
+  // this the reader is told "Idle" while requests are still going out.
+  if (input.notesRemaining) {
+    return `Translating ${input.notesRemaining} note${input.notesRemaining === 1 ? "" : "s"}`;
   }
   if (input.scanning) {
     return "Scanning terms";
