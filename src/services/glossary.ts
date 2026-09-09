@@ -357,17 +357,10 @@ export function detectGlossaryConflicts(
     const blockIds: string[] = [];
     const observed = new Map<string, number>();
     let example = "";
-    const aliases = usableAliases(entry);
 
     for (const block of chapter.blocks) {
-      if (!block.sourceText) {
-        continue;
-      }
-      const byName = containsSourceTerm(block.sourceText, entry.sourceTerm);
-      const matchedAlias = byName
-        ? undefined
-        : aliases.find((alias) => containsSourceTerm(block.sourceText, alias));
-      if (!byName && !matchedAlias) {
+      // The term the reader pinned, whole, and nothing standing in for it.
+      if (!block.sourceText || !containsSourceTerm(block.sourceText, entry.sourceTerm)) {
         continue;
       }
       const translation = segmentsByBlockId[block.blockId];
@@ -375,12 +368,7 @@ export function detectGlossaryConflicts(
         continue;
       }
 
-      // A passage saying only "Breuer" should not be required to spell out
-      // 约瑟夫·布罗伊尔; any part of the agreed rendering settles it.
-      const satisfied = matchedAlias
-        ? satisfiesAgreedRendering(translation.translatedText, entry, matchedAlias)
-        : translation.translatedText.includes(entry.targetTerm);
-      if (satisfied) {
+      if (translation.translatedText.includes(entry.targetTerm)) {
         matchedCount += 1;
         continue;
       }
@@ -390,12 +378,7 @@ export function detectGlossaryConflicts(
         example = translation.translatedText.slice(0, 140);
       }
 
-      // A block naming a shorter form was only ever going to write that much
-      // of the name, so look for something that size.
-      const variantSize = matchedAlias
-        ? minimumSharedRendering(entry, matchedAlias)
-        : entry.targetTerm.length;
-      for (const term of findRenderingVariants(entry.targetTerm, translation.translatedText, variantSize)) {
+      for (const term of findRenderingVariants(entry.targetTerm, translation.translatedText)) {
         observed.set(term, (observed.get(term) ?? 0) + 1);
       }
     }
@@ -420,50 +403,6 @@ export function detectGlossaryConflicts(
   }
 
   return findings.sort((left, right) => right.mismatchedCount - left.mismatchedCount);
-}
-
-/**
- * Whether a block naming a shorter form of a term rendered it as agreed.
- *
- * A rendering that marks its own components settles this with any one of them:
- * 布罗伊尔 out of 约瑟夫·布罗伊尔 is the whole point of the relaxation. But
- * 八奈见杏菜 marks nothing, so splitting it returns the whole name back, and
- * the relaxation quietly became a demand for all five characters — a block
- * naming only 八奈見 was reported as ignoring the agreed wording however
- * correctly it had been translated, and the reader was offered a retranslation
- * that could only make it worse. Enough of the rendering, shared contiguously,
- * stands in for the components nothing marks.
- */
-function satisfiesAgreedRendering(
-  translatedText: string,
-  entry: GlossaryEntry,
-  matchedForm: string,
-): boolean {
-  const parts = scriptRuns(entry.targetTerm, 2);
-  if (parts.length > 1) {
-    return parts.some((part) => translatedText.includes(part));
-  }
-  return (
-    longestCommonRun(translatedText, entry.targetTerm) >= minimumSharedRendering(entry, matchedForm)
-  );
-}
-
-/**
- * How much of the agreed rendering has to be there, given the form the block
- * actually used.
- *
- * Not the whole name: a page saying 古都 can only put two characters of
- * 月之木古都 on the page. Nor the whole of the form used: 月之木先輩 is five
- * characters but names 月之木古都 only by its first three, and 先輩 is
- * translated as the honorific it is, so demanding five called 月之木学姐 a
- * mistranslation of a name it renders perfectly. What the two forms share is
- * exactly the part that must survive into the target — and Han characters
- * carry across about one for one, where kana do not.
- */
-function minimumSharedRendering(entry: GlossaryEntry, matchedForm: string): number {
-  const shared = longestCommonSubstring(matchedForm, entry.sourceTerm) || matchedForm;
-  const han = Array.from(shared).filter((character) => HAN_CHARACTER.test(character)).length;
-  return Math.min(Math.max(MIN_SHARED_RENDERING, han), entry.targetTerm.length);
 }
 
 export interface TermContradiction {
@@ -770,29 +709,18 @@ export function containsSourceTerm(text: string, sourceTerm: string): boolean {
  * "any 2-8 Chinese characters" scan did: it was greedy, so it only ever
  * produced 8-character sentence fragments.
  */
-export function findRenderingVariants(
-  expected: string,
-  text: string,
-  /** Length of the run to look for, when the rendering has no parts to split into. */
-  partSize = expected.length,
-): string[] {
+export function findRenderingVariants(expected: string, text: string): string[] {
   const found = new Set<string>();
 
   // The whole term as well as its parts: 露·莎乐美 differs from 路·莎乐美 only in
   // a one-character run, which is too short to search for on its own.
-  const parts = scriptRuns(expected, 2);
-  const units = new Set<string>([expected, ...parts]);
-
-  // A rendering with nothing to split on offers only its whole self, so a
-  // block naming a shorter form of the name has no window its own size to be
-  // found in — which is why such a conflict could be reported but never say
-  // what had been written instead.
-  if (parts.length <= 1) {
-    const size = Math.max(MIN_SHARED_RENDERING, Math.min(partSize, expected.length));
-    for (let index = 0; index + size <= expected.length; index += 1) {
-      units.add(expected.slice(index, index + size));
-    }
-  }
+  //
+  // Its parts, not windows cut out of it. Windows were here for blocks that
+  // named a shorter form and so could only ever write that much of the name —
+  // a case this no longer has, now that a conflict needs the pinned term
+  // itself. They were also how 杏子 came to be reported as a misspelling of
+  // 莉子: any two characters sharing one are an edit apart.
+  const units = new Set<string>([expected, ...scriptRuns(expected, 2)]);
 
   for (const run of units) {
     if (run.length < 2) {
