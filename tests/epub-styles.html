@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EPUB style browser regressions</title>
+    <style>
+      #test-report { padding: 24px; font: 14px/1.5 system-ui, sans-serif; }
+      #test-report .pass { color: #28733b; }
+      #test-report .fail { color: #b33126; }
+      #test-fixtures { width: 1000px; padding: 24px; }
+      #test-fixtures > div { margin-bottom: 36px; }
+    </style>
+  </head>
+  <body>
+    <div id="test-report">
+      <h1>EPUB style browser regressions</h1>
+      <p>Run with the Vite dev server at <code>/tests/epub-styles.html</code>.</p>
+      <p id="test-result" data-status="running">Running…</p>
+      <ol id="test-checks"></ol>
+    </div>
+    <div id="test-fixtures"></div>
+    <script type="module" src="./epub-styles.browser.ts"></script>
+  </body>
+</html>

@@ -122,7 +122,7 @@ export function ReaderBlock({
   return (
     <article className="reader-row" data-block-id={block.blockId}>
       <section
-        className={`reader-cell source-pane chapter-scope ${bodyClassName ?? ""}`.trim()}
+        className="reader-cell source-pane chapter-scope"
         data-chapter-scope={chapterScopeId}
         dir={bodyDir}
         lang={bodyLang}
@@ -130,10 +130,15 @@ export function ReaderBlock({
         onMouseLeave={handleMouseLeave}
         onClick={handleClick}
       >
-        <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: sourceHtml }} />
+        <div
+          className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
+          dir={bodyDir}
+          lang={bodyLang}
+          dangerouslySetInnerHTML={{ __html: sourceHtml }}
+        />
       </section>
       <section
-        className={`reader-cell target-pane chapter-scope ${bodyClassName ?? ""}`.trim()}
+        className="reader-cell target-pane chapter-scope"
         data-chapter-scope={chapterScopeId}
         /* The source opens this paragraph indented; the translation follows,
            at the width its own language indents by rather than the source's. */
@@ -173,7 +178,12 @@ export function ReaderBlock({
           </div>
         ) : (
           <>
-            <div className="reader-block-html" dangerouslySetInnerHTML={{ __html: translatedHtml }} />
+            <div
+              className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
+              dir={bodyDir}
+              lang={bodyLang}
+              dangerouslySetInnerHTML={{ __html: translatedHtml }}
+            />
             {/* Held to the row's hover, so the column stays a page of prose
                 until the reader has actually stopped on a line. */}
             {canReview ? (

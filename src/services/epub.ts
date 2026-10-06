@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import type { BookRecord, ChapterRecord, NormalizedBlock, TocItem } from "../app/types";
 import { chapterStorageId, createSentenceTokens, escapeHtml, resolvePath, sha256Hex } from "./utils";
+import { scopeEpubCssText } from "./epubStyles";
 
 interface ManifestItem {
   id: string;
@@ -73,8 +74,9 @@ const NON_SPLITTABLE_TAGS = new Set(["PRE", "TABLE"]);
 const LINE_BREAK_MARKER = "\u0000";
 
 /**
- * Bumped whenever block normalization changes shape. Chapters stored by an older
- * parser are re-ingested from the archived EPUB blob on the next reader open.
+ * Bumped whenever block normalization or scoped book styles change. Chapters
+ * stored by an older parser are re-ingested from the archived EPUB blob on the
+ * next reader open.
  * Block ids are derived from position, so a bump that leaves the chapters
  * themselves alone keeps every cached translation; only the blocks and their
  * sentence ids are rebuilt.
@@ -84,7 +86,7 @@ const LINE_BREAK_MARKER = "\u0000";
  * exists takes them with it. Version 10 is such a bump, which is why re-ingest
  * sweeps what it supersedes rather than writing over it.
  */
-export const PARSER_VERSION = 10;
+export const PARSER_VERSION = 11;
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -510,7 +512,7 @@ async function collectChapterStyles(
   document: Document,
   seen: Set<string>,
 ): Promise<string> {
-  const scopeSelector = `.chapter-scope[data-chapter-scope="${chapterId}"]`;
+  const scopeSelector = `.chapter-scope[data-chapter-scope="${chapterId}"] .reader-block-html`;
   const styleChunks: string[] = [];
 
   const styleTags = Array.from(document.querySelectorAll("style"));
@@ -521,7 +523,7 @@ async function collectChapterStyles(
     }
     seen.add(`inline:${source}`);
     const css = await rewriteCssUrls(source, chapterPath, zip);
-    styleChunks.push(scopeCssText(css, scopeSelector));
+    styleChunks.push(scopeEpubCssText(css, scopeSelector));
   }
 
   const linkTags = Array.from(document.querySelectorAll('link[rel="stylesheet"]'));
@@ -540,7 +542,7 @@ async function collectChapterStyles(
     }
     seen.add(`link:${resolved}`);
     const css = await rewriteCssUrls(await entry.async("text"), resolved, zip);
-    styleChunks.push(scopeCssText(css, scopeSelector));
+    styleChunks.push(scopeEpubCssText(css, scopeSelector));
   }
 
   return styleChunks.join("\n");
@@ -642,72 +644,6 @@ async function rewriteCssUrls(cssText: string, cssPath: string, zip: JSZip): Pro
   }
 
   return nextText;
-}
-
-function scopeCssText(cssText: string, scopeSelector: string): string {
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(cssText);
-    return serializeCssRules(sheet.cssRules, scopeSelector);
-  } catch {
-    return cssText
-      .split("}")
-      .map((chunk) => {
-        const trimmed = chunk.trim();
-        if (!trimmed) {
-          return "";
-        }
-        const [selectorPart, bodyPart] = trimmed.split("{");
-        if (!bodyPart || selectorPart.trim().startsWith("@")) {
-          return `${trimmed}}`;
-        }
-        const selectors = selectorPart
-          .split(",")
-          .map((selector) => `${scopeSelector} ${selector.trim().replace(/^(html|body|:root)\b/g, "").trim() || "*"}`)
-          .join(", ");
-        return `${selectors} {${bodyPart}}`;
-      })
-      .join("\n");
-  }
-}
-
-function serializeCssRules(rules: CSSRuleList, scopeSelector: string): string {
-  return Array.from(rules)
-    .map((rule) => {
-      if (rule.type === CSSRule.STYLE_RULE) {
-        const styleRule = rule as CSSStyleRule;
-        const selectors = styleRule.selectorText
-          .split(",")
-          .map((selector) => `${scopeSelector} ${normalizeScopedSelector(selector)}`)
-          .join(", ");
-        return `${selectors} { ${styleRule.style.cssText} }`;
-      }
-
-      if (rule.type === CSSRule.MEDIA_RULE) {
-        const mediaRule = rule as CSSMediaRule;
-        return `@media ${mediaRule.conditionText} { ${serializeCssRules(mediaRule.cssRules, scopeSelector)} }`;
-      }
-
-      if (rule.type === CSSRule.SUPPORTS_RULE) {
-        const supportsRule = rule as CSSSupportsRule;
-        return `@supports ${supportsRule.conditionText} { ${serializeCssRules(supportsRule.cssRules, scopeSelector)} }`;
-      }
-
-      return rule.cssText;
-    })
-    .join("\n");
-}
-
-function normalizeScopedSelector(selector: string): string {
-  const trimmed = selector.trim();
-  if (!trimmed || trimmed === "html" || trimmed === "body" || trimmed === ":root") {
-    return "*";
-  }
-  return trimmed
-    .replace(/\bhtml\b/g, "")
-    .replace(/\bbody\b/g, "")
-    .replace(/:root/g, "")
-    .trim() || "*";
 }
 
 async function normalizeChapter(

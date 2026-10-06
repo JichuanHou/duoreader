@@ -226,7 +226,7 @@
 }
 
 .reader-block-html {
-  font-family: var(--reader-font-family, var(--font-body));
+  font-family: var(--pane-font-family, var(--reader-font-family, var(--font-body)));
   font-size: var(--reader-font-size, 18px);
   line-height: var(--reader-line-height, 1.72);
   color: var(--text);
@@ -250,16 +250,17 @@
    page's language, not the text's, and set a Japanese book in a Chinese face.
    The chapter now says what it is and the face follows. */
 .source-pane .reader-block-html:lang(ja) {
-  font-family: var(--font-jp);
+  --pane-font-family: var(--font-jp);
 }
 
 .source-pane .reader-block-html:lang(zh) {
-  font-family: var(--font-cjk);
+  --pane-font-family: var(--font-cjk);
 }
 
 /* The translation column sets in a CJK book face, a step smaller and a step
    looser — the same measure reads denser in Chinese than in English. */
 .target-pane {
+  --pane-font-family: var(--font-cjk);
   --pane-font-size: calc(var(--reader-font-size, 18px) - 1px);
   --pane-line-height: calc(var(--reader-line-height, 1.72) + 0.18);
   /* Containing block for the review control, which hangs below the line. */
@@ -267,7 +268,7 @@
 }
 
 .target-pane .reader-block-html {
-  font-family: var(--font-cjk);
+  font-family: var(--pane-font-family);
   font-size: var(--pane-font-size);
   line-height: var(--pane-line-height);
   text-align: justify;

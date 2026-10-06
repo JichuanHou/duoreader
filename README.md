@@ -39,3 +39,7 @@ macOS one-click launcher:
 ```bash
 npm run build
 ```
+
+For EPUB rendering regressions, start the dev server and open
+`/tests/epub-styles.html`. The browser checks reader themes, book formatting,
+sentence highlighting, and isolation of translation controls.
