@@ -14,10 +14,11 @@ export interface NoteDraft {
 }
 
 export function NotePopover({
-  draft, translating, onTranslate, onDismiss,
+  draft, translating, sourceOnly = false, onTranslate, onDismiss,
 }: {
   draft: NoteDraft;
   translating: boolean;
+  sourceOnly?: boolean;
   onTranslate: (draft: NoteDraft) => void;
   onDismiss: () => void;
 }) {
@@ -61,11 +62,11 @@ export function NotePopover({
         <span className="note-popover-marker">{draft.marker}</span>
         <button className="icon-button note-popover-close" type="button" onClick={onDismiss} aria-label="Close note">×</button>
       </div>
-      <div className={`note-popover-body${draft.translatedText ? " paired" : ""}`}>
+      <div className={`note-popover-body${!sourceOnly && draft.translatedText ? " paired" : ""}`}>
         <p className="note-popover-source">{draft.sourceText}</p>
-        {draft.translatedText ? <p className="note-popover-translation">{draft.translatedText}</p> : null}
+        {!sourceOnly && draft.translatedText ? <p className="note-popover-translation">{draft.translatedText}</p> : null}
       </div>
-      {!draft.translatedText && (
+      {!sourceOnly && !draft.translatedText && (
         <div className="note-popover-actions">
           <span className="fig muted">Not translated</span>
           <button className="button ghost compact" type="button" disabled={translating} onClick={() => onTranslate(draft)}>

@@ -1137,7 +1137,12 @@ export function ReaderPage() {
           />
         </aside>
 
-        {noteDraft && <NotePopover draft={noteDraft} translating={noteTranslating} onTranslate={translateNote} onDismiss={() => setNoteDraft(null)} />}
+        {noteDraft && (
+          <NotePopover
+            draft={noteDraft} translating={noteTranslating} sourceOnly={readingMode === "source-focus"}
+            onTranslate={translateNote} onDismiss={() => setNoteDraft(null)}
+          />
+        )}
         {termDraft && (
           <TermPopover
             draft={termDraft} onDismiss={() => setTermDraft(null)}
