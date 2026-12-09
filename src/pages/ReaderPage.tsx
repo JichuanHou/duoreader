@@ -69,7 +69,6 @@ export function ReaderPage() {
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const restorePendingRef = useRef(true);
   const openChapterIdRef = useRef<string | undefined>(undefined);
-  const lastScrollTopRef = useRef(0);
   const visibleBlockIdRef = useRef<string | undefined>(undefined);
   const chapterEntryRef = useRef<ChapterEntryIntent | null>(null);
   const wheelCooldownRef = useRef(0);
@@ -111,7 +110,6 @@ export function ReaderPage() {
   const [chapterStates, setChapterStates] = useState<Record<string, ChapterTranslationState>>({});
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [headerHidden, setHeaderHidden] = useState(false);
   const [headerHovered, setHeaderHovered] = useState(false);
   const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
   const [pageIndex, setPageIndex] = useState(0);
@@ -159,7 +157,7 @@ export function ReaderPage() {
     setError(`Please configure Base URL, API key, and model in Settings before ${action}.`);
     return false;
   };
-  const showHeader = !headerHidden || headerHovered || appearanceOpen || overflowOpen || contentsOpen || sidebarOpen || !!error;
+  const controlsVisible = headerHovered || appearanceOpen || overflowOpen || contentsOpen || sidebarOpen || !!error;
   const activeStatus = statusReadout({
     dossierBusy, status: job?.status, phase: job?.phase, stopping: translationStopping,
     notesRemaining, completedBlocks, totalBlocks,
@@ -413,13 +411,6 @@ export function ReaderPage() {
     const rows = container.querySelectorAll<HTMLElement>(":scope > .reader-grid > .reader-row");
     let saveTimer: number | undefined;
     const onScroll = () => {
-      const vp = viewportOf(container);
-      const top = vp.scrollTop;
-      const delta = top - lastScrollTopRef.current;
-      lastScrollTopRef.current = top;
-      if (top <= 24 || delta < -6) setHeaderHidden(false);
-      else if (top > 48 && delta > 6) setHeaderHidden(true);
-
       if (restorePendingRef.current) return;
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(() => {
@@ -463,7 +454,6 @@ export function ReaderPage() {
     }
     stage.scrollLeft = next * stepWidth;
     setPageIndex(next);
-    setHeaderHidden(next > 0);
     const blockId = findFirstVisiblePagedBlockId(stage);
     if (blockId) {
       visibleBlockIdRef.current = blockId;
@@ -949,12 +939,12 @@ export function ReaderPage() {
 
   return (
     <>
-      <div className="reader-header-hover-zone" onMouseEnter={() => setHeaderHovered(true)} />
       <header
-        className={showHeader ? "reader-header-flat" : "reader-header-flat header-hidden"}
+        className={controlsVisible ? "reader-header-flat controls-visible" : "reader-header-flat"}
         onMouseEnter={() => setHeaderHovered(true)}
         onMouseLeave={() => setHeaderHovered(false)}
       >
+        <div className="reader-bar-resting-title" aria-hidden={controlsVisible}>{book?.title ?? "Reader"}</div>
         <div className="reader-bar">
           <div className="reader-bar-left">
             <Link className="icon-button" to="/library" title="Back to library" aria-label="Back to library"><Icon name="chevron-left" size={17} /></Link>
