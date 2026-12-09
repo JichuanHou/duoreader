@@ -201,7 +201,7 @@ button { cursor: pointer; }
 .search-field svg { position: absolute; left: 9px; opacity: 0.45; pointer-events: none; }
 .search-field .input { padding-left: 30px; }
 
-.seg { display: inline-flex; overflow: hidden; border: 1px solid var(--panel-border); border-radius: var(--radius-md); }
+.seg { display: inline-flex; width: fit-content; justify-self: start; overflow: hidden; border: 1px solid var(--panel-border); border-radius: var(--radius-md); }
 .seg-opt { display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .seg-opt + .seg-opt { border-left: 1px solid var(--panel-border); }
 .seg-opt input, .radio input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }

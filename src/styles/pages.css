@@ -76,7 +76,7 @@
 .settings-column { gap: 34px; min-width: 0; }
 .settings-section { gap: 16px; }
 .settings-fields { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px 24px; align-items: center; }
-.settings-fields > label { font-size: 14px; }
+.settings-fields > :is(label, span) { font-size: 14px; }
 .settings-fields .field { grid-column: 1 / -1; }
 .field-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .field-header .button { font-size: 13px; padding-block: 0; }
