@@ -1,47 +1,55 @@
 import { responseText, extractStructuredPayload, postChat, type ModelConnection } from "./modelApi";
-import type {
-  GlossaryEntry, NormalizedBlock, TranslationBatchPhase, TranslationBatchResult, TranslationBatchUpdate,
-  TranslationBlockInput, TranslationKey, TranslationJobRecord, TranslationProgressSnapshot, TranslationRunMode,
-  TranslationSegmentRecord,
+import {
+  DEFAULT_PROMPT, type BookDossier, type GlossaryEntry, type NormalizedBlock, type TranslationBatchPhase,
+  type TranslationBatchResult, type TranslationBatchUpdate, type TranslationBlockInput, type TranslationKey,
+  type TranslationJobRecord, type TranslationProgressSnapshot, type TranslationRunMode, type TranslationSegmentRecord,
 } from "../app/types";
 import { TranslationRepository } from "../storage/repositories";
 import { buildGlossaryPrompt, filterRelevantGlossary } from "./glossary";
 import { nowIso, sha256Hex, translationKey } from "./utils";
 
 interface TranslateBatchArgs extends ModelConnection {
-  targetLanguage: string; prompt: string; glossaryEntries: GlossaryEntry[]; blocks: TranslationBlockInput[];
-  contextBlocks?: TranslationContextBlock[]; signal: AbortSignal; timeoutMs?: number; refine?: boolean;
-  onDelta?: (value: string) => void; onPhase?: (phase: TranslationBatchPhase) => void;
+  targetLanguage: string; prompt: string; glossaryEntries: GlossaryEntry[]; dossier?: BookDossier;
+  blocks: TranslationBlockInput[]; contextBlocks?: TranslationContextBlock[];
+  signal: AbortSignal; timeoutMs?: number; refine?: boolean;
+  onDraft?: (draft: TranslationBatchResult[]) => Promise<void> | void;
+  onPhase?: (phase: TranslationBatchPhase) => void;
 }
 
 interface TranslateChapterArgs extends TranslationKey, ModelConnection {
   blocks: NormalizedBlock[]; prompt: string; promptHash?: string; requestTimeoutMs?: number;
-  glossaryEntries?: GlossaryEntry[]; refine?: boolean; mode?: TranslationRunMode; onlyBlockIds?: string[];
+  glossaryEntries?: GlossaryEntry[]; dossier?: BookDossier; refine?: boolean;
+  mode?: TranslationRunMode; onlyBlockIds?: string[]; priorityBlockId?: string; maxBatches?: number;
 }
 
 export interface TranslationContextBlock { sourceText: string; translatedText?: string }
-interface ChatRequest { system: string; user: string }
+interface ChatRequest { system: string; user: string; json?: boolean; temperature?: number }
 interface BlockSuggestions { blockId: string; suggestions: string[] }
 type TranslationListener = (update: TranslationBatchUpdate) => void;
 
 const MAX_BATCH_CHARS = 2400;
-const TRANSLATION_REQUEST_TIMEOUT_MS = 120_000;
+const MAX_BATCH_BLOCKS = 24;
 const CONTEXT_BLOCK_COUNT = 3;
 const MAX_CONTEXT_CHARS = 800;
-const RETRYABLE_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
-const MAX_REQUEST_ATTEMPTS = 3;
+const TRANSLATION_REQUEST_TIMEOUT_MS = 180_000;
+const MAX_REQUEST_ATTEMPTS = 4;
 const MAX_UNREADABLE_REPLY_ATTEMPTS = 3;
-const BASE_RETRY_DELAY_MS = 1_000;
-const MAX_RETRY_DELAY_MS = 30_000;
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
 export class TranslationAdapter {
-  async testConnection(args: ModelConnection): Promise<{ ok: true; message: string }> {
-    const [baseUrl, apiKey, model] = [args.baseUrl.trim().replace(/\/$/, ""), args.apiKey.trim(), args.model.trim()];
-    if (!baseUrl || !apiKey || !model) throw new Error("Base URL, API key, and model are required.");
-    const response = await postChat(baseUrl, apiKey, {
-      model, stream: false, temperature: 0, max_tokens: 8,
-      messages: [{ role: "user", content: "Reply with OK only." }],
-    });
+  async testConnection(args: ModelConnection & { signal?: AbortSignal }): Promise<{ ok: true; message: string }> {
+    const baseUrl = args.baseUrl.trim().replace(/\/$/, "");
+    const apiKey = args.apiKey.trim();
+    const model = args.model.trim();
+    if (!baseUrl || !apiKey || !model) {
+      throw new Error("Base URL, API key, and model are all required.");
+    }
+    const response = await postChat(
+      baseUrl,
+      apiKey,
+      { model, stream: false, max_tokens: 16, messages: [{ role: "user", content: "Reply with OK." }] },
+      args.signal,
+    );
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       throw new Error(`Connection test failed (${response.status}): ${body || response.statusText}`);
@@ -49,60 +57,92 @@ export class TranslationAdapter {
     return { ok: true, message: "Connection succeeded." };
   }
 
+  async buildBookDossier(args: ModelConnection & {
+    title: string; author: string; sourceLanguage?: string; targetLanguage: string;
+    excerpt: string; signal: AbortSignal; timeoutMs?: number;
+  }): Promise<BookDossier | null> {
+    const trimmed = args.excerpt.trim().slice(0, 4500);
+    if (!trimmed) return null;
+    const request: ChatRequest = {
+      system: buildDossierSystemPrompt(args.targetLanguage),
+      user: JSON.stringify({ title: args.title, author: args.author, sourceLanguage: args.sourceLanguage ?? "unknown", excerpt: trimmed }),
+      json: true,
+      temperature: 0,
+    };
+    const response = await this.sendChatCompletionRequest(request, args, false);
+    const raw = responseText(await response.json());
+    const parsed = extractStructuredPayload(raw) as { voice?: string; terms?: { source?: string; target?: string }[]; rules?: string[] };
+    const voice = typeof parsed.voice === "string" ? parsed.voice.trim() : "";
+    const terms = Array.isArray(parsed.terms)
+      ? parsed.terms
+          .filter((t) => typeof t?.source === "string" && typeof t?.target === "string" && t.source.trim() && t.target.trim())
+          .slice(0, 24)
+          .map((t) => ({ source: t.source!.trim(), target: t.target!.trim() }))
+      : [];
+    const rules = Array.isArray(parsed.rules)
+      ? parsed.rules.filter((r): r is string => typeof r === "string" && !!r.trim()).slice(0, 5).map((r) => r.trim())
+      : [];
+    if (!voice && !terms.length) return null;
+    return { voice, terms, rules, targetLanguage: args.targetLanguage, updatedAt: nowIso() };
+  }
+
   async translateBatch(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
     args.onPhase?.("translate");
-    let draft: TranslationBatchResult[];
+    const zh = isSimplifiedChinese(args.targetLanguage);
+    let draft: TranslationBatchResult[] = [];
     for (let attempt = 1; ; attempt += 1) {
-      const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
-      try {
-        draft = parseModelJson(text, args.blocks);
+      const text = await this.complete(buildPass1Request(args), args);
+      const parsed = parseAnchored(text, args.blocks);
+      const filled = parsed.filter((r) => r.translatedText.trim()).length;
+      if (filled >= Math.ceil(args.blocks.length * 0.85)) {
+        draft = parsed.map((r) => ({ ...r, translatedText: zh ? deterministicGuard(r.translatedText) : r.translatedText }));
         break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "The model's reply could not be read.";
-        if (args.signal.aborted || attempt >= MAX_UNREADABLE_REPLY_ATTEMPTS) {
-          throw new Error(`${message} Asked ${attempt} time${attempt === 1 ? "" : "s"}.`);
+      }
+      if (args.signal.aborted || attempt >= MAX_UNREADABLE_REPLY_ATTEMPTS) {
+        if (filled > 0) {
+          draft = parsed.map((r) => ({ ...r, translatedText: zh ? deterministicGuard(r.translatedText) : r.translatedText }));
+          break;
         }
+        throw new Error(`Model reply could not be aligned to numbered paragraphs. Asked ${attempt} time${attempt === 1 ? "" : "s"}.`);
       }
     }
-    const translated = args.refine ? draft.filter((i) => i.translatedText.trim()) : [];
-    if (!translated.length) return draft;
+
+    if (args.onDraft) await args.onDraft(draft);
+    if (!args.refine || !draft.some((d) => d.translatedText.trim())) return draft;
+
     try {
-      args.onPhase?.("reflect");
-      const suggestions = await this.requestReflection(args, translated);
-      if (!suggestions.length) return draft;
       args.onPhase?.("improve");
-      return applyImprovements(draft, await this.requestImprovement(args, translated, suggestions));
+      const polishedRaw = await this.complete(buildPass2Request(args, draft), args);
+      const polished = parseAnchored(polishedRaw, args.blocks);
+      const draftMap = new Map(draft.map((d) => [d.blockId, d.translatedText]));
+      return args.blocks.map((b, i) => {
+        const candidate = polished[i]?.translatedText.trim() || draftMap.get(b.blockId) || "";
+        return { blockId: b.blockId, translatedText: zh ? deterministicGuard(candidate) : candidate };
+      });
     } catch (error) {
       if (args.signal.aborted) throw error;
+      console.warn("Literary rewrite skipped; keeping draft", error);
       return draft;
     }
   }
 
   async reviewBlock(
-    args: Omit<TranslateBatchArgs, "blocks" | "refine" | "onDelta" | "onPhase"> & { block: TranslationBlockInput; currentTranslation: string },
+    args: Omit<TranslateBatchArgs, "blocks" | "refine" | "onDraft" | "onPhase"> & { block: TranslationBlockInput; currentTranslation: string },
   ): Promise<{ suggestions: string[]; translatedText: string; changed: boolean }> {
     const batchArgs = { ...args, blocks: [args.block] };
     const draft: TranslationBatchResult[] = [{ blockId: args.block.blockId, translatedText: args.currentTranslation }];
-    const found = await this.requestReflection(batchArgs, draft);
+    const found = parseSuggestionJson(await this.complete(buildReflectionRequest(batchArgs, draft), batchArgs), draft);
     if (!found.length) return { suggestions: [], translatedText: args.currentTranslation, changed: false };
-    const translatedText = applyImprovements(draft, await this.requestImprovement(batchArgs, draft, found))[0]?.translatedText ?? args.currentTranslation;
+    const impReq = buildImprovementRequest(batchArgs, draft, found);
+    const improved = parseModelJson(await this.complete(impReq.chat, batchArgs), impReq.blocks);
+    const rawText = applyImprovements(draft, improved)[0]?.translatedText ?? args.currentTranslation;
+    const translatedText = isSimplifiedChinese(args.targetLanguage) ? deterministicGuard(rawText) : rawText;
     return { suggestions: found[0]?.suggestions ?? [], translatedText, changed: translatedText !== args.currentTranslation };
   }
 
-  private async requestReflection(args: TranslateBatchArgs, draft: TranslationBatchResult[]): Promise<BlockSuggestions[]> {
-    return parseSuggestionJson(await this.complete(buildReflectionRequest(args, draft), args), draft);
-  }
-
-  private async requestImprovement(
-    args: TranslateBatchArgs, draft: TranslationBatchResult[], suggestions: BlockSuggestions[],
-  ): Promise<TranslationBatchResult[]> {
-    const request = buildImprovementRequest(args, draft, suggestions);
-    return parseModelJson(await this.complete(request.chat, args, args.onDelta), request.blocks);
-  }
-
-  private async complete(request: ChatRequest, args: TranslateBatchArgs, onDelta?: (value: string) => void): Promise<string> {
+  private async complete(request: ChatRequest, args: TranslateBatchArgs): Promise<string> {
     try {
-      return await this.requestStreaming(request, args, onDelta);
+      return await this.requestStreaming(request, args);
     } catch (error) {
       if (args.signal.aborted || (error instanceof Error && "httpStatus" in error)) throw error;
       const response = await this.sendChatCompletionRequest(request, args, false);
@@ -112,7 +152,7 @@ export class TranslationAdapter {
     }
   }
 
-  private async requestStreaming(request: ChatRequest, args: TranslateBatchArgs, onDelta?: (value: string) => void): Promise<string> {
+  private async requestStreaming(request: ChatRequest, args: TranslateBatchArgs): Promise<string> {
     const response = await this.sendChatCompletionRequest(request, args, true);
     if (!response.body) throw new Error("Translation response body is empty.");
     const reader = response.body.getReader();
@@ -121,35 +161,45 @@ export class TranslationAdapter {
     let streamedText = "";
     let cumulative: boolean | undefined;
 
+    const consumeLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) return;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") return;
+      const chunk = responseText(JSON.parse(payload), "delta");
+      if (!chunk) return;
+      if (!streamedText) streamedText = chunk;
+      else {
+        if (cumulative === undefined && streamedText.length >= 8) {
+          cumulative = chunk.length > streamedText.length && chunk.startsWith(streamedText);
+        }
+        streamedText = cumulative ? chunk : `${streamedText}${chunk}`;
+      }
+    };
+
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
-        const chunk = responseText(JSON.parse(payload), "delta");
-        if (!chunk) continue;
-        if (!streamedText) streamedText = chunk;
-        else {
-          if (cumulative === undefined) cumulative = chunk.length > streamedText.length && chunk.startsWith(streamedText);
-          streamedText = cumulative ? chunk : `${streamedText}${chunk}`;
-        }
-        onDelta?.(streamedText);
-      }
+      for (const line of lines) consumeLine(line);
     }
+    buffer += decoder.decode();
+    for (const line of buffer.split("\n")) consumeLine(line);
     if (!streamedText.trim()) throw new Error("Streaming translation returned empty content.");
     return streamedText;
   }
 
-  private async sendChatCompletionRequest(request: ChatRequest, args: TranslateBatchArgs, stream: boolean): Promise<Response> {
+  private async sendChatCompletionRequest(
+    request: ChatRequest,
+    args: ModelConnection & { signal: AbortSignal; timeoutMs?: number },
+    stream: boolean,
+  ): Promise<Response> {
     const timeoutMs = args.timeoutMs ?? TRANSLATION_REQUEST_TIMEOUT_MS;
     const bodyPayload = {
-      model: args.model, stream, temperature: 0.2, response_format: { type: "json_object" },
+      model: args.model, stream, temperature: request.temperature ?? 0.2,
+      ...(request.json && { response_format: { type: "json_object" } }),
       messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }],
     };
     for (let attempt = 1; ; attempt += 1) {
@@ -176,31 +226,6 @@ export class TranslationAdapter {
   }
 }
 
-function retryDelayMs(response: Response, attempt: number): number {
-  const header = response.headers.get("retry-after");
-  if (header) {
-    const seconds = Number(header);
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1_000, MAX_RETRY_DELAY_MS);
-    const until = Date.parse(header);
-    if (!Number.isNaN(until)) return Math.min(Math.max(0, until - Date.now()), MAX_RETRY_DELAY_MS);
-  }
-  return Math.min(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS) * (0.5 + Math.random() * 0.5);
-}
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abortError = () => new DOMException("Translation cancelled.", "AbortError");
-    if (signal.aborted) return reject(abortError());
-    const onAbort = () => { window.clearTimeout(timer); reject(abortError()); };
-    const timer = window.setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-const cancelledJob = (job: TranslationJobRecord): TranslationJobRecord => ({
-  ...job, status: "cancelled", lastError: "Translation cancelled.",
-});
-
 export class TranslationOrchestrator {
   private readonly repository = new TranslationRepository();
   private readonly adapter = new TranslationAdapter();
@@ -208,14 +233,12 @@ export class TranslationOrchestrator {
   private readonly listeners = new Map<string, Set<TranslationListener>>();
 
   subscribe(jobId: string, listener: TranslationListener): () => void {
-    const existing = this.listeners.get(jobId) ?? new Set<TranslationListener>();
-    existing.add(listener);
-    this.listeners.set(jobId, existing);
+    const bucket = this.listeners.get(jobId) ?? new Set<TranslationListener>();
+    bucket.add(listener);
+    this.listeners.set(jobId, bucket);
     return () => {
-      const current = this.listeners.get(jobId);
-      if (!current) return;
-      current.delete(listener);
-      if (!current.size) this.listeners.delete(jobId);
+      bucket.delete(listener);
+      if (!bucket.size) this.listeners.delete(jobId);
     };
   }
 
@@ -234,6 +257,7 @@ export class TranslationOrchestrator {
     const key = { bookId, chapterId, targetLanguage };
     const stamp = { ...key, model, promptHash };
     const jobId = translationKey(key);
+    if (this.activeJobs.has(jobId)) return;
     const controller = new AbortController();
 
     const scopedIds = args.onlyBlockIds?.length ? new Set(args.onlyBlockIds) : undefined;
@@ -255,9 +279,11 @@ export class TranslationOrchestrator {
         return !existing || (mode === "retryFailed" ? existing.status === "failed" : existing.status !== "completed");
       });
 
-    const batches = buildBatches(blocksToTranslate);
+    let batches = orderBatchesByPriority(buildBatches(blocksToTranslate), args.priorityBlockId);
+    if (args.maxBatches && args.maxBatches > 0) batches = batches.slice(0, args.maxBatches);
+    const totalTargetBlocks = batches.reduce((sum, b) => sum + b.length, 0);
     const baseJob: TranslationJobRecord = {
-      id: jobId, ...stamp, totalBatches: batches.length, completedBatches: 0, totalBlocks: blocksToTranslate.length,
+      id: jobId, ...stamp, totalBatches: batches.length, completedBatches: 0, totalBlocks: totalTargetBlocks,
       completedBlocks: 0, failedBlocks: 0, status: batches.length ? "running" : "completed", activeBatchIndex: 0, updatedAt: nowIso(),
     };
     let latestJob = baseJob;
@@ -275,7 +301,7 @@ export class TranslationOrchestrator {
 
     try {
       await publish(baseJob);
-      if (!blocksToTranslate.length) return;
+      if (!batches.length) return;
       if (mode === "retranslate") {
         const clearedBlockIds = blocksToTranslate.map((b) => b.blockId);
         await this.repository.deleteSegments({ ...key, blockIds: clearedBlockIds });
@@ -285,6 +311,10 @@ export class TranslationOrchestrator {
       let completedBlocks = 0;
       let failedBlocks = 0;
       for (const [index, batch] of batches.entries()) {
+        if (controller.signal.aborted) {
+          await publish(cancelledJob(latestJob));
+          return;
+        }
         const currentJob: TranslationJobRecord = {
           ...baseJob, completedBatches: index, completedBlocks, failedBlocks, activeBatchIndex: index + 1, status: "running",
         };
@@ -293,11 +323,21 @@ export class TranslationOrchestrator {
         try {
           const results = await this.adapter.translateBatch({
             ...args, timeoutMs: args.requestTimeoutMs, glossaryEntries: args.glossaryEntries ?? [],
-            blocks: batch, contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
+            dossier: args.dossier, blocks: batch,
+            contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
             signal: controller.signal,
             onPhase: (phase) => {
               this.emit(jobId, { job: toSnapshot({ ...currentJob, lastError: undefined }, { phase }) });
             },
+            onDraft: args.refine
+              ? async (draft) => {
+                  if (controller.signal.aborted) return;
+                  const draftSegments = draft.filter((d) => d.translatedText.trim()).map((d) => makeSegment(d.blockId, d.translatedText));
+                  if (!draftSegments.length) return;
+                  await this.repository.saveSegments(draftSegments);
+                  this.emit(jobId, { job: toSnapshot({ ...currentJob, lastError: undefined }, { phase: "improve" }), segments: draftSegments });
+                }
+              : undefined,
           });
 
           const segmentMap = new Map(results.map((r) => [r.blockId, r.translatedText]));
@@ -349,7 +389,7 @@ function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][
   let current: TranslationBlockInput[] = [];
   let chars = 0;
   for (const block of blocks) {
-    if (current.length && chars + block.sourceText.length > MAX_BATCH_CHARS) {
+    if (current.length && (current.length >= MAX_BATCH_BLOCKS || chars + block.sourceText.length > MAX_BATCH_CHARS)) {
       batches.push(current);
       current = [];
       chars = 0;
@@ -359,6 +399,13 @@ function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][
   }
   if (current.length) batches.push(current);
   return batches;
+}
+
+function orderBatchesByPriority(batches: TranslationBlockInput[][], priorityBlockId?: string): TranslationBlockInput[][] {
+  if (!priorityBlockId || batches.length <= 1) return batches;
+  const idx = batches.findIndex((b) => b.some((x) => x.blockId === priorityBlockId));
+  if (idx <= 0) return batches;
+  return [...batches.slice(idx), ...batches.slice(0, idx)];
 }
 
 function buildBatchContext(
@@ -376,67 +423,133 @@ function buildBatchContext(
   return context;
 }
 
-const buildStandardPreamble = (args: TranslateBatchArgs, texts: string[]) => [
-  `Target language: ${args.targetLanguage}.`,
-  buildGlossaryPrompt(filterRelevantGlossary(args.glossaryEntries, texts)),
-];
+const isSimplifiedChinese = (lang: string) => /chinese|中文|简体/i.test(lang) && !/traditional|繁體|繁体/i.test(lang);
 
-const chatRequest = (system: string[], instruction: string, items: object[], context?: TranslationContextBlock[]): ChatRequest => ({
-  system: system.filter(Boolean).join("\n\n"),
-  user: JSON.stringify({ instruction, ...(context?.length && { context }), items }),
-});
+function deterministicGuard(text: string): string {
+  return text
+    .replace(/「/g, "“").replace(/」/g, "”")
+    .replace(/『/g, "“").replace(/』/g, "”")
+    .replace(/──/g, "——")
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .trim();
+}
 
-function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
-  return chatRequest(
-    [args.prompt, ...buildStandardPreamble(args, args.blocks.map((b) => b.sourceText))],
-    "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
-    args.blocks, args.contextBlocks,
-  );
+function formatDossierSection(dossier: BookDossier | undefined, glossaryEntries: GlossaryEntry[], texts: string[]): string {
+  const sections: string[] = [];
+  if (dossier) {
+    const pinnedSources = new Set(glossaryEntries.filter((e) => (e.status ?? "confirmed") !== "dismissed").map((e) => e.sourceTerm.toLowerCase()));
+    const dossierTerms = dossier.terms.filter((t) => !pinnedSources.has(t.source.toLowerCase()));
+    if (dossier.voice) sections.push(`Book Voice & Register: ${dossier.voice}`);
+    if (dossierTerms.length) {
+      sections.push("Book Terminology (use verbatim):\n" + dossierTerms.map((t) => `- ${t.source} => ${t.target}`).join("\n"));
+    }
+    if (dossier.rules.length) {
+      sections.push("Book Editorial Rules:\n" + dossier.rules.map((r) => `- ${r}`).join("\n"));
+    }
+  }
+  const glossary = buildGlossaryPrompt(filterRelevantGlossary(glossaryEntries, texts));
+  if (glossary) sections.push(glossary);
+  return sections.join("\n\n");
+}
+
+function formatContextBlock(contextBlocks?: TranslationContextBlock[]): string {
+  if (!contextBlocks?.length) return "";
+  const lines = contextBlocks.map((c) => `SRC: ${c.sourceText}${c.translatedText ? `\nTRN: ${c.translatedText}` : ""}`);
+  return `[CONTEXT]\n${lines.join("\n---\n")}\n\n`;
+}
+
+function customPromptNote(prompt: string): string {
+  return prompt.trim() && prompt.trim() !== DEFAULT_PROMPT.trim() ? `\n\nAdditional user instructions:\n${prompt.trim()}` : "";
+}
+
+function buildDossierSystemPrompt(targetLanguage: string): string {
+  return `You are a chief editor at a premier publishing house preparing a one-time Book Translation Dossier for a ${targetLanguage} literary translation.
+
+Given the book's metadata (title, author, source language) and an opening excerpt, return valid JSON ONLY:
+{
+  "voice": "2 concise sentences specifying genre, historical era, setting, narrative/dialogue voice, and exact ${targetLanguage} target register",
+  "terms": [{"source": "exact source term or name", "target": "canonical published ${targetLanguage} rendering"}],
+  "rules": ["3 concise book-specific editorial rules (name transliteration origin, slang era, motif/callback handling)"]
+}
+
+Use established authoritative ${targetLanguage} translations for well-known works, historical figures, places, botanical/medical terms, and fantasy/sci-fi series. Include 8 to 20 high-value terms appearing in the excerpt.`;
+}
+
+function buildPass1Request(args: TranslateBatchArgs): ChatRequest {
+  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, args.blocks.map((b) => b.sourceText));
+  const numberedSrc = args.blocks.map((b, i) => `[${i + 1}] ${b.sourceText}`).join("\n\n");
+  const system = `You are a meticulous bilingual translator producing a faithful Pass 1 ${args.targetLanguage} translation from numbered paragraphs.
+
+Rules:
+- Translate EVERY numbered paragraph [1]..[N] faithfully. Preserve every fact, concrete detail, color, action, hearsay/hedge marker, unfinished trailing ellipsis, and emotional temperature. Never add, drop, complete, or explain.
+- Honor the Book Voice, Book Terminology, and Fixed Glossary verbatim and consistently.
+- When a paragraph quotes or echoes a phrase from an earlier paragraph or [CONTEXT], repeat the exact same ${args.targetLanguage} wording.
+- Reproduce internal line breaks within a paragraph if present.${customPromptNote(args.prompt)}
+
+Output ONLY the translated numbered paragraphs in exact order ([1] ..., [2] ...). No commentary, no markdown fences.`;
+  return {
+    system,
+    user: `${dossierBlock ? `${dossierBlock}\n\n` : ""}${formatContextBlock(args.contextBlocks)}[TRANSLATE]\n${numberedSrc}`,
+  };
+}
+
+function buildPass2Request(args: TranslateBatchArgs, draft: TranslationBatchResult[]): ChatRequest {
+  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, args.blocks.map((b) => b.sourceText));
+  const numberedSrc = args.blocks.map((b, i) => `[${i + 1}] ${b.sourceText}`).join("\n\n");
+  const numberedDraft = draft.map((d, i) => `[${i + 1}] ${d.translatedText}`).join("\n\n");
+  const zhPunct = isSimplifiedChinese(args.targetLanguage)
+    ? " Follow standard Simplified Chinese publishing punctuation: complete declarative sentences inside dialogue quotes must end with “。” before the closing ” (restore it when translating from Japanese unless the line ends with ？, ！, ……, or ——)."
+    : "";
+  const system = `You are a chief literary editor performing the final prose polish on a faithful Pass 1 ${args.targetLanguage} translation.
+
+Rewrite EVERY paragraph that reads even slightly like a translation into effortless, natural, publication-grade ${args.targetLanguage} prose matching the exact register in the Book Voice & Register:
+- Eliminate source-language syntax calques: break stacked pre-nominal modifiers, clunky passives, inanimate plural pronouns, dangling post-quote verbs, repetitive mechanical structures, raw foreign borrowings, and literal idioms with wrong cultural overtones.
+- Keep dialogue crisp, spoken, and in character; keep narration rhythmic and idiomatic.
+
+STRICT RESTRAINT GUARDRAIL:
+- Recast grammar and idiom freely for natural ${args.targetLanguage}, but NEVER add adjectives, dramatic idioms, or emotional intensification the source does not have.
+- NEVER drop concrete details (colors, actions, modifiers, hearsay markers), NEVER finish trailing ellipses, NEVER alter any locked term in the Book Terminology or Fixed Glossary, and NEVER break verbatim cross-paragraph echoes.
+- Keep exact internal line breaks per paragraph.${zhPunct}${customPromptNote(args.prompt)}
+
+Output ONLY the final numbered paragraphs [1]..[N] in exact order. No commentary, no markdown fences.`;
+  return {
+    system,
+    user: `${dossierBlock ? `${dossierBlock}\n\n` : ""}${formatContextBlock(args.contextBlocks)}[SOURCE]\n${numberedSrc}\n\n[DRAFT]\n${numberedDraft}`,
+  };
+}
+
+function parseAnchored(raw: string, blocks: TranslationBlockInput[]): TranslationBatchResult[] {
+  const cleaned = raw.replace(/^```[^\n]*\n|\n```$/g, "").trim();
+  const out = new Array<string>(blocks.length).fill("");
+  const re = /(?:^|\n)\[(\d+)\]\s*([\s\S]*?)(?=(?:\n\[\d+\]\s)|$)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(cleaned)) !== null) {
+    const idx = Number(m[1]) - 1;
+    if (idx >= 0 && idx < blocks.length) out[idx] = m[2].trim();
+  }
+  return blocks.map((b, i) => ({ blockId: b.blockId, translatedText: out[i] }));
 }
 
 const REFLECTION_INSTRUCTIONS = `You are a bilingual editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
 
-Each item gives you a source text and the draft translation of it. Report only defects you can point at:
-- meaning the draft adds, drops, weakens, or sharpens — anything the source does not say, and anything it says that the draft does not
-- a term rendered against the glossary, or differently from how the same term was rendered a line earlier
-- register that has drifted: speech made bookish, a hedge made firm, a mild word made emphatic, a trailing-off finished
-- length and shape that have been filled out — a subject, a connective, or a closing verb supplied where the source left it out
-- wording a reader of the target language would trip over, where fixing it costs nothing in fidelity
-- line breaks inside the block that no longer match the source
+Report only defects you can point at:
+- meaning added, dropped, weakened, or sharpened
+- a term rendered against the glossary or book terminology
+- register drift or translationese that costs nothing in fidelity to fix
+- line breaks that no longer match the source
 
-Quote the words at issue and say what to do about them. One suggestion per defect, each one actable on its own.
-
-Say nothing about matters of taste. A rendering that is faithful and reads naturally needs no suggestion: give that block an empty list, or leave it out. Never suggest adding explanation, annotation, a gloss, or an alternative reading — the draft is read beside the source by someone who wants the source.`;
-
-const REFLECTION_OUTPUT = `Output:
-- Return valid JSON only, shaped {"items":[{"blockId":"...","suggestions":["..."]}]}.
-- Use each blockId exactly as given.
-- Include only the blocks you have something to say about.
-- No commentary and no markdown fences. This output shape replaces any other described above.`;
+Quote the words at issue and give one concrete fix per defect. Return valid JSON only: {"items":[{"blockId":"...","suggestions":["..."]}]}.`;
 
 function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatchResult[]): ChatRequest {
   const sources = new Map(args.blocks.map((b) => [b.blockId, b.sourceText]));
   const items = draft.map((i) => ({ blockId: i.blockId, sourceText: sources.get(i.blockId) ?? "", draftTranslation: i.translatedText }));
-  const system = [
-    REFLECTION_INSTRUCTIONS,
-    ...buildStandardPreamble(args, items.map((i) => i.sourceText)),
-    "The draft was written to the instructions below. Judge it against them; they are not your own task.",
-    args.prompt, REFLECTION_OUTPUT,
-  ];
-  return chatRequest(
-    system,
-    "Review every entry in 'items'. Any 'context' entries are the blocks immediately before this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
-    items, args.contextBlocks,
-  );
+  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, items.map((i) => i.sourceText));
+  return {
+    system: [REFLECTION_INSTRUCTIONS, `Target language: ${args.targetLanguage}.`, dossierBlock].filter(Boolean).join("\n\n"),
+    user: JSON.stringify({ instruction: "Review every entry in 'items'.", ...(args.contextBlocks?.length && { context: args.contextBlocks }), items }),
+    json: true,
+  };
 }
-
-const IMPROVEMENT_INSTRUCTIONS = `You are producing the final version of a draft translation you already have. Each item gives you the source, the draft, and an editor's suggestions about it.
-
-Apply the suggestions that are right. Where one would take the translation further from the source, or asks for something the source does not say, ignore it and keep the draft as it stands: the editor read quickly and can be wrong, and the rules above outrank anything suggested here.
-
-Change only what a suggestion touches. A sentence no suggestion mentions comes back word for word as the draft has it. This is a revision, not a retranslation, and a fresh rendering of a line nobody complained about is a regression.
-
-Return the full final text of every block you are given, not only the parts you changed.`;
 
 function buildImprovementRequest(
   args: TranslateBatchArgs, draft: TranslationBatchResult[], suggestions: BlockSuggestions[],
@@ -448,13 +561,18 @@ function buildImprovementRequest(
     blockId: b.blockId, kind: b.kind, sourceText: b.sourceText,
     draftTranslation: drafted.get(b.blockId) ?? "", suggestions: notes.get(b.blockId) ?? [],
   }));
+  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, items.map((i) => i.sourceText));
   return {
     blocks,
-    chat: chatRequest(
-      [args.prompt, ...buildStandardPreamble(args, items.map((i) => i.sourceText)), IMPROVEMENT_INSTRUCTIONS],
-      "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never revise them and never include them in the output.",
-      items, args.contextBlocks,
-    ),
+    chat: {
+      system: [
+        `Apply the editor's suggestions that genuinely fix meaning, register, or translationese without adding facts or inflating emotion. Return valid JSON only: {"items":[{"blockId":"...","translatedText":"..."}]}.`,
+        `Target language: ${args.targetLanguage}.`,
+        dossierBlock,
+      ].filter(Boolean).join("\n\n"),
+      user: JSON.stringify({ instruction: "Revise every entry in 'items'.", ...(args.contextBlocks?.length && { context: args.contextBlocks }), items }),
+      json: true,
+    },
   };
 }
 
@@ -487,8 +605,32 @@ function parseModelJson(rawText: string, requestedBlocks: TranslationBlockInput[
     .map((i) => ({ blockId: i.blockId, translatedText: i.translatedText ?? "" }));
 }
 
+function cancelledJob(job: TranslationJobRecord): TranslationJobRecord {
+  return { ...job, status: "cancelled", lastError: "Translation cancelled.", updatedAt: nowIso() };
+}
+
+function retryDelayMs(response: Response, attempt: number): number {
+  const retryAfter = response.headers.get("retry-after");
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(30_000, seconds * 1000);
+    const when = Date.parse(retryAfter);
+    if (!Number.isNaN(when)) return Math.min(30_000, Math.max(0, when - Date.now()));
+  }
+  return Math.min(16_000, 1000 * 2 ** (attempt - 1));
+}
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(new DOMException("The operation was aborted.", "AbortError")); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export function toSnapshot(
-  job: TranslationJobRecord, live?: { streamText?: string; phase?: TranslationBatchPhase },
+  job: TranslationJobRecord, live?: { phase?: TranslationBatchPhase },
 ): TranslationProgressSnapshot {
   const { totalBatches, completedBatches, totalBlocks, completedBlocks, failedBlocks, activeBatchIndex, status, lastError } = job;
   return { totalBatches, completedBatches, totalBlocks, completedBlocks, failedBlocks, activeBatchIndex, status, lastError, ...live };

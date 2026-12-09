@@ -1,4 +1,5 @@
 export type ThemeId = "paper" | "night" | "forest";
+export type ReadingMode = "bilingual" | "source-focus" | "target-focus";
 export type BlockKind = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "blockquote" | "pre" | "img" | "hr" | "table" | "figure" | "generic";
 export type GlossaryScope = "global" | "book";
 export type TermStatus = "confirmed" | "proposed" | "dismissed";
@@ -20,10 +21,18 @@ export interface NormalizedBlock {
   sentenceIds?: string[]; meta?: { src: string; alt?: string };
 }
 
+export interface BookDossier {
+  voice: string;
+  terms: { source: string; target: string }[];
+  rules: string[];
+  targetLanguage: string;
+  updatedAt: string;
+}
+
 export interface BookRecord {
   id: string; fileName: string; fileSize: number; fileBlob: Blob;
   title: string; author: string; language?: string; coverDataUrl?: string;
-  toc: TocItem[]; createdAt: string; updatedAt: string;
+  toc: TocItem[]; dossier?: BookDossier; createdAt: string; updatedAt: string;
 }
 
 export interface ChapterRecord {
@@ -52,7 +61,8 @@ export interface BookEntityAnalysisRecord {
 export interface AppSettings {
   id: "global";
   fontFamily: string; fontSize: number; lineHeight: number; pagePadding: number; theme: ThemeId;
-  targetLanguage: string; baseUrl: string; apiKey: string; model: string; prompt: string;
+  readingMode?: ReadingMode;
+  targetLanguage: string; baseUrl: string; apiKey: string; model: string; dossierModel?: string; prompt: string;
   refineTranslation?: boolean; updatedAt: string;
 }
 
@@ -72,7 +82,7 @@ export interface TranslationSegmentRecord extends StoredTranslation {
 }
 
 export interface TranslationProgressSnapshot extends TranslationProgress {
-  streamText?: string; phase?: TranslationBatchPhase;
+  phase?: TranslationBatchPhase;
 }
 
 export interface TranslationBatchUpdate {
@@ -110,6 +120,7 @@ Output:
 export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
   fontFamily: '"Lora", Georgia, serif', fontSize: 18, lineHeight: 1.75, pagePadding: 24, theme: "paper",
+  readingMode: "bilingual",
   targetLanguage: "Chinese (Simplified)", baseUrl: "https://api.openai.com/v1", apiKey: "",
-  model: "gpt-4.1-mini", prompt: DEFAULT_PROMPT, refineTranslation: true, updatedAt: new Date(0).toISOString(),
+  model: "gpt-4.1-mini", dossierModel: "", prompt: DEFAULT_PROMPT, refineTranslation: true, updatedAt: new Date(0).toISOString(),
 };
