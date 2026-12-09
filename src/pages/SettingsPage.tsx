@@ -32,7 +32,6 @@ const TEXT_INPUTS = [
   { field: "baseUrl", id: "base-url", label: "Base URL", cls: "input fig" },
   { field: "apiKey", id: "api-key", label: "API key", cls: "input fig", type: "password", action: true },
   { field: "model", id: "model", label: "Model", cls: "input fig" },
-  { field: "refineModel", id: "refine-model", label: "Review model", cls: "input fig", placeholder: "Same as Model" },
 ] as const;
 const translationAdapter = new TranslationAdapter();
 
@@ -52,8 +51,8 @@ export function SettingsPage() {
   }, [glossaryRepository, settings.targetLanguage]);
   useEffect(() => { setVerifiedAt(null); }, [draft.baseUrl, draft.apiKey, draft.model]);
 
-  const textField = (field: "targetLanguage" | "baseUrl" | "apiKey" | "model" | "refineModel" | "fontFamily" | "prompt") => ({
-    value: draft[field] ?? "",
+  const textField = (field: "targetLanguage" | "baseUrl" | "apiKey" | "model" | "fontFamily" | "prompt") => ({
+    value: draft[field],
     onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       setDraft(cur => ({ ...cur, [field]: e.target.value })),
   });
