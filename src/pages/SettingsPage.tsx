@@ -1,54 +1,38 @@
-import { SegmentedControl } from "../components/SegmentedControl";
-import { RuleHeading } from "../components/RuleHeading";
-import { useAsyncEffect } from "../app/useAsyncEffect";
 import { Fragment, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { DEFAULT_PROMPT, DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
 import { useAppContext } from "../app/AppContext";
+import { useAsyncEffect } from "../app/useAsyncEffect";
+import { DEFAULT_PROMPT, DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
+import { RuleHeading } from "../components/RuleHeading";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
 import { TranslationAdapter } from "../services/translation";
 
-/**
- * Faces for the source column, which is the Latin one — a CJK source is set in
- * a face chosen by its own language and none of this reaches it.
- *
- * Each was checked for actually being installed rather than assumed: the list
- * used to offer IBM Plex Sans, which is not on macOS, so choosing it changed
- * the page to Trebuchet MS and looked like the setting was broken. Every entry
- * still carries a fallback chain for the machines where the first name is
- * missing.
- */
-const FONT_OPTIONS: { value: string; label: string }[] = [
-  { value: '"Lora", Georgia, serif', label: "Lora — book serif" },
-  { value: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif', label: "Iowan Old Style" },
-  { value: '"Charter", "Bitstream Charter", Georgia, serif', label: "Charter" },
-  { value: '"Hoefler Text", "Baskerville Old Face", Garamond, serif', label: "Hoefler Text" },
-  { value: '"Athelas", "Palatino", "Palatino Linotype", serif', label: "Athelas" },
-  { value: '"Palatino", "Palatino Linotype", "Book Antiqua", serif', label: "Palatino" },
-  { value: '"Baskerville", "Times New Roman", serif', label: "Baskerville" },
-  { value: 'Georgia, "Times New Roman", serif', label: "Georgia" },
-  { value: '"Avenir Next", "Segoe UI", sans-serif', label: "Avenir Next — sans" },
-  { value: '"Optima", "Segoe UI", "Helvetica Neue", sans-serif', label: "Optima — sans" },
-  { value: '"Seravek", "Segoe UI", "Helvetica Neue", sans-serif', label: "Seravek — sans" },
-];
-
-const THEMES: { value: ThemeId; label: string }[] = [
-  { value: "paper", label: "Paper" },
-  { value: "night", label: "Night" },
-  { value: "forest", label: "Forest" },
-];
-
-/** Two states, shown the way the theme is: a switch would be the odd control out. */
-const REVIEW_CHOICES: { value: boolean; label: string }[] = [
-  { value: true, label: "On" },
-  { value: false, label: "Off" },
-];
-
+const FONT_OPTIONS = [
+  ['"Lora", Georgia, serif', "Lora — book serif"],
+  ['"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif', "Iowan Old Style"],
+  ['"Charter", "Bitstream Charter", Georgia, serif', "Charter"],
+  ['"Hoefler Text", "Baskerville Old Face", Garamond, serif', "Hoefler Text"],
+  ['"Athelas", "Palatino", "Palatino Linotype", serif', "Athelas"],
+  ['"Palatino", "Palatino Linotype", "Book Antiqua", serif', "Palatino"],
+  ['"Baskerville", "Times New Roman", serif', "Baskerville"],
+  ['Georgia, "Times New Roman", serif', "Georgia"],
+  ['"Avenir Next", "Segoe UI", sans-serif', "Avenir Next — sans"],
+  ['"Optima", "Segoe UI", "Helvetica Neue", sans-serif', "Optima — sans"],
+  ['"Seravek", "Segoe UI", "Helvetica Neue", sans-serif', "Seravek — sans"],
+] as const;
+const THEMES: { value: ThemeId; label: string }[] = [{ value: "paper", label: "Paper" }, { value: "night", label: "Night" }, { value: "forest", label: "Forest" }];
+const REVIEW_CHOICES = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const READING_RANGES = [
   { field: "fontSize", label: "Text size", id: "text-size", min: 14, max: 28, step: undefined },
   { field: "lineHeight", label: "Line height", id: "line-height", min: 1.3, max: 2.2, step: 0.05 },
   { field: "pagePadding", label: "Page margins", id: "page-margins", min: 8, max: 56, step: 2 },
 ] as const;
-
+const TEXT_INPUTS = [
+  { field: "targetLanguage", id: "target-language", label: "Target language", cls: "input", placeholder: "Chinese (Simplified)" },
+  { field: "baseUrl", id: "base-url", label: "Base URL", cls: "input fig" },
+  { field: "apiKey", id: "api-key", label: "API key", cls: "input fig", type: "password", action: true },
+  { field: "model", id: "model", label: "Model", cls: "input fig" },
+] as const;
 const translationAdapter = new TranslationAdapter();
 
 export function SettingsPage() {
@@ -59,181 +43,109 @@ export function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [verifiedAt, setVerifiedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // Settings saved before the review existed have no value here, and are on.
-  const reviewOn = draft.refineTranslation !== false;
 
-  useEffect(() => {
-    setDraft(settings);
-  }, [settings]);
-
-  // Reloads when the target language changes: the wording is language-specific,
-  // so the textarea always shows the entries for the language in effect.
+  useEffect(() => { setDraft(settings); }, [settings]);
   useAsyncEffect(async signal => {
     const entries = await glossaryRepository.listGlobalEntries(settings.targetLanguage);
-    if (signal.aborted) return;
-    setGlobalGlossaryText(serializeGlossaryText(entries));
+    if (!signal.aborted) setGlobalGlossaryText(serializeGlossaryText(entries));
   }, [glossaryRepository, settings.targetLanguage]);
+  useEffect(() => { setVerifiedAt(null); }, [draft.baseUrl, draft.apiKey, draft.model]);
 
-  // A verification is about one set of credentials; changing any of them
-  // retires it rather than leaving a stale reassurance on screen.
-  useEffect(() => {
-    setVerifiedAt(null);
-  }, [draft.baseUrl, draft.apiKey, draft.model]);
+  const textField = (field: "targetLanguage" | "baseUrl" | "apiKey" | "model" | "fontFamily" | "prompt") => ({
+    value: draft[field],
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      setDraft(cur => ({ ...cur, [field]: e.target.value })),
+  });
 
-  function textField(field: "targetLanguage" | "baseUrl" | "apiKey" | "model" | "fontFamily" | "prompt") {
-    return {
-      value: draft[field],
-      onChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
-        const value = event.target.value;
-        setDraft(current => ({ ...current, [field]: value }));
-      },
-    };
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    setSaving(true);
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setSaving(true);
     try {
-      await saveSettings({
-        ...draft,
-        updatedAt: new Date().toISOString(),
-      });
-      // Stamped with the language the textarea was loaded under, not the one
-      // being switched to in this same submit.
+      const now = new Date().toISOString();
+      await saveSettings({ ...draft, updatedAt: now });
       await glossaryRepository.replaceEntries(
         "global",
-        createGlossaryEntries({
-          lines: parseGlossaryText(globalGlossaryText),
-          scope: "global",
-          targetLanguage: settings.targetLanguage,
-          now: new Date().toISOString(),
-        }),
+        createGlossaryEntries({ lines: parseGlossaryText(globalGlossaryText), scope: "global", targetLanguage: settings.targetLanguage, now }),
         settings.targetLanguage,
       );
       setMessage("Settings saved locally.");
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   }
 
-  async function handleTestConnection(): Promise<void> {
-    setTesting(true);
-    setMessage(null);
+  async function handleTestConnection() {
+    setTesting(true); setMessage(null);
     try {
       const result = await translationAdapter.testConnection(draft);
-      setVerifiedAt(Date.now());
-      setMessage(result.message);
-    } catch (testError) {
-      setVerifiedAt(null);
-      setMessage(testError instanceof Error ? testError.message : "Connection test failed.");
-    } finally {
-      setTesting(false);
-    }
+      setVerifiedAt(Date.now()); setMessage(result.message);
+    } catch (err) {
+      setVerifiedAt(null); setMessage(err instanceof Error ? err.message : "Connection test failed.");
+    } finally { setTesting(false); }
   }
 
+  const verifiedMins = verifiedAt ? Math.round((Date.now() - verifiedAt) / 60_000) : 0;
+
   return (
-    <form className="settings-form" onSubmit={(event) => void handleSubmit(event)}>
+    <form className="settings-form" onSubmit={e => void handleSubmit(e)}>
       <div className="settings-column">
         <div>
           <h2 className="section-title">Settings</h2>
-          <p className="settings-hint">
-            Credentials are stored in this browser only. Direct calls need the API to allow CORS.
-          </p>
+          <p className="settings-hint">Credentials are stored in this browser only. Direct calls need the API to allow CORS.</p>
         </div>
 
         <section className="settings-section">
           <RuleHeading>Reading</RuleHeading>
           <div className="settings-fields">
             <label htmlFor="reading-typeface">Reading typeface</label>
-            <select
-              id="reading-typeface"
-              className="select"
-              {...textField("fontFamily")}
-            >
-              {FONT_OPTIONS.map((font) => (
-                <option key={font.value} value={font.value}>
-                  {font.label}
-                </option>
-              ))}
-              {FONT_OPTIONS.every((font) => font.value !== draft.fontFamily) ? (
-                <option value={draft.fontFamily}>{draft.fontFamily}</option>
-              ) : null}
+            <select id="reading-typeface" className="select" {...textField("fontFamily")}>
+              {FONT_OPTIONS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+              {FONT_OPTIONS.every(([val]) => val !== draft.fontFamily) && <option value={draft.fontFamily}>{draft.fontFamily}</option>}
             </select>
 
-            {READING_RANGES.map(({ field, label, id, min, max, step }) => (
-              <Fragment key={field}>
-                <label htmlFor={id}>{label}</label>
-                <div className="range-field">
-                  <input
-                    id={id} type="range" min={min} max={max} step={step}
-                    value={draft[field]} style={rangeFill(draft[field], min, max)}
-                    onChange={event => {
-                      const value = Number(event.target.value) || DEFAULT_SETTINGS[field];
-                      setDraft(current => ({ ...current, [field]: value }));
-                    }}
-                  />
-                  <span className="fig range-value">
-                    {field === "lineHeight" ? draft[field].toFixed(2) : `${draft[field]} px`}
-                  </span>
-                </div>
-              </Fragment>
-            ))}
+            {READING_RANGES.map(({ field, label, id, min, max, step }) => {
+              const pct = Math.min(100, Math.max(0, ((draft[field] - min) / (max - min)) * 100));
+              return (
+                <Fragment key={field}>
+                  <label htmlFor={id}>{label}</label>
+                  <div className="range-field">
+                    <input
+                      id={id} type="range" min={min} max={max} step={step} value={draft[field]}
+                      style={{ background: `linear-gradient(to right, var(--accent) 0 ${pct}%, var(--panel-border) ${pct}% 100%)` }}
+                      onChange={e => setDraft(cur => ({ ...cur, [field]: Number(e.target.value) || DEFAULT_SETTINGS[field] }))}
+                    />
+                    <span className="fig range-value">
+                      {field === "lineHeight" ? draft[field].toFixed(2) : `${draft[field]} px`}
+                    </span>
+                  </div>
+                </Fragment>
+              );
+            })}
             <span>Theme</span>
-            <SegmentedControl
-              label="Theme" name="theme" options={THEMES} value={draft.theme}
-              onChange={theme => setDraft(current => ({ ...current, theme }))}
-            />
+            <SegmentedControl label="Theme" name="theme" options={THEMES} value={draft.theme}
+              onChange={theme => setDraft(cur => ({ ...cur, theme }))} />
           </div>
         </section>
 
         <section className="settings-section">
           <RuleHeading>Translation</RuleHeading>
           <div className="settings-fields">
-            <label htmlFor="target-language">Target language</label>
-            <input
-              id="target-language"
-              className="input"
-              {...textField("targetLanguage")}
-              placeholder="Chinese (Simplified)"
-            />
-
-            <label htmlFor="base-url">Base URL</label>
-            <input
-              id="base-url"
-              className="input fig"
-              {...textField("baseUrl")}
-            />
-
-            <label htmlFor="api-key">API key</label>
-            <div className="input-with-action">
-              <input
-                id="api-key"
-                className="input fig"
-                type="password"
-                {...textField("apiKey")}
-              />
-              <button
-                className="button secondary"
-                type="button"
-                onClick={() => void handleTestConnection()}
-                disabled={testing}
-              >
-                {testing ? "Testing…" : "Test"}
-              </button>
-            </div>
-
-            <label htmlFor="model">Model</label>
-            <input
-              id="model"
-              className="input fig"
-              {...textField("model")}
-            />
-
+            {TEXT_INPUTS.map(f => {
+              const input = <input id={f.id} className={f.cls} type={"type" in f ? f.type : undefined} placeholder={"placeholder" in f ? f.placeholder : undefined} {...textField(f.field)} />;
+              return (
+                <Fragment key={f.field}>
+                  <label htmlFor={f.id}>{f.label}</label>
+                  {"action" in f ? (
+                    <div className="input-with-action">
+                      {input}
+                      <button className="button secondary" type="button" onClick={() => void handleTestConnection()} disabled={testing}>
+                        {testing ? "Testing…" : "Test"}
+                      </button>
+                    </div>
+                  ) : input}
+                </Fragment>
+              );
+            })}
             <span>Review pass</span>
-            <SegmentedControl
-              label="Review pass" name="refine-translation" options={REVIEW_CHOICES} value={reviewOn}
-              onChange={refineTranslation => setDraft(current => ({ ...current, refineTranslation }))}
-            />
+            <SegmentedControl label="Review pass" name="refine-translation" options={REVIEW_CHOICES}
+              value={draft.refineTranslation !== false} onChange={refineTranslation => setDraft(cur => ({ ...cur, refineTranslation }))} />
           </div>
 
           <p className="settings-hint">
@@ -242,72 +154,45 @@ export function SettingsPage() {
             wrong and still go by. Costs about three times the requests and the time. To put one line in
             front of the reviewer on its own, use Review line in the reader.
           </p>
-
-          {verifiedAt ? (
-            <div className="verified-line">Connection verified {relativeMinutes(verifiedAt)}</div>
-          ) : null}
-          {message ? <p className="settings-hint">{message}</p> : null}
+          {verifiedAt && (
+            <div className="verified-line">
+              Connection verified {verifiedMins < 1 ? "just now" : `${verifiedMins} minute${verifiedMins === 1 ? "" : "s"} ago`}
+            </div>
+          )}
+          {message && <p className="settings-hint">{message}</p>}
         </section>
 
         <section className="settings-section">
           <RuleHeading>Prompt &amp; glossary</RuleHeading>
-
           <div className="field">
             <div className="field-header">
               <label htmlFor="translation-prompt">Translation prompt</label>
-              {draft.prompt !== DEFAULT_PROMPT ? (
-                <button
-                  className="button ghost"
-                  type="button"
-                  onClick={() => setDraft((current) => ({ ...current, prompt: DEFAULT_PROMPT }))}
-                >
-                  Reset prompt
-                </button>
-              ) : null}
+              {draft.prompt !== DEFAULT_PROMPT && (
+                <button className="button ghost" type="button" onClick={() => setDraft(cur => ({ ...cur, prompt: DEFAULT_PROMPT }))}>Reset prompt</button>
+              )}
             </div>
-            <textarea
-              id="translation-prompt"
-              className="textarea"
-              {...textField("prompt")}
-            />
+            <textarea id="translation-prompt" className="textarea" {...textField("prompt")} />
           </div>
-
           <label className="field">
-            <span>
-              Global glossary — one entry per line, <span className="fig">source = target | note</span>
-            </span>
-            <textarea
-              className="textarea glossary-textarea"
-              value={globalGlossaryText}
-              onChange={(event) => setGlobalGlossaryText(event.target.value)}
-              placeholder={"Kaladin = 卡拉丁\nShallan = 莎兰\nBridge Four = 桥四 | 团队名"}
-            />
+            <span>Global glossary — one entry per line, <span className="fig">source = target | note</span></span>
+            <textarea className="textarea glossary-textarea" value={globalGlossaryText} onChange={e => setGlobalGlossaryText(e.target.value)}
+              placeholder={"Kaladin = 卡拉丁\nShallan = 莎兰\nBridge Four = 桥四 | 团队名"} />
           </label>
-
           <p className="settings-hint">A book's own terms override these.</p>
         </section>
 
         <div className="settings-actions">
-          <button className="button" type="submit" disabled={saving}>
-            {saving ? "Saving…" : "Save settings"}
-          </button>
-          <button className="button ghost" type="button" onClick={() => setDraft(DEFAULT_SETTINGS)}>
-            Reset to defaults
-          </button>
+          <button className="button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
+          <button className="button ghost" type="button" onClick={() => setDraft(DEFAULT_SETTINGS)}>Reset to defaults</button>
         </div>
       </div>
 
       <aside className="settings-preview">
         <RuleHeading>Preview</RuleHeading>
-        <div
-          className={`preview-plate theme-${draft.theme}`}
-          style={{
-            fontFamily: draft.fontFamily,
-            fontSize: `${draft.fontSize}px`,
-            lineHeight: String(draft.lineHeight),
-            paddingInline: `${draft.pagePadding}px`,
-          }}
-        >
+        <div className={`preview-plate theme-${draft.theme}`} style={{
+          fontFamily: draft.fontFamily, fontSize: `${draft.fontSize}px`,
+          lineHeight: String(draft.lineHeight), paddingInline: `${draft.pagePadding}px`,
+        }}>
           <div className="kicker muted">Chapter preview</div>
           <h3>The Shattered Plains</h3>
           <p>
@@ -321,20 +206,4 @@ export function SettingsPage() {
       </aside>
     </form>
   );
-}
-
-/** The track is a hairline; the read portion of it is the accent. */
-function rangeFill(value: number, min: number, max: number): { background: string } {
-  const percent = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
-  return {
-    background: `linear-gradient(to right, var(--accent) 0 ${percent}%, var(--panel-border) ${percent}% 100%)`,
-  };
-}
-
-function relativeMinutes(at: number): string {
-  const minutes = Math.round((Date.now() - at) / 60_000);
-  if (minutes < 1) {
-    return "just now";
-  }
-  return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
 }

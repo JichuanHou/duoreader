@@ -1,90 +1,53 @@
 import { responseText, extractStructuredPayload, postChat, type ModelConnection } from "./modelApi";
-import type {
-  BookEntityAnalysisRecord,
-  BookEntityCategory,
-  BookEntityRecord,
-  ChapterRecord,
-} from "../app/types";
+import type { BookEntityAnalysisRecord, BookEntityCategory, BookEntityRecord, ChapterRecord } from "../app/types";
 import { BookEntityAnalysisRepository, GlossaryRepository } from "../storage/repositories";
 import { createTermEntry } from "./glossary";
 import { lookupAuthoritativeTerms } from "./wikidata";
 import { nowIso } from "./utils";
 
 interface AnalyzeChapterArgs extends ModelConnection {
-  bookId: string;
-  chapter: ChapterRecord;
-  targetLanguage: string;
-  signal?: AbortSignal;
-  /** Scans again even if this chapter was already done. */
-  force?: boolean;
+  bookId: string; chapter: ChapterRecord; targetLanguage: string; signal?: AbortSignal; force?: boolean;
 }
-
 interface RawEntityCandidate {
-  sourceTerm?: string;
-  targetTerm?: string;
-  category?: string;
-  summary?: string;
-  aliases?: string[];
+  sourceTerm?: string; targetTerm?: string; category?: string; summary?: string; aliases?: string[];
 }
 
 const MAX_CHAPTER_CHARS = 7000;
-/**
- * Two budgets rather than one, asked for in a single request. Sharing a pool
- * made names and vocabulary compete for the same slots, and the loser was
- * whichever the model happened to notice second — while a second request would
- * have sent the whole excerpt twice to avoid it.
- *
- * Vocabulary needs far fewer: new characters keep arriving all book, but the
- * slang a book runs on is nearly all present by the third chapter, and a later
- * chapter re-proposing a word costs one skipped write — mergeProposals leaves
- * anything already ruled on alone.
- */
 const MAX_NAMES_PER_CHAPTER = 14;
 const MAX_VOCABULARY_PER_CHAPTER = 6;
-/** Failed scans in a row before this book stops asking on its own. */
 const MAX_SCAN_FAILURES = 3;
+
+const CATEGORY_ALIASES = new Map<string, BookEntityCategory>([
+  ["person", "person"], ["character", "person"], ["place", "place"], ["location", "place"],
+  ["organization", "organization"], ["group", "organization"], ["faction", "organization"],
+  ["artifact", "artifact"], ["item", "artifact"], ["concept", "concept"], ["term", "concept"],
+  ["vocabulary", "vocabulary"], ["slang", "vocabulary"], ["idiom", "vocabulary"], ["expression", "vocabulary"],
+]);
 
 export class BookEntityAnalyzer {
   private readonly repository = new BookEntityAnalysisRepository();
   private readonly glossaryRepository = new GlossaryRepository();
 
-  /**
-   * Mines a single chapter. Every term it finds is kept: the prompt is trimmed
-   * per batch to the terms that batch actually mentions, so a long list costs
-   * nothing and there is no ranking or cap to explain away a missing name.
-   */
   async analyzeChapter(args: AnalyzeChapterArgs): Promise<BookEntityAnalysisRecord | null> {
-    const id = analysisId(args.bookId, args.targetLanguage, args.model);
+    const { bookId, targetLanguage, model, chapter, force } = args;
+    const id = ["analysis", bookId, targetLanguage.trim().toLowerCase(), model.trim().toLowerCase()].join("::");
     const existing = await this.repository.getAnalysis(args);
-    const { bookId, targetLanguage, model } = args;
     const base = existing ?? { id, bookId, targetLanguage, model, termCount: 0 };
     const scanned = existing?.scannedChapterIds ?? [];
-    if (!args.force && scanned.includes(args.chapter.chapterId)) {
+    if (!force && (scanned.includes(chapter.chapterId) || (existing?.consecutiveFailures ?? 0) >= MAX_SCAN_FAILURES)) {
       return existing ?? null;
     }
 
-    // Three failures in a row is a broken setting, not a run of chapters
-    // without names. Stop spending a request before every translation and
-    // leave the reason on the record; Rescan asks again.
-    if (!args.force && (existing?.consecutiveFailures ?? 0) >= MAX_SCAN_FAILURES) {
-      return existing ?? null;
-    }
+    const text = chapter.blocks.filter((b) => b.translatable && b.sourceText.trim()).map((b) => b.sourceText.trim()).join("\n\n");
+    if (!text.trim()) return existing ?? null;
 
-    const text = args.chapter.blocks
-      .filter((block) => block.translatable && block.sourceText.trim())
-      .map((block) => block.sourceText.trim())
-      .join("\n\n");
-    if (!text.trim()) {
-      return existing ?? null;
-    }
+    const boundary = text.length > MAX_CHAPTER_CHARS ? text.lastIndexOf("\n\n", MAX_CHAPTER_CHARS) : -1;
+    const chunk = (text.length <= MAX_CHAPTER_CHARS ? text : text.slice(0, boundary > Math.floor(MAX_CHAPTER_CHARS * 0.55) ? boundary : MAX_CHAPTER_CHARS)).trim();
 
     let entities: BookEntityRecord[];
     try {
-      entities = await requestEntityChunk({ ...args, chunk: excerpt(text, MAX_CHAPTER_CHARS) });
+      entities = await requestEntityChunk(args, chunk);
     } catch (error) {
-      // Recorded rather than thrown. A scan must not hold up the translation
-      // it runs before, and the caller swallowing the throw was what made a
-      // permanently broken scan look like a book with no names in it.
       const consecutiveFailures = (existing?.consecutiveFailures ?? 0) + 1;
       const detail = error instanceof Error ? error.message : "Unknown error.";
       const message = /[.!?。！？]$/.test(detail) ? detail : `${detail}.`;
@@ -97,85 +60,40 @@ export class BookEntityAnalyzer {
       await this.repository.saveAnalysis(record);
       return record;
     }
-    const written = await this.saveProposals(
-      args.bookId,
-      args.targetLanguage,
-      args.chapter.chapterId,
-      entities,
+
+    const authoritative = await lookupAuthoritativeTerms({
+      terms: entities.filter((e) => e.category !== "vocabulary").map((e) => e.sourceTerm),
+      targetLanguage,
+    });
+    const now = nowIso();
+    const written = await this.glossaryRepository.mergeProposals(
+      entities.map((entity) => {
+        const match = authoritative.get(entity.sourceTerm.trim());
+        return createTermEntry({
+          sourceTerm: entity.sourceTerm,
+          targetTerm: match?.targetTerm ?? entity.targetTerm,
+          alternateTargetTerm: match && match.targetTerm !== entity.targetTerm ? entity.targetTerm : undefined,
+          bookId, targetLanguage, chapterId: chapter.chapterId, status: "proposed",
+          origin: match ? "wikidata" : "scan",
+          note: match?.description || entity.summary || undefined,
+          category: entity.category, aliases: entity.aliases, now,
+        });
+      }),
     );
 
     const record: BookEntityAnalysisRecord = {
-      ...base,
-      status: "completed",
-      termCount: (existing?.termCount ?? 0) + written,
-      scannedChapterIds: Array.from(new Set([...scanned, args.chapter.chapterId])),
-      consecutiveFailures: 0,
-      lastError: undefined,
-      updatedAt: nowIso(),
+      ...base, status: "completed", termCount: (existing?.termCount ?? 0) + written,
+      scannedChapterIds: Array.from(new Set([...scanned, chapter.chapterId])),
+      consecutiveFailures: 0, lastError: undefined, updatedAt: nowIso(),
     };
     await this.repository.saveAnalysis(record);
     return record;
   }
-
-  private async saveProposals(
-    bookId: string,
-    targetLanguage: string,
-    chapterId: string,
-    entities: BookEntityRecord[],
-  ): Promise<number> {
-    // Real people and places have an established rendering; prefer it over the
-    // model's guess. Fictional names miss here and keep the model's version.
-    //
-    // Vocabulary is not asked at all. An encyclopedia has no entry for 推し,
-    // and the lookup answers a near-miss rather than nothing — which here
-    // would overwrite a reading taken from the actual page with the name of
-    // something else entirely.
-    const authoritative = await lookupAuthoritativeTerms({
-      terms: entities
-        .filter((entity) => entity.category !== "vocabulary")
-        .map((entity) => entity.sourceTerm),
-      targetLanguage,
-    });
-
-    const now = nowIso();
-    return this.glossaryRepository.mergeProposals(
-      entities.map((entity) => {
-        const match = authoritative.get(entity.sourceTerm.trim());
-        // Keep the model's reading when the lookup overrules it: it read the
-        // actual page, and only the reader can say which name was meant.
-        const overruled =
-          match && match.targetTerm !== entity.targetTerm ? entity.targetTerm : undefined;
-        return createTermEntry({
-          sourceTerm: entity.sourceTerm,
-          targetTerm: match?.targetTerm ?? entity.targetTerm,
-          alternateTargetTerm: overruled,
-          bookId,
-          targetLanguage,
-          // Scoped to this chapter until the reader rules on it.
-          chapterId,
-          status: "proposed",
-          origin: match ? "wikidata" : "scan",
-          note: match?.description || entity.summary || undefined,
-          category: entity.category,
-          aliases: entity.aliases,
-          now,
-        });
-      }),
-    );
-  }
 }
 
-interface RequestEntityChunkArgs extends ModelConnection {
-  targetLanguage: string;
-  signal?: AbortSignal;
-  chunk: string;
-}
-
-async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEntityRecord[]> {
+async function requestEntityChunk(args: AnalyzeChapterArgs, chunk: string): Promise<BookEntityRecord[]> {
   const response = await postChat(args.baseUrl.replace(/\/$/, ""), args.apiKey, {
-    model: args.model,
-    stream: false,
-    temperature: 0.1,
+    model: args.model, stream: false, temperature: 0.1,
     messages: [
       {
         role: "system",
@@ -194,9 +112,8 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
       {
         role: "user",
         content: JSON.stringify({
-          instruction:
-            "Extract the terms this excerpt must translate consistently: the named entities, and separately the ordinary words whose rendering could otherwise drift.",
-          excerpt: args.chunk,
+          instruction: "Extract the terms this excerpt must translate consistently: the named entities, and separately the ordinary words whose rendering could otherwise drift.",
+          excerpt: chunk,
         }),
       },
     ],
@@ -207,69 +124,24 @@ async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEnt
     throw new Error(`Entity analysis failed (${response.status}): ${body || response.statusText}`);
   }
 
-  const rawText = responseText(await response.json());
-  const parsed = extractStructuredPayload(rawText, "Entity analysis response could not be parsed as JSON.") as {
-    names?: RawEntityCandidate[];
-    vocabulary?: RawEntityCandidate[];
-    /** What the single-list shape used to be called, still accepted. */
-    items?: RawEntityCandidate[];
+  const parsed = extractStructuredPayload(
+    responseText(await response.json()),
+    "Entity analysis response could not be parsed as JSON.",
+  ) as { names?: RawEntityCandidate[]; vocabulary?: RawEntityCandidate[]; items?: RawEntityCandidate[] };
+  const normalize = (c: RawEntityCandidate, forcedCategory?: BookEntityCategory): BookEntityRecord | undefined => {
+    const sourceTerm = c.sourceTerm?.trim();
+    const targetTerm = c.targetTerm?.trim();
+    if (!sourceTerm || !targetTerm) return undefined;
+    return {
+      sourceTerm, targetTerm,
+      category: forcedCategory ?? CATEGORY_ALIASES.get(c.category?.trim().toLowerCase() ?? "") ?? "other",
+      summary: c.summary?.trim() || "",
+      aliases: c.aliases?.map((a) => a.trim()).filter(Boolean).slice(0, 6),
+    };
   };
-  const names = asCandidates(parsed.names ?? parsed.items).slice(0, MAX_NAMES_PER_CHAPTER);
-  const vocabulary = asCandidates(parsed.vocabulary).slice(0, MAX_VOCABULARY_PER_CHAPTER);
-
+  const rawNames = parsed.names ?? parsed.items;
   return [
-    // A vocabulary word carries its category whatever the model called it:
-    // which list it arrived in is the answer.
-    ...names.map((candidate) => normalizeEntityCandidate(candidate)),
-    ...vocabulary.map((candidate) => normalizeEntityCandidate(candidate, "vocabulary")),
-  ].filter((entity): entity is BookEntityRecord => Boolean(entity));
-}
-
-function asCandidates(value: RawEntityCandidate[] | undefined): RawEntityCandidate[] {
-  return Array.isArray(value) ? value : [];
-}
-
-function normalizeEntityCandidate(
-  candidate: RawEntityCandidate,
-  forcedCategory?: BookEntityCategory,
-): BookEntityRecord | undefined {
-  const sourceTerm = candidate.sourceTerm?.trim();
-  const targetTerm = candidate.targetTerm?.trim();
-  if (!sourceTerm || !targetTerm) {
-    return undefined;
-  }
-
-  return {
-    sourceTerm,
-    targetTerm,
-    category: forcedCategory ?? normalizeCategory(candidate.category),
-    summary: candidate.summary?.trim() || "",
-    aliases: candidate.aliases?.map((alias) => alias.trim()).filter(Boolean).slice(0, 6),
-  };
-}
-
-/** Trims to the budget, preferring a nearby paragraph boundary. */
-function excerpt(text: string, maxChars: number): string {
-  if (text.length <= maxChars) {
-    return text.trim();
-  }
-
-  const boundary = text.lastIndexOf("\n\n", maxChars);
-  const end = boundary > Math.floor(maxChars * 0.55) ? boundary : maxChars;
-  return text.slice(0, end).trim();
-}
-
-const CATEGORY_ALIASES = new Map<string, BookEntityCategory>([
-  ["person", "person"], ["character", "person"], ["place", "place"], ["location", "place"],
-  ["organization", "organization"], ["group", "organization"], ["faction", "organization"],
-  ["artifact", "artifact"], ["item", "artifact"], ["concept", "concept"], ["term", "concept"],
-  ["vocabulary", "vocabulary"], ["slang", "vocabulary"], ["idiom", "vocabulary"], ["expression", "vocabulary"],
-]);
-
-function normalizeCategory(value: string | undefined): BookEntityCategory {
-  return CATEGORY_ALIASES.get(value?.trim().toLowerCase() ?? "") ?? "other";
-}
-
-function analysisId(bookId: string, targetLanguage: string, model: string): string {
-  return ["analysis", bookId, targetLanguage.trim().toLowerCase(), model.trim().toLowerCase()].join("::");
+    ...(Array.isArray(rawNames) ? rawNames : []).slice(0, MAX_NAMES_PER_CHAPTER).map((c) => normalize(c)),
+    ...(Array.isArray(parsed.vocabulary) ? parsed.vocabulary : []).slice(0, MAX_VOCABULARY_PER_CHAPTER).map((c) => normalize(c, "vocabulary")),
+  ].filter((e): e is BookEntityRecord => Boolean(e));
 }

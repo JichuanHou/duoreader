@@ -1,39 +1,30 @@
 import type {
-  ChapterRecord,
-  GlossaryEntry,
-  GlossaryScope,
-  TermOrigin,
-  TermStatus,
-  TranslationSegmentRecord,
+  ChapterRecord, GlossaryEntry, GlossaryScope, TermOrigin, TermStatus, TranslationSegmentRecord,
 } from "../app/types";
 
-export interface ParsedGlossaryLine {
-  sourceTerm: string;
-  targetTerm: string;
-  note?: string;
-}
-
+interface ParsedGlossaryLine { sourceTerm: string; targetTerm: string; note?: string }
 export interface GlossaryConflict {
-  sourceTerm: string;
-  expectedTargetTerm: string;
-  matchedCount: number;
-  mismatchedCount: number;
-  observedTerms: string[];
-  blockIds: string[];
-  example: string;
+  sourceTerm: string; expectedTargetTerm: string; matchedCount: number; mismatchedCount: number;
+  observedTerms: string[]; blockIds: string[]; example: string;
 }
+export interface TermContradiction { word: string; entries: GlossaryEntry[] }
 
-/** Entries stored before status existed were all hand-entered. */
-export function termStatus(entry: GlossaryEntry): TermStatus {
-  return entry.status ?? "confirmed";
-}
+const UNSPACED_SCRIPTS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
+const UNSPACED_SCRIPT = new RegExp(`[${UNSPACED_SCRIPTS}]`, "u");
+const UNSPACED_SCRIPT_ID_SAFE = new RegExp(`[^a-z0-9${UNSPACED_SCRIPTS}]+`, "giu");
+const HAN_CHARACTER = /\p{Script=Han}/u;
+const SENTENCE_BREAK = /[\s·・‧、。，；：！？…—“”‘’"'()（）\[\]【】]/u;
+const MAX_SHARED_RUN = 4;
+const MIN_SHARED_RENDERING = 2;
+
+export const termStatus = (entry: GlossaryEntry): TermStatus => entry.status ?? "confirmed";
 
 export function parseGlossaryText(input: string): ParsedGlossaryLine[] {
   const entries: ParsedGlossaryLine[] = [];
   for (const line of input.split("\n")) {
     if (line.trimStart().startsWith("#")) continue;
     const [pair, note] = line.split("|", 2);
-    const [sourceTerm, targetTerm] = pair.split("=", 2).map(part => part.trim());
+    const [sourceTerm, targetTerm] = pair.split("=", 2).map((part) => part.trim());
     if (sourceTerm && targetTerm) entries.push({ sourceTerm, targetTerm, note: note?.trim() || undefined });
   }
   return entries;
@@ -41,256 +32,112 @@ export function parseGlossaryText(input: string): ParsedGlossaryLine[] {
 
 export function serializeGlossaryText(entries: GlossaryEntry[]): string {
   return entries
-    .sort((left, right) => left.sourceTerm.localeCompare(right.sourceTerm))
-    .map((entry) =>
-      entry.note ? `${entry.sourceTerm} = ${entry.targetTerm} | ${entry.note}` : `${entry.sourceTerm} = ${entry.targetTerm}`,
-    )
+    .sort((a, b) => a.sourceTerm.localeCompare(b.sourceTerm))
+    .map((e) => (e.note ? `${e.sourceTerm} = ${e.targetTerm} | ${e.note}` : `${e.sourceTerm} = ${e.targetTerm}`))
     .join("\n");
 }
 
+function buildEntry(input: Omit<GlossaryEntry, "id" | "updatedAt" | "targetLanguage"> & { targetLanguage: string; now: string }): GlossaryEntry {
+  const { now, ...rest } = input;
+  return { id: glossaryEntryId(rest.scope, rest.sourceTerm, rest.bookId, rest.targetLanguage), ...rest, updatedAt: now };
+}
+
 export function createGlossaryEntries(input: {
-  lines: ParsedGlossaryLine[];
-  scope: GlossaryScope;
-  bookId?: string;
-  targetLanguage: string;
-  now: string;
+  lines: ParsedGlossaryLine[]; scope: GlossaryScope; bookId?: string; targetLanguage: string; now: string;
 }): GlossaryEntry[] {
   const deduped = new Map<string, ParsedGlossaryLine>();
-  for (const line of input.lines) {
-    deduped.set(line.sourceTerm.toLowerCase(), line);
-  }
-
-  return Array.from(deduped.values()).map((line) => ({
-    id: glossaryEntryId(input.scope, line.sourceTerm, input.bookId, input.targetLanguage),
-    scope: input.scope,
-    bookId: input.bookId,
-    sourceTerm: line.sourceTerm,
-    targetTerm: line.targetTerm,
-    targetLanguage: input.targetLanguage,
-    note: line.note,
-    status: "confirmed" as const,
-    origin: "manual" as const,
-    updatedAt: input.now,
+  for (const line of input.lines) deduped.set(line.sourceTerm.toLowerCase(), line);
+  return Array.from(deduped.values(), (line) => buildEntry({
+    scope: input.scope, bookId: input.bookId, sourceTerm: line.sourceTerm, targetTerm: line.targetTerm,
+    targetLanguage: input.targetLanguage, note: line.note, status: "confirmed", origin: "manual", now: input.now,
   }));
 }
 
 export function createTermEntry(input: {
-  sourceTerm: string;
-  targetTerm: string;
-  bookId: string;
-  targetLanguage: string;
-  status: TermStatus;
-  origin: TermOrigin;
-  note?: string;
-  category?: GlossaryEntry["category"];
-  aliases?: string[];
-  alternateTargetTerm?: string;
-  chapterId?: string;
-  now: string;
+  sourceTerm: string; targetTerm: string; bookId: string; targetLanguage: string; status: TermStatus; origin: TermOrigin;
+  note?: string; category?: GlossaryEntry["category"]; aliases?: string[]; alternateTargetTerm?: string; chapterId?: string; now: string;
 }): GlossaryEntry {
-  return {
-    id: glossaryEntryId("book", input.sourceTerm, input.bookId, input.targetLanguage),
-    scope: "book",
-    bookId: input.bookId,
-    sourceTerm: input.sourceTerm.trim(),
-    targetTerm: input.targetTerm.trim(),
-    targetLanguage: input.targetLanguage,
-    note: input.note,
-    status: input.status,
-    origin: input.origin,
-    category: input.category,
-    aliases: input.aliases,
-    alternateTargetTerm: input.alternateTargetTerm,
-    chapterId: input.chapterId,
-    updatedAt: input.now,
-  };
+  return buildEntry({ ...input, scope: "book", sourceTerm: input.sourceTerm.trim(), targetTerm: input.targetTerm.trim() });
 }
 
-/** Kept in step with UNSPACED_SCRIPT, minus the Latin range ids already use. */
-const UNSPACED_SCRIPT_ID_SAFE =
-  /[^a-z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/giu;
-
-/** The language is part of the key: the same name needs a different word per language. */
-export function glossaryEntryId(
-  scope: GlossaryScope,
-  sourceTerm: string,
-  bookId: string | undefined,
-  targetLanguage: string,
-): string {
-  // Same blindness as the old boundary test: every kana character was punched
-  // out, collapsing やばい and エモい to one id. Latin is left exactly as it
-  // was — widening it would move the ids of entries already stored.
-  const normalize = (value: string) =>
-    value.trim().toLowerCase().replace(UNSPACED_SCRIPT_ID_SAFE, "-");
-  return [scope, bookId ?? "shared", normalize(targetLanguage) || "any", normalize(sourceTerm)].join("::");
+export function glossaryEntryId(scope: GlossaryScope, sourceTerm: string, bookId: string | undefined, targetLanguage: string): string {
+  const norm = (v: string) => v.trim().toLowerCase().replace(UNSPACED_SCRIPT_ID_SAFE, "-");
+  return [scope, bookId ?? "shared", norm(targetLanguage) || "any", norm(sourceTerm)].join("::");
 }
 
-/**
- * Narrows a stored set to one target language, preferring a language-tagged
- * entry over an untagged legacy one for the same term so the two never show
- * up as duplicate rows.
- */
 export function selectForLanguage(entries: GlossaryEntry[], targetLanguage: string): GlossaryEntry[] {
   const byTerm = new Map<string, GlossaryEntry>();
   for (const entry of entries) {
-    if (entry.targetLanguage && entry.targetLanguage !== targetLanguage) {
-      continue;
-    }
+    if (entry.targetLanguage && entry.targetLanguage !== targetLanguage) continue;
     const key = entry.sourceTerm.toLowerCase();
     const existing = byTerm.get(key);
-    if (!existing || (!existing.targetLanguage && entry.targetLanguage)) {
-      byTerm.set(key, entry);
-    }
+    if (!existing || (!existing.targetLanguage && entry.targetLanguage)) byTerm.set(key, entry);
   }
   return Array.from(byTerm.values());
 }
 
-/**
- * Drops proposals raised by other chapters. An unreviewed guess is only
- * meaningful beside the text that produced it: carried forward it would clutter
- * the panel with names the reader never met and quietly fix their wording in a
- * chapter where nobody agreed to it. Confirming or dismissing one clears the
- * chapter and makes it apply to the whole book; entries written before this
- * field existed carry no chapter and keep applying everywhere.
- */
-export function selectForChapter(
-  entries: GlossaryEntry[],
-  chapterId: string | undefined,
-): GlossaryEntry[] {
-  return entries.filter(
-    (entry) => termStatus(entry) !== "proposed" || !entry.chapterId || entry.chapterId === chapterId,
-  );
+export function selectForChapter(entries: GlossaryEntry[], chapterId: string | undefined): GlossaryEntry[] {
+  return entries.filter((e) => termStatus(e) !== "proposed" || !e.chapterId || e.chapterId === chapterId);
 }
 
-/** Only terms the reader has not rejected steer a translation. */
-export function activeGlossaryEntries(entries: GlossaryEntry[]): GlossaryEntry[] {
-  return entries.filter((entry) => termStatus(entry) !== "dismissed" && entry.targetTerm.trim());
-}
+const activeGlossaryEntries = (entries: GlossaryEntry[]) =>
+  entries.filter((e) => termStatus(e) !== "dismissed" && e.targetTerm.trim());
 
-/**
- * Only terms the reader has actually ruled on. A proposal steering a
- * translation is useful — holding the scan's own guess across a chapter is
- * what keeps that chapter internally consistent — but it must not be the
- * reason a block is declared wrong and sent back to the model. The scan can
- * be wrong, and the lookup behind it can be wrong about which Rollo the book
- * means; spending a request to force a guess nobody agreed to onto text that
- * may well be right is the one thing a guess should not be allowed to do.
- */
-export function ruledGlossaryEntries(entries: GlossaryEntry[]): GlossaryEntry[] {
-  return entries.filter((entry) => termStatus(entry) === "confirmed" && entry.targetTerm.trim());
-}
-
-function words(value: string): string[] {
-  return value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-}
-
-/** Longest character run treated as a shareable part of a name. */
-const MAX_SHARED_RUN = 4;
-
-/**
- * The parts of a term another entry could turn out to share. A term written
- * with spaces offers its words: "Breuer" out of "Josef Breuer" is what makes
- * the two entries comparable at all.
- *
- * A term in a script that does not space its words offers nothing that way.
- * 月之木先輩 is a single indivisible word, so it shared nothing with 月之木,
- * and every check built on shared words was inert for Japanese and Chinese —
- * which is most of what this application is pointed at. Those terms offer
- * their character runs instead, which is where a shared surname actually
- * lives. Two characters is the shortest run that means anything and four the
- * longest a surname usually needs.
- */
 function sharedUnits(value: string, prefixesOnly = false): string[] {
   const units: string[] = [];
-  for (const word of words(value)) {
+  for (const word of value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
     if (!UNSPACED_SCRIPT.test(word)) {
-      if (word.length >= 2) {
-        units.push(word);
-      }
+      if (word.length >= 2) units.push(word);
       continue;
     }
-    for (let length = 2; length <= Math.min(MAX_SHARED_RUN, word.length); length += 1) {
-      const starts = prefixesOnly ? 1 : word.length - length + 1;
-      for (let index = 0; index < starts; index += 1) {
-        units.push(word.slice(index, index + length));
-      }
+    for (let len = 2; len <= Math.min(MAX_SHARED_RUN, word.length); len += 1) {
+      const starts = prefixesOnly ? 1 : word.length - len + 1;
+      for (let i = 0; i < starts; i += 1) units.push(word.slice(i, i + len));
     }
   }
   return units;
 }
 
-// Family names may start an unspaced term. Shared honorifics at the end do not identify a person.
-function identityUnits(value: string): string[] {
-  return sharedUnits(value, true);
-}
+const minRunLength = (run: string, spacedMin: number) => (UNSPACED_SCRIPT.test(run) ? 2 : spacedMin);
+const scriptRuns = (value: string, minLen: number) => value.split(/[^\p{L}\p{N}]+/u).filter((r) => r.length >= minRunLength(r, minLen));
 
-/**
- * The shortest run worth comparing. A Han or kana character carries as much of
- * a name as several Latin letters do — 尼采 is a whole name in two — so a floor
- * written for Latin quietly excluded every two-character Chinese rendering,
- * which is the commonest form there is.
- */
-function minRunLength(run: string, spacedMinimum: number): number {
-  return UNSPACED_SCRIPT.test(run) ? 2 : spacedMinimum;
-}
-
-/**
- * Keeps the other forms a name actually takes — "Breuer" for "Josef Breuer",
- * "Professor Nietzsche" for "Friedrich Nietzsche" — and drops derivations that
- * are not the name at all, like "Viennese" for "Vienna". Sharing a whole word
- * separates the two.
- */
-export function usableAliases(entry: GlossaryEntry): string[] {
+function usableAliases(entry: GlossaryEntry): string[] {
   const own = new Set(sharedUnits(entry.sourceTerm));
   return (entry.aliases ?? [])
-    .map((alias) => alias.trim())
-    .filter(
-      (alias) =>
-        alias &&
-        alias.toLowerCase() !== entry.sourceTerm.toLowerCase() &&
-        sharedUnits(alias).some((unit) => own.has(unit)),
-    );
+    .map((a) => a.trim())
+    .filter((a) => a && a.toLowerCase() !== entry.sourceTerm.toLowerCase() && sharedUnits(a).some((u) => own.has(u)));
 }
 
-/** True when a passage names the entry, under its own name or another form. */
-export function entryMentioned(entry: GlossaryEntry, haystack: string): boolean {
-  return (
-    containsSourceTerm(haystack, entry.sourceTerm) ||
-    usableAliases(entry).some((alias) => containsSourceTerm(haystack, alias))
-  );
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+function sourceTermMatcher(sourceTerm: string): (text: string, lower?: string) => boolean {
+  if (UNSPACED_SCRIPT.test(sourceTerm)) return (text) => text.includes(sourceTerm);
+  const term = sourceTerm.toLowerCase();
+  return (text, lower) => {
+    const hay = lower ?? text.toLowerCase();
+    for (let i = hay.indexOf(term); i !== -1; i = hay.indexOf(term, i + 1)) {
+      if ((i === 0 || !WORD_CHAR.test(hay[i - 1])) && (i + term.length === hay.length || !WORD_CHAR.test(hay[i + term.length]))) return true;
+    }
+    return false;
+  };
 }
 
-/**
- * Picks the terms a batch actually mentions, counting the short forms too: a
- * page that only ever says "Breuer" still needs the "Josef Breuer" entry, and
- * missing that is what let the same character be rendered two ways.
- */
+const containsSourceTerm = (text: string, sourceTerm: string) => sourceTermMatcher(sourceTerm)(text);
+
 export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: string[]): GlossaryEntry[] {
   const active = activeGlossaryEntries(entries);
-  if (!active.length) {
-    return [];
-  }
-
+  if (!active.length) return [];
   const haystack = blockTexts.join("\n");
-  return active.filter((entry) => entryMentioned(entry, haystack));
+  const lower = haystack.toLowerCase();
+  return active.filter((e) => sourceTermMatcher(e.sourceTerm)(haystack, lower) || usableAliases(e).some((a) => sourceTermMatcher(a)(haystack, lower)));
 }
 
 export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
-  if (!entries.length) {
-    return "";
-  }
-
-  const lines = entries.map((entry) => {
-    const aliases = usableAliases(entry);
-    // Deliberately not a mapping of its own: which character a bare surname
-    // refers to is a question only the surrounding text can answer.
-    const also = aliases.length ? ` [also appears as: ${aliases.join(", ")}]` : "";
-    // entry.note stays out. It is a description for the reader, written by the
-    // model or copied from Wikidata, and feeding the model's own prose back to
-    // it costs tokens and can reinforce a spelling the glossary is correcting.
-    return `- ${entry.sourceTerm} => ${entry.targetTerm}${also}`;
+  if (!entries.length) return "";
+  const lines = entries.map((e) => {
+    const aliases = usableAliases(e);
+    return `- ${e.sourceTerm} => ${e.targetTerm}${aliases.length ? ` [also appears as: ${aliases.join(", ")}]` : ""}`;
   });
-
   return [
     "Fixed glossary entries. You must use these translations exactly and consistently whenever the source term appears.",
     "Where an entry lists other forms it appears as, render those consistently with the entry — a surname on its own keeps the same characters it has inside the full name.",
@@ -298,399 +145,173 @@ export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
   ].join("\n");
 }
 
-/**
- * Finds terms whose translation in the current chapter ignored the agreed
- * wording, and records which blocks to redo so the reader can fix them in
- * place. Agreed is meant strictly: an unreviewed proposal is not grounds for
- * a retranslation.
- */
 export function detectGlossaryConflicts(
   entries: GlossaryEntry[],
   chapter: ChapterRecord | null,
   segmentsByBlockId: Record<string, TranslationSegmentRecord>,
 ): GlossaryConflict[] {
-  if (!chapter) {
-    return [];
+  if (!chapter) return [];
+  const translatedBlocks: { blockId: string; source: string; lower: string; translated: string }[] = [];
+  for (const b of chapter.blocks) {
+    const translated = segmentsByBlockId[b.blockId]?.translatedText;
+    if (b.sourceText && translated) translatedBlocks.push({ blockId: b.blockId, source: b.sourceText, lower: b.sourceText.toLowerCase(), translated });
   }
+  if (!translatedBlocks.length) return [];
+  const chapterText = translatedBlocks.map((b) => b.source).join("\n");
+  const chapterLower = translatedBlocks.map((b) => b.lower).join("\n");
 
   const findings: GlossaryConflict[] = [];
-  for (const entry of ruledGlossaryEntries(entries)) {
+  for (const entry of entries) {
+    if (termStatus(entry) !== "confirmed" || !entry.targetTerm.trim()) continue;
+    const match = sourceTermMatcher(entry.sourceTerm);
+    if (!match(chapterText, chapterLower)) continue;
     let matchedCount = 0;
     const blockIds: string[] = [];
     const observed = new Map<string, number>();
     let example = "";
 
-    for (const block of chapter.blocks) {
-      // The term the reader pinned, whole, and nothing standing in for it.
-      if (!block.sourceText || !containsSourceTerm(block.sourceText, entry.sourceTerm)) {
-        continue;
-      }
-      const translation = segmentsByBlockId[block.blockId];
-      if (!translation?.translatedText) {
-        continue;
-      }
-
-      if (translation.translatedText.includes(entry.targetTerm)) {
-        matchedCount += 1;
-        continue;
-      }
-
+    for (const block of translatedBlocks) {
+      if (!match(block.source, block.lower)) continue;
+      if (block.translated.includes(entry.targetTerm)) { matchedCount += 1; continue; }
       blockIds.push(block.blockId);
-      if (!example) {
-        example = translation.translatedText.slice(0, 140);
-      }
-
-      for (const term of findRenderingVariants(entry.targetTerm, translation.translatedText)) {
-        observed.set(term, (observed.get(term) ?? 0) + 1);
-      }
+      if (!example) example = block.translated.slice(0, 140);
+      for (const term of findRenderingVariants(entry.targetTerm, block.translated)) observed.set(term, (observed.get(term) ?? 0) + 1);
     }
 
-    if (!blockIds.length) {
-      continue;
-    }
-
+    if (!blockIds.length) continue;
+    const ranked = Array.from(observed.entries()).sort((a, b) => b[1] - a[1]);
+    const repeated = ranked.filter(([, hits]) => hits > 1);
     findings.push({
-      sourceTerm: entry.sourceTerm,
-      expectedTargetTerm: entry.targetTerm,
-      matchedCount,
-      mismatchedCount: blockIds.length,
-      // A two-character name allows an edit distance of one, which is half of
-      // it, so a window sharing either character qualifies: 望莎 out of
-      // 希望莎乐美 looks exactly like 伯莎 does. A real variant recurs;
-      // incidental ones do not, so prefer those seen more than once.
-      observedTerms: pickObservedVariants(observed),
-      blockIds,
-      example,
+      sourceTerm: entry.sourceTerm, expectedTargetTerm: entry.targetTerm,
+      matchedCount, mismatchedCount: blockIds.length,
+      observedTerms: (repeated.length ? repeated : ranked.slice(0, 1)).map(([t]) => t).slice(0, 3),
+      blockIds, example,
     });
   }
-
-  return findings.sort((left, right) => right.mismatchedCount - left.mismatchedCount);
+  return findings.sort((a, b) => b.mismatchedCount - a.mismatchedCount);
 }
 
-export interface TermContradiction {
-  /** The source word the entries share, e.g. a surname. */
-  word: string;
-  entries: GlossaryEntry[];
-}
-
-/**
- * Finds terms that disagree with each other. "Josef Breuer => 约瑟夫·布罗伊尔"
- * beside "Frau Breuer => 布洛伊尔夫人" spells the same surname two ways, and no
- * amount of retranslating fixes that — which of the two is right is an
- * editorial decision, so it is put to the reader rather than guessed at.
- */
 export function detectTermContradictions(entries: GlossaryEntry[]): TermContradiction[] {
-  const active = activeGlossaryEntries(entries);
   const byWord = new Map<string, GlossaryEntry[]>();
-
-  for (const entry of active) {
-    // A part only matters if it can stand for the entry on its own.
-    const candidates = new Set([
-      ...identityUnits(entry.sourceTerm),
-      ...usableAliases(entry).flatMap(identityUnits),
-    ]);
+  for (const entry of activeGlossaryEntries(entries)) {
+    const candidates = new Set([...sharedUnits(entry.sourceTerm, true), ...usableAliases(entry).flatMap((a) => sharedUnits(a, true))]);
     for (const word of candidates) {
-      byWord.set(word, [...(byWord.get(word) ?? []), entry]);
+      const list = byWord.get(word);
+      if (list) list.push(entry);
+      else byWord.set(word, [entry]);
     }
   }
 
-  const found: TermContradiction[] = [];
-  for (const [word, group] of byWord) {
-    if (group.length < 2) {
-      continue;
-    }
-    const disagreeing = group.filter((entry) =>
-      group.some((other) => other !== entry && entriesDisagree(entry, other)),
-    );
-    if (disagreeing.length > 1) {
-      found.push({ word, entries: disagreeing });
-    }
-  }
-
-  return dedupeContradictions(found).sort((left, right) => left.word.localeCompare(right.word));
-}
-
-/**
- * One finding per set of entries. A term without spaces offers every character
- * run it contains as a way of being grouped, so 月之木先輩 meets 月之木古都
- * under 月之, 之木 and 月之木 alike — the same disagreement three times over.
- * The longest shared part is kept, being the one that names what they share.
- */
-function dedupeContradictions(found: TermContradiction[]): TermContradiction[] {
   const best = new Map<string, TermContradiction>();
-  for (const finding of found) {
-    const key = finding.entries
-      .map((entry) => entry.id)
-      .sort()
-      .join("\u0000");
+  for (const [word, group] of byWord) {
+    if (group.length < 2) continue;
+    const disagreeing = group.filter((entry) => group.some((other) => other !== entry && entriesDisagree(entry, other)));
+    if (disagreeing.length <= 1) continue;
+    const key = disagreeing.map((e) => e.id).sort().join("\u0000");
     const held = best.get(key);
-    if (!held || finding.word.length > held.word.length) {
-      best.set(key, finding);
-    }
+    if (!held || word.length > held.word.length) best.set(key, { word, entries: disagreeing });
   }
-  return Array.from(best.values());
+  return Array.from(best.values()).sort((a, b) => a.word.localeCompare(b.word));
 }
 
-/** Spaced names can be compared directly for spelling variants. For unspaced
- * names, compare the shared source and target runs to account for titles and surnames. */
 function entriesDisagree(entry: GlossaryEntry, other: GlossaryEntry): boolean {
   if (!UNSPACED_SCRIPT.test(entry.sourceTerm) && !UNSPACED_SCRIPT.test(other.sourceTerm)) {
-    return areNearVariants(entry.targetTerm, other.targetTerm);
-  }
-
-  // Measured against what the two source terms themselves share, not against
-  // the key they were grouped under. That key can arrive through an alias and
-  // be longer than anything the two terms have in common: 温水君 and 温水和彦
-  // met under 温水君 and were then asked to agree on three characters where
-  // the names share two, so a title translated as 同学 beside a bare name
-  // looked like a misspelling of it.
-  const shared = longestCommonSubstring(entry.sourceTerm, other.sourceTerm);
-
-  // Nothing shared, nothing to spell two ways. Entries reaching each other
-  // only through an alias — 慎太郎 and 玉木部長 — are two ways of addressing
-  // one person, which is what having separate entries is for.
-  if (shared.length < MIN_SHARED_RENDERING) {
+    for (const a of scriptRuns(entry.targetTerm, 3)) {
+      for (const b of scriptRuns(other.targetTerm, 3)) {
+        const len = Math.min(a.length, b.length);
+        if (len < Math.max(minRunLength(a, 3), minRunLength(b, 3))) continue;
+        const dist = editDistance(a.slice(0, len), b.slice(0, len));
+        if (dist > 0 && dist <= Math.max(1, Math.floor(len / 3))) return true;
+      }
+    }
     return false;
   }
 
-  return (
-    longestCommonSubstring(entry.targetTerm, other.targetTerm).length <
-    requiredSharedRendering(shared, entry.targetTerm, other.targetTerm)
-  );
-}
-
-/** Shortest rendering two entries can share and still be said to agree. */
-const MIN_SHARED_RENDERING = 2;
-const HAN_CHARACTER = /\p{Script=Han}/u;
-
-/**
- * How much of a rendering two entries must have in common before they count as
- * agreeing about the part they share.
- *
- * It scales with that part rather than sitting at two characters, because two
- * is enough for 八奈见杏菜 and 八奈美 to look settled when 見 is written 见 in
- * one and 美 in the other. Han characters carry across roughly one for one, so
- * a shared 八奈見 asks for three. Kana do not — りん becomes the single
- * character 铃 — so they add nothing to the requirement, and it is capped by
- * the shorter of the two renderings so a short one is never asked for more
- * than it could ever hold.
- */
-function requiredSharedRendering(shared: string, left: string, right: string): number {
-  const han = Array.from(shared).filter((character) => HAN_CHARACTER.test(character)).length;
-  return Math.min(Math.max(MIN_SHARED_RENDERING, han), Math.min(left.length, right.length));
+  const shared = longestCommonSubstring(entry.sourceTerm, other.sourceTerm);
+  if (shared.length < MIN_SHARED_RENDERING) return false;
+  const han = Array.from(shared).filter((ch) => HAN_CHARACTER.test(ch)).length;
+  const required = Math.min(Math.max(MIN_SHARED_RENDERING, han), Math.min(entry.targetTerm.length, other.targetTerm.length));
+  return longestCommonSubstring(entry.targetTerm, other.targetTerm).length < required;
 }
 
 function longestCommonSubstring(left: string, right: string): string {
   let best = "";
-  let previous = new Array<number>(right.length + 1).fill(0);
+  let prev = new Array<number>(right.length + 1).fill(0);
   for (let i = 1; i <= left.length; i += 1) {
-    const current = new Array<number>(right.length + 1).fill(0);
+    const curr = new Array<number>(right.length + 1).fill(0);
     for (let j = 1; j <= right.length; j += 1) {
       if (left[i - 1] === right[j - 1]) {
-        current[j] = previous[j - 1] + 1;
-        if (current[j] > best.length) {
-          best = left.slice(i - current[j], i);
-        }
+        curr[j] = prev[j - 1] + 1;
+        if (curr[j] > best.length) best = left.slice(i - curr[j], i);
       }
     }
-    previous = current;
+    prev = curr;
   }
   return best;
 }
 
-/**
- * Two renderings that are almost the same are two spellings of one name;
- * two that are entirely different are simply different words, and entries
- * sharing a title like "Frau" are expected to differ.
- */
-function areNearVariants(left: string, right: string): boolean {
-  for (const a of scriptRuns(left, 3)) {
-    for (const b of scriptRuns(right, 3)) {
-      const length = Math.min(a.length, b.length);
-      if (length < Math.max(minRunLength(a, 3), minRunLength(b, 3))) {
-        continue;
-      }
-      const distance = editDistance(a.slice(0, length), b.slice(0, length));
-      // The floor only ever bites a two-character run, which Latin never
-      // produces: without it 部长 beside 部長 would have to differ by nothing
-      // at all to count as the same rendering.
-      if (distance > 0 && distance <= Math.max(1, Math.floor(length / 3))) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * The parts of a rendering either side of a separator, so 弗里德里希·尼采 can be
- * satisfied by 尼采 alone. minLength differs by use: comparing two renderings
- * for near-equality needs enough characters to be meaningful, while checking
- * whether a name was used at all must accept two-character names.
- */
-function scriptRuns(value: string, minLength: number): string[] {
-  return value
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((run) => run.length >= minRunLength(run, minLength));
-}
-
 function editDistance(left: string, right: string): number {
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  let prev = Array.from({ length: right.length + 1 }, (_, i) => i);
   for (let i = 1; i <= left.length; i += 1) {
-    const current = [i];
+    const curr = [i];
     for (let j = 1; j <= right.length; j += 1) {
-      current[j] = Math.min(
-        previous[j] + 1,
-        current[j - 1] + 1,
-        previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
-      );
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
     }
-    previous = current;
+    prev = curr;
   }
-  return previous[right.length];
+  return prev[right.length];
 }
 
-/**
- * Best guess at how a selected source term was rendered, used to prefill the
- * add-term popover. Contrastive rather than frequency-based: the rendering of
- * a name is what recurs in the passages naming it and is absent from the rest,
- * which is what separates 布洛伊尔 from 医生.
- */
 export function guessTargetTermInContext(
   sourceTerm: string,
   chapter: ChapterRecord | null,
   segmentsByBlockId: Record<string, TranslationSegmentRecord>,
 ): string | undefined {
-  if (!chapter || !sourceTerm.trim()) {
-    return undefined;
-  }
-
+  if (!chapter || !sourceTerm.trim()) return undefined;
   const naming: string[] = [];
   const rest: string[] = [];
   for (const block of chapter.blocks) {
     const translated = segmentsByBlockId[block.blockId]?.translatedText;
-    if (!translated) {
-      continue;
-    }
-    if (block.sourceText && containsSourceTerm(block.sourceText, sourceTerm)) {
-      naming.push(translated);
-    } else {
-      rest.push(translated);
-    }
+    if (!translated) continue;
+    (block.sourceText && containsSourceTerm(block.sourceText, sourceTerm) ? naming : rest).push(translated);
   }
-
-  if (!naming.length) {
-    return undefined;
-  }
+  if (!naming.length) return undefined;
 
   const elsewhere = rest.join("\n");
   const counts = new Map<string, number>();
   for (const text of naming) {
-    for (const candidate of substrings(text, 2, 6)) {
-      counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
+    const seen = new Set<string>();
+    for (const run of scriptRuns(text, 2)) {
+      for (let len = 2; len <= Math.min(6, run.length); len += 1) {
+        for (let i = 0; i + len <= run.length; i += 1) seen.add(run.slice(i, i + len));
+      }
     }
+    for (const candidate of seen) counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
   }
 
   const required = Math.max(2, Math.ceil(naming.length * 0.6));
-  const viable = Array.from(counts.entries()).filter(
-    ([candidate, hits]) => hits >= required && !elsewhere.includes(candidate),
-  );
-  if (!viable.length) {
-    return undefined;
-  }
-
-  // A fragment of a name is as frequent as the name itself — 伊尔 rides along
-  // with both 布洛伊尔 and 布罗伊尔 — so among the near-best, take the longest.
+  const viable = Array.from(counts.entries()).filter(([c, hits]) => hits >= required && !elsewhere.includes(c));
+  if (!viable.length) return undefined;
   const best = Math.max(...viable.map(([, hits]) => hits));
-  return viable
-    .filter(([, hits]) => hits >= best * 0.8)
-    .sort((left, right) => right[0].length - left[0].length || right[1] - left[1])[0][0];
+  return viable.filter(([, hits]) => hits >= best * 0.8).sort((a, b) => b[0].length - a[0].length || b[1] - a[1])[0][0];
 }
 
-/**
- * Asked of the whole term, not of its first character. The old test was
- * "does it start with a Han ideograph", which 推し passes and やばい does not —
- * so a kana term fell through to the word-boundary branch, where the Japanese
- * on either side of it counts as letters and the lookarounds can never
- * succeed. Such a term could be stored, shown, and never once matched.
- * Han here also covers the rarer ideographs that the \u4e00-\u9fff range
- * left out. Scripts that space their words, Latin included, are unaffected.
- */
-const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-
-export function containsSourceTerm(text: string, sourceTerm: string): boolean {
-  const escaped = sourceTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-  // These scripts run words together with no separator, so a boundary would
-  // never match inside them.
-  if (UNSPACED_SCRIPT.test(sourceTerm)) {
-    return new RegExp(escaped).test(text);
-  }
-
-  // \b only knows [A-Za-z0-9_], so a name ending in an accent (Salomé) was
-  // never found. Letter/number lookarounds treat it as the letter it is.
-  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(text);
-}
-
-/**
- * The wording a passage used where the agreed one was expected — 布洛伊尔 where
- * the glossary says 布罗伊尔. Searching for near-spellings of a known term beats
- * guessing which words in a sentence were names, which is what the old
- * "any 2-8 Chinese characters" scan did: it was greedy, so it only ever
- * produced 8-character sentence fragments.
- */
-export function findRenderingVariants(expected: string, text: string): string[] {
+function findRenderingVariants(expected: string, text: string): string[] {
   const found = new Set<string>();
-
-  // The whole term as well as its parts: 露·莎乐美 differs from 路·莎乐美 only in
-  // a one-character run, which is too short to search for on its own.
-  //
-  // Its parts, not windows cut out of it. Windows were here for blocks that
-  // named a shorter form and so could only ever write that much of the name —
-  // a case this no longer has, now that a conflict needs the pinned term
-  // itself. They were also how 杏子 came to be reported as a misspelling of
-  // 莉子: any two characters sharing one are an edit apart.
-  const units = new Set<string>([expected, ...scriptRuns(expected, 2)]);
-
-  for (const run of units) {
-    if (run.length < 2) {
-      continue;
-    }
+  for (const run of new Set<string>([expected, ...scriptRuns(expected, 2)])) {
+    if (run.length < 2) continue;
     const tolerance = Math.max(1, Math.floor(run.length / 3));
-    for (let index = 0; index + run.length <= text.length; index += 1) {
-      const window = text.slice(index, index + run.length);
-      if (window === run || SENTENCE_BREAK.test(window)) {
-        continue;
-      }
-      const distance = editDistance(window, run);
-      if (distance > 0 && distance <= tolerance) {
-        found.add(window);
-      }
+    const minOverlap = run.length - tolerance;
+    const runChars = new Set(run);
+    for (let i = 0; i + run.length <= text.length; i += 1) {
+      let overlap = 0;
+      for (let k = 0; k < run.length; k += 1) if (runChars.has(text[i + k])) overlap += 1;
+      if (overlap < minOverlap) continue;
+      const window = text.slice(i, i + run.length);
+      if (window === run || SENTENCE_BREAK.test(window)) continue;
+      const dist = editDistance(window, run);
+      if (dist > 0 && dist <= tolerance) found.add(window);
     }
   }
-
   return Array.from(found);
-}
-
-function pickObservedVariants(observed: Map<string, number>): string[] {
-  const ranked = Array.from(observed.entries()).sort((left, right) => right[1] - left[1]);
-  const repeated = ranked.filter(([, hits]) => hits > 1);
-  return (repeated.length ? repeated : ranked.slice(0, 1)).map(([term]) => term).slice(0, 3);
-}
-
-/** A variant must sit inside one phrase, not straddle a sentence boundary. */
-const SENTENCE_BREAK = /[\s·・‧、。，；：！？…—“”‘’"'()（）\[\]【】]/u;
-
-/** Every substring within the given lengths, for contrastive scoring. */
-function substrings(text: string, minLength: number, maxLength: number): Set<string> {
-  const result = new Set<string>();
-  for (const run of scriptRuns(text, minLength)) {
-    for (let length = minLength; length <= Math.min(maxLength, run.length); length += 1) {
-      for (let index = 0; index + length <= run.length; index += 1) {
-        result.add(run.slice(index, index + length));
-      }
-    }
-  }
-  return result;
 }

@@ -1,84 +1,44 @@
-/* ─────────────────────────────────────────────────────────────────────────
-   DuoReader — v2 tokens: the original paper palette, sturdier interface type.
-
-   The redesign's layout is unchanged. What v2 corrects is legibility: the
-   grey Classical ground goes back to DuoReader's warm cream and sienna,
-   hairlines get enough ink to read as lines, dimmed text stops being dim,
-   and the interface sets in Lora rather than Cormorant Garamond — Cormorant's
-   stems disappear below ~18px, which is what made the UI tiring to read.
-   Cormorant stays where it earns its keep: display sizes.
-
-   The night and forest blocks below are still the v1 Classical values and are
-   stale against this palette; they are being redone separately.
-   ───────────────────────────────────────────────────────────────────────── */
-
 :root {
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  /* type — Cormorant is display-only now; Lora carries body AND interface */
   --font-heading: "Cormorant Garamond", Georgia, serif;
-  --font-heading-weight: 600; /* display sizes still set at 400 */
+  --font-heading-weight: 600;
   --font-body: "Lora", Georgia, serif;
-  --font-ui: "Lora", Georgia, serif; /* buttons, labels, tables, kickers */
+  --font-ui: "Lora", Georgia, serif;
   --font-ui-weight: 600;
-  /* Both CJK stacks lead with a Latin face, because fallback is per character:
-     Lora has no CJK — its unicode-range says so — so the ideographs skip it and
-     only the Latin runs inside them are caught. The Latin a CJK face carries is
-     drawn as a guest inside a full-width box and sits like one. Measured
-     against the em at 100px: Songti's o ends 4.4 above the baseline where
-     Lora's overshoots 1.6 below it, its x-height is 44 against Lora's 50, and
-     its descenders are half the depth. That is the float under a romanised
-     word set in a line of Chinese. Hiragino's Latin floats too, by 2. */
   --font-cjk: "Lora", "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
-  /* Japanese is not Chinese set in another language. 直, 骨, 今 and 令 are drawn
-     differently in the two, and a reader who came for the original sees it. The
-     generic serif is no help: on this machine it resolves to Songti SC, so a
-     Japanese book was being set in Chinese letterforms. */
-  --font-jp: "Lora", "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP",
-    "Source Han Serif JP", serif;
-
-  /* paper — DuoReader's own cream, flattened (no gradient) */
+  --font-jp: "Lora", "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP", "Source Han Serif JP", serif;
   --page-bg: #f5f0e6;
-  --panel: transparent; /* surfaces stay bordered, not filled */
-  --panel-strong: #fbf7ee; /* mats, rails, inset areas */
+  --panel-strong: #fbf7ee;
   --panel-border: color-mix(in srgb, #65543f 36%, transparent);
   --panel-border-soft: color-mix(in srgb, #65543f 20%, transparent);
   --text: #2e2418;
   --muted: color-mix(in srgb, #2e2418 72%, transparent);
-  --faint: color-mix(in srgb, #2e2418 60%, transparent); /* figures only */
+  --faint: color-mix(in srgb, #2e2418 60%, transparent);
   --accent: #9e5d25;
-  --accent-ink: #7d4718; /* accent at paragraph size */
-  --accent-soft: color-mix(in srgb, #9e5d25 12%, transparent);
+  --accent-ink: #7d4718;
   --shadow: 0 3px 10px color-mix(in srgb, #3a2c1c 14%, transparent);
   --shadow-lg: 0 12px 32px color-mix(in srgb, #3a2c1c 20%, transparent);
-
-  /* geometry and spacing unchanged */
   --radius-sm: 2px;
   --radius-md: 4px;
-  --radius-lg: 7px;
   --space-1: 4.6px;
   --space-2: 9.2px;
   --space-3: 13.8px;
-  --space-4: 18.4px;
-  --space-6: 27.6px;
   --space-8: 36.8px;
 }
 
 body[data-theme="night"] {
   color-scheme: dark;
-  --page-bg: #191713; /* deep warm near-black */
-  --panel: transparent;
+  --page-bg: #191713;
   --panel-strong: #211e19;
   --panel-border: rgba(233, 228, 218, 0.16);
   --text: #e9e4da;
   --muted: rgba(233, 228, 218, 0.6);
-  --accent: #e1ad66; /* accent-400 — the dark-ground step */
+  --accent: #e1ad66;
   --accent-ink: #facb8d;
-  --accent-soft: rgba(225, 173, 102, 0.14);
   --shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
@@ -86,32 +46,18 @@ body[data-theme="night"] {
 body[data-theme="forest"] {
   color-scheme: light;
   --page-bg: #eef1ea;
-  --panel: transparent;
   --panel-strong: #e4e9e1;
   --panel-border: rgba(29, 38, 32, 0.16);
   --text: #1d2620;
   --muted: rgba(29, 38, 32, 0.6);
-  --accent: #4a6b4f; /* the one sanctioned deviation: green ground, green stroke */
+  --accent: #4a6b4f;
   --accent-ink: #2f4a35;
-  --accent-soft: rgba(74, 107, 79, 0.12);
   --shadow: 0 3px 10px rgba(32, 44, 36, 0.16);
   --shadow-lg: 0 12px 32px rgba(32, 44, 36, 0.22);
 }
 
-/* ── base ───────────────────────────────────────────────────────────────── */
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  margin: 0;
-  min-height: 100%;
-}
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { margin: 0; min-height: 100%; }
 
 body {
   background: var(--page-bg);
@@ -121,42 +67,18 @@ body {
   line-height: 1.55;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
   line-height: 1.12;
   letter-spacing: -0.015em;
   margin: 0 0 var(--space-2);
 }
-
-h1 {
-  font-size: 42px;
-  font-weight: 400; /* display sizes set lighter */
-}
-
-h2 {
-  font-size: 32px;
-  font-weight: 400;
-}
-
-h3 {
-  font-size: 25px;
-}
-
-h4 {
-  font-size: 20px;
-}
-
-h5 {
-  font-size: 17px;
-}
-
-/* Display headings keep Cormorant. Interface headings drop to Lora. */
+h1 { font-size: 42px; font-weight: 400; }
+h2 { font-size: 32px; font-weight: 400; }
+h3 { font-size: 25px; }
+h4 { font-size: 20px; }
+h5 { font-size: 17px; }
 h6 {
   font-family: var(--font-ui);
   font-weight: var(--font-ui-weight);
@@ -166,41 +88,14 @@ h6 {
   color: var(--muted);
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-
-button {
-  cursor: pointer;
-}
-
-:focus {
-  outline: none;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-/* Figures are tabular wherever they stand as numbers; prose keeps text figures. */
-.fig,
-.table td,
-.table th,
-.toc-number,
-.reader-status-figure {
+.fig, .table td, .table th, .toc-number, .reader-status-figure {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
@@ -212,11 +107,7 @@ button {
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
-
-.muted {
-  color: var(--muted);
-}
-
+.muted { color: var(--muted); }
 .section-title {
   margin: 0;
   font-family: var(--font-heading);
@@ -226,46 +117,9 @@ button {
   line-height: 1.1;
 }
 
-/* A label with a hairline running out to the end of its section. */
-.rule-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.rule-heading h6,
-.rule-heading > span:first-child {
-  margin: 0;
-  flex: none;
-}
-
-.rule,
-.hr {
-  height: 1px;
-  flex: 1;
-  border: 0;
-  margin: 0;
-  background: var(--panel-border);
-}
-
-/* ── surfaces: bordered, never filled or blurred ────────────────────────── */
-
-.app-card {
-  background: transparent;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.empty-state {
-  padding: var(--space-6);
-  border: 1px dashed var(--panel-border);
-  border-radius: var(--radius-md);
-  color: var(--muted);
-}
-
-/* ── buttons: outlined, never solid ─────────────────────────────────────── */
+.rule-heading { display: flex; align-items: center; gap: 12px; }
+.rule-heading h6, .rule-heading > span:first-child { margin: 0; flex: none; }
+.rule { height: 1px; flex: 1; border: 0; margin: 0; background: var(--panel-border); }
 
 .button {
   display: inline-flex;
@@ -284,49 +138,14 @@ button {
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
-
-.button:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  transform: none;
-}
-
-.button:not(:disabled):active {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.button.secondary {
-  border-color: var(--panel-border);
-  color: var(--text);
-}
-
-.button.secondary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-
-.button.secondary:not(:disabled):active {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-.button.ghost {
-  border-color: transparent;
-  color: var(--muted);
-  padding-inline: var(--space-1);
-}
-
-.button.ghost:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--text);
-}
-
-.button.compact {
-  font-size: 14px;
-  padding-block: 5px;
-}
+.button:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.button:not(:disabled):active { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.button.secondary { border-color: var(--panel-border); color: var(--text); }
+.button.secondary:not(:disabled):hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.button.secondary:not(:disabled):active { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.button.ghost { border-color: transparent; color: var(--muted); padding-inline: var(--space-1); }
+.button.ghost:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+.button.compact { font-size: 14px; padding-block: 5px; }
 
 .icon-button {
   width: 34px;
@@ -341,23 +160,10 @@ button {
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
+.icon-button:not(:disabled):hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.button:disabled, .icon-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.icon-button svg, .button svg { display: block; }
 
-.icon-button:not(:disabled):hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text);
-}
-
-.icon-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.icon-button svg,
-.button svg {
-  display: block;
-}
-
-/* Sits inline in prose, so it carries no box of its own. */
 .link-button {
   justify-self: start;
   padding: 2px 0;
@@ -370,30 +176,12 @@ button {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.link-button:hover { color: var(--text); }
 
-.link-button:hover {
-  color: var(--text);
-}
+.field { display: grid; gap: 5px; }
+.field > span, .field > label { display: block; font-family: var(--font-ui); font-size: 13px; color: var(--muted); }
 
-/* ── fields ─────────────────────────────────────────────────────────────── */
-
-.field,
-.stack {
-  display: grid;
-  gap: 5px;
-}
-
-.field > span,
-.field > label {
-  display: block;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.input,
-.textarea,
-.select {
+.input, .textarea, .select {
   width: 100%;
   min-height: 38px;
   padding: 7px 10px;
@@ -405,166 +193,34 @@ button {
   border: 1px solid var(--panel-border);
   border-radius: var(--radius-md);
 }
+.input:hover, .textarea:hover, .select:hover { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.input:focus-visible, .textarea:focus-visible, .select:focus-visible { border-color: var(--accent); outline-offset: 0; }
+.textarea { min-height: 96px; resize: vertical; line-height: 1.6; }
 
-.input:hover,
-.textarea:hover,
-.select:hover {
-  border-color: color-mix(in srgb, var(--text) 45%, transparent);
-}
+.search-field { position: relative; display: flex; align-items: center; }
+.search-field svg { position: absolute; left: 9px; opacity: 0.45; pointer-events: none; }
+.search-field .input { padding-left: 30px; }
 
-.input:focus-visible,
-.textarea:focus-visible,
-.select:focus-visible {
-  border-color: var(--accent);
-  outline-offset: 0;
-}
+.seg { display: inline-flex; overflow: hidden; border: 1px solid var(--panel-border); border-radius: var(--radius-md); }
+.seg-opt { display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.seg-opt + .seg-opt { border-left: 1px solid var(--panel-border); }
+.seg-opt input, .radio input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.seg-opt:has(input:checked) { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg-opt:not(:has(input:checked)):hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.seg-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.textarea {
-  min-height: 96px;
-  resize: vertical;
-  line-height: 1.6;
-}
+.radio { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 15px; }
+.radio .dot { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid var(--panel-border); }
+.radio:hover .dot { border-color: var(--accent); }
+.radio input:checked + .dot { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--page-bg); }
+.radio input:focus-visible + .dot { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* A field with a search glyph inset at its left edge. */
-.search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 2px; border-radius: 0; cursor: pointer; background: var(--panel-border); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--page-bg); border: 1.5px solid var(--accent); }
+input[type="range"]:hover::-webkit-slider-thumb { background: color-mix(in srgb, var(--accent) 18%, var(--page-bg)); }
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--page-bg); border: 1.5px solid var(--accent); }
 
-.search-field svg {
-  position: absolute;
-  left: 9px;
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-.search-field .input {
-  padding-left: 30px;
-}
-
-.seg {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius-md);
-}
-
-.seg-opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 13px;
-  font-size: 14px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.seg-opt + .seg-opt {
-  border-left: 1px solid var(--panel-border);
-}
-
-.seg-opt input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.seg-opt:has(input:checked) {
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.seg-opt:not(:has(input:checked)):hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-
-.seg-opt:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.radio {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 15px;
-}
-
-.radio input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.radio .dot {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid var(--panel-border);
-}
-
-.radio:hover .dot {
-  border-color: var(--accent);
-}
-
-.radio input:checked + .dot {
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow: inset 0 0 0 4px var(--page-bg);
-}
-
-.radio input:focus-visible + .dot {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* Range inputs: visible track, accent fill, larger outlined handle. The
-   filled portion is set from React as an inline linear-gradient background. */
-input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 2px;
-  border-radius: 0;
-  cursor: pointer;
-  background: var(--panel-border);
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--page-bg);
-  border: 1.5px solid var(--accent);
-}
-
-input[type="range"]:hover::-webkit-slider-thumb {
-  background: color-mix(in srgb, var(--accent) 18%, var(--page-bg));
-}
-
-input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--page-bg);
-  border: 1.5px solid var(--accent);
-}
-
-/* ── tables ─────────────────────────────────────────────────────────────── */
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 15px;
-}
-
+.table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .table th {
   text-align: left;
   font-family: var(--font-ui);
@@ -576,49 +232,7 @@ input[type="range"]::-moz-range-thumb {
   padding: var(--space-2);
   border-bottom: 1px solid var(--panel-border);
 }
+.table td { padding: var(--space-2); border-bottom: 1px solid var(--panel-border-soft); }
+.table tbody tr:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 
-/* Row rules repeat down the page, so they take the softer hairline — at 36%
-   a dozen of them stack into a stripe pattern. */
-.table td {
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--panel-border-soft);
-}
-
-.table tbody tr:hover {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-}
-
-/* ── plate: the mat around an image ─────────────────────────────────────── */
-
-/* No sepia grade — the cream ground already supplies the warmth, and the
-   filter was muddying cover art. */
-.plate {
-  box-sizing: border-box;
-  filter: none;
-  border: 6px solid var(--panel-strong);
-  outline: 1px solid var(--panel-border);
-  border-radius: 0;
-}
-
-/* ── layout roots ───────────────────────────────────────────────────────── */
-
-.app-shell {
-  min-height: 100vh;
-}
-
-.reader-shell {
-  padding: 0;
-}
-
-.fade-in {
-  animation: fade-in 180ms ease;
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
+.app-shell { min-height: 100vh; }

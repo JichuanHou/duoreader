@@ -1,17 +1,12 @@
 type OptionValue = string | boolean;
 
-interface SegmentedControlProps<T extends OptionValue> {
-  label: string;
-  name: string;
-  className?: string;
-  options: ReadonlyArray<{ value: T; label: string; count?: number }>;
-  value: T;
-  onChange: (value: T) => void;
-}
-
 export function SegmentedControl<T extends OptionValue>({
   label, name, className = "seg", options, value, onChange,
-}: SegmentedControlProps<T>) {
+}: {
+  label: string; name: string; className?: string;
+  options: ReadonlyArray<{ value: T; label: string; count?: number }>;
+  value: T; onChange: (value: T) => void;
+}) {
   return (
     <div className={className} role="group" aria-label={label}>
       {options.map(option => (

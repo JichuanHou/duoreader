@@ -1,5 +1,3 @@
-/* ── library / settings shell ───────────────────────────────────────────── */
-
 .app-shell-header {
   display: flex;
   align-items: center;
@@ -7,12 +5,7 @@
   padding: 14px 40px;
   border-bottom: 1px solid var(--panel-border);
 }
-
-.app-shell-main {
-  padding: 40px 40px 56px;
-}
-
-/* A wordmark, not a tile: the identity is the name set in the book face. */
+.app-shell-main { padding: 40px 40px 56px; }
 .brand-lockup {
   margin-right: auto;
   font-family: var(--font-heading);
@@ -21,38 +14,11 @@
   letter-spacing: 0.01em;
   min-width: 0;
 }
+.top-nav { display: flex; align-items: center; gap: 28px; }
+.top-nav-link { font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.top-nav-link:hover, .top-nav-link.active { color: var(--text); }
 
-.top-nav {
-  display: flex;
-  align-items: center;
-  gap: 28px;
-}
-
-.top-nav-link {
-  font-size: 14px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.top-nav-link:hover {
-  color: var(--text);
-}
-
-.top-nav-link.active {
-  color: var(--text);
-}
-
-/* ── reader masthead ────────────────────────────────────────────────────── */
-
-/* One line of controls plus the progress rule, always present. Not clipped:
-   the overflow menu hangs out of the bar's bottom edge. */
-.reader-header-flat {
-  position: relative;
-  z-index: 30;
-  background: var(--page-bg);
-}
-
+.reader-header-flat { position: relative; z-index: 30; background: var(--page-bg); }
 .reader-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -62,86 +28,19 @@
   padding: 0 24px;
   border-bottom: 1px solid var(--panel-border);
 }
+.reader-bar-left, .reader-bar-centre, .reader-bar-right { display: flex; align-items: center; min-width: 0; }
+.reader-bar-left { gap: 12px; }
+.reader-bar-centre { gap: 6px; justify-self: center; }
+.reader-bar-right { gap: 10px; justify-content: flex-end; }
+.reader-bar-book { font-family: var(--font-heading); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-chapter-button { gap: 9px; padding-inline: 12px; border-color: transparent; color: var(--text); max-width: 42vw; }
+.reader-chapter-name { font-family: var(--font-body); font-weight: 400; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-chapter-count { font-size: 13px; color: var(--faint); flex: none; }
+.reader-status-figure { font-size: 13px; letter-spacing: 0.04em; color: var(--faint); white-space: nowrap; }
+.reader-bar-separator { width: 1px; height: 20px; flex: none; background: var(--panel-border); }
 
-.reader-bar-left,
-.reader-bar-centre,
-.reader-bar-right {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.reader-bar-left {
-  gap: 12px;
-}
-
-.reader-bar-centre {
-  gap: 6px;
-  justify-self: center;
-}
-
-.reader-bar-right {
-  gap: 10px;
-  justify-content: flex-end;
-}
-
-.reader-bar-book {
-  font-family: var(--font-heading);
-  font-size: 17px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The chapter is named once, here, and opening it opens the contents. */
-.reader-chapter-button {
-  gap: 9px;
-  padding-inline: 12px;
-  border-color: transparent;
-  color: var(--text);
-  max-width: 42vw;
-}
-
-.reader-chapter-name {
-  font-family: var(--font-body);
-  font-weight: 400;
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.reader-chapter-count {
-  font-size: 13px;
-  color: var(--faint);
-  flex: none;
-}
-
-.reader-status-figure {
-  font-size: 13px;
-  letter-spacing: 0.04em;
-  color: var(--faint);
-  white-space: nowrap;
-}
-
-.reader-bar-separator {
-  width: 1px;
-  height: 20px;
-  flex: none;
-  background: var(--panel-border);
-}
-
-.terms-toggle {
-  gap: 8px;
-  border-color: transparent;
-  color: var(--text);
-}
-
-.terms-toggle.active {
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: var(--accent);
-}
-
+.terms-toggle { gap: 8px; border-color: transparent; color: var(--text); }
+.terms-toggle.active { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
 .term-badge {
   display: inline-grid;
   place-items: center;
@@ -155,27 +54,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The one signal that survives the header hiding: how much of this chapter
-   has come back translated. */
-.reader-progress-rule {
-  position: relative;
-  height: 2px;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-.reader-progress-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  height: 2px;
-  background: var(--accent);
-  transition: width 180ms ease;
-}
-
-.reader-overflow {
-  position: relative;
-}
-
+.reader-overflow { position: relative; }
 .reader-overflow-menu {
   position: absolute;
   right: 0;
@@ -188,7 +67,6 @@
   border: 1px solid var(--panel-border);
   box-shadow: var(--shadow);
 }
-
 .reader-overflow-item {
   display: flex;
   align-items: center;
@@ -202,38 +80,17 @@
   font-size: 14px;
   text-align: left;
 }
+.reader-overflow-item:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.reader-overflow-item:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.reader-overflow-item:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.reader-overflow-item:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* ── reading columns ────────────────────────────────────────────────────── */
-
-.reader-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 40px;
-  align-items: start;
-}
-
-.reader-cell {
-  min-width: 0;
-}
-
+.reader-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.reader-cell { min-width: 0; }
 .reader-block-html {
   font-family: var(--pane-font-family, var(--reader-font-family, var(--font-body)));
   font-size: var(--reader-font-size, 18px);
   line-height: var(--reader-line-height, 1.72);
   color: var(--text);
 }
-
-/* Keep offscreen paragraphs searchable while deferring their line layout.
-   Measure review controls, illustrations and tables normally. */
 @media screen {
   .reader-row:is([data-block-kind="p"], [data-block-kind="generic"]) .reader-block-html:not(:has(img, svg, table, video, audio, iframe)) {
     content-visibility: auto;
@@ -242,41 +99,17 @@
   }
 }
 
-.source-pane .reader-block-html {
-  text-align: justify;
-  hyphens: auto;
-  text-wrap: pretty;
-}
+.source-pane .reader-block-html { text-align: justify; hyphens: auto; text-wrap: pretty; }
+.target-pane[data-indented="true"] .reader-block-html > :first-child { text-indent: 2em; }
+.source-pane .reader-block-html:lang(ja) { --pane-font-family: var(--font-jp); }
+.source-pane .reader-block-html:lang(zh) { --pane-font-family: var(--font-cjk); }
 
-/* Only the first line of the block, which is what an opening indent is — set on
-   the built element rather than inherited, so a block holding several lines
-   indents the one the source indented and not every one of them. */
-.target-pane[data-indented="true"] .reader-block-html > :first-child {
-  text-indent: 2em;
-}
-
-/* The reading typeface is a Latin face and carries no CJK, so a CJK source fell
-   through it to whatever the system called serif — which is chosen for the
-   page's language, not the text's, and set a Japanese book in a Chinese face.
-   The chapter now says what it is and the face follows. */
-.source-pane .reader-block-html:lang(ja) {
-  --pane-font-family: var(--font-jp);
-}
-
-.source-pane .reader-block-html:lang(zh) {
-  --pane-font-family: var(--font-cjk);
-}
-
-/* The translation column sets in a CJK book face, a step smaller and a step
-   looser — the same measure reads denser in Chinese than in English. */
 .target-pane {
   --pane-font-family: var(--font-cjk);
   --pane-font-size: calc(var(--reader-font-size, 18px) - 1px);
   --pane-line-height: calc(var(--reader-line-height, 1.72) + 0.18);
-  /* Containing block for the review control, which hangs below the line. */
   position: relative;
 }
-
 .target-pane .reader-block-html {
   font-family: var(--pane-font-family);
   font-size: var(--pane-font-size);
@@ -284,100 +117,29 @@
   text-align: justify;
 }
 
-.reader-block-html p,
-.reader-block-html li,
-.reader-block-html div,
-.reader-block-html section,
-.reader-block-html article,
-.reader-block-html aside,
-.reader-block-html blockquote,
-.reader-block-html pre,
-.reader-block-html table,
-.reader-block-html td,
-.reader-block-html th,
-.reader-block-html span,
-.reader-block-html a,
-.reader-block-html em,
-.reader-block-html strong,
-.reader-block-html i,
-.reader-block-html b {
+.reader-block-html :is(p, li, div, section, article, aside, blockquote, pre, table, td, th, span, a, em, strong, i, b) {
   font-size: 1em !important;
   line-height: inherit !important;
 }
-
-.reader-block-html h1,
-.reader-block-html h2,
-.reader-block-html h3,
-.reader-block-html h4,
-.reader-block-html h5,
-.reader-block-html h6 {
+.reader-block-html :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--font-heading);
   font-weight: 400;
   letter-spacing: -0.015em;
   margin: 0 0 0.55em;
   line-height: 1.15 !important;
 }
+.target-pane .reader-block-html :is(h1, h2, h3, h4, h5, h6) { font-family: var(--font-cjk); }
+.reader-block-html h1 { font-size: 1.9em !important; }
+.reader-block-html h2 { font-size: 1.55em !important; }
+.reader-block-html h3 { font-size: 1.35em !important; }
+.reader-block-html h4 { font-size: 1.2em !important; }
+.reader-block-html h5 { font-size: 1.08em !important; }
+.reader-block-html h6 { font-size: 1em !important; }
 
-.target-pane .reader-block-html h1,
-.target-pane .reader-block-html h2,
-.target-pane .reader-block-html h3,
-.target-pane .reader-block-html h4,
-.target-pane .reader-block-html h5,
-.target-pane .reader-block-html h6 {
-  font-family: var(--font-cjk);
-}
-
-.reader-block-html h1 {
-  font-size: 1.9em !important;
-}
-
-.reader-block-html h2 {
-  font-size: 1.55em !important;
-}
-
-.reader-block-html h3 {
-  font-size: 1.35em !important;
-}
-
-.reader-block-html h4 {
-  font-size: 1.2em !important;
-}
-
-.reader-block-html h5 {
-  font-size: 1.08em !important;
-}
-
-.reader-block-html h6 {
-  font-size: 1em !important;
-}
-
-.reader-block-html p,
-.reader-block-html blockquote,
-.reader-block-html pre,
-.reader-block-html ul,
-.reader-block-html ol,
-.reader-block-html table,
-.reader-block-html figure,
-.reader-block-html div,
-.reader-block-html section,
-.reader-block-html article {
-  margin: 0 0 1em;
-}
-
-.reader-block-html > *:last-child {
-  margin-bottom: 0;
-}
-
-.reader-block-html blockquote {
-  padding-left: 22px;
-  border-left: 1px solid var(--accent);
-  font-style: italic;
-}
-
-.target-pane .reader-block-html blockquote {
-  font-style: normal;
-}
-
+.reader-block-html :is(p, blockquote, pre, ul, ol, table, figure, div, section, article) { margin: 0 0 1em; }
+.reader-block-html > *:last-child { margin-bottom: 0; }
+.reader-block-html blockquote { padding-left: 22px; border-left: 1px solid var(--accent); font-style: italic; }
+.target-pane .reader-block-html blockquote { font-style: normal; }
 .reader-block-html pre {
   overflow-x: auto;
   padding: 12px 14px;
@@ -385,43 +147,12 @@
   border: 1px solid var(--panel-border);
   background: color-mix(in srgb, var(--panel-strong) 60%, transparent);
 }
+.reader-block-html table { width: 100%; border-collapse: collapse; }
+.reader-block-html td { border: 1px solid var(--panel-border); padding: 10px; vertical-align: top; }
+.reader-block-html img, .reader-block-html svg { display: block; max-width: 100%; height: auto; margin: 0 auto 1rem; }
 
-.reader-block-html table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.reader-block-html td {
-  border: 1px solid var(--panel-border);
-  padding: 10px;
-  vertical-align: top;
-}
-
-.reader-block-html img,
-.reader-block-html svg {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto 1rem;
-}
-
-/* ── per-block translation states ───────────────────────────────────────── */
-
-/* Sits where the text will land, so the column does not jump when it does. */
-.reader-block-pending {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-}
-
-.reader-block-pending-rule {
-  width: 26px;
-  height: 1px;
-  flex: none;
-  background: var(--accent);
-}
-
+.reader-block-pending { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.reader-block-pending-rule { width: 26px; height: 1px; flex: none; background: var(--accent); }
 .reader-block-failure {
   display: grid;
   gap: 10px;
@@ -429,37 +160,11 @@
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: var(--radius-md);
 }
+.reader-block-failure-kicker { color: var(--accent-ink); }
+.reader-block-failure p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.reader-block-failure-actions, .reader-block-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.reader-block-failure-kicker {
-  color: var(--accent-ink);
-}
-
-.reader-block-failure p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-
-.reader-block-failure-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* A line is a line until you go looking. The control is laid out but not
-   painted, so revealing it never reflows the column under the cursor, and it
-   answers only to its own footprint: hanging this on the row meant resting
-   the cursor anywhere — the source column included — lit the whole page's
-   worth of them while reading. Sized to the button so the zone is a definite
-   small place under the line rather than the width of the column.
-   The fade lives on this wrapper rather than on the button, which has an
-   opacity of its own when disabled. */
 .reader-block-review-slot {
-  /* Out of flow, hanging in the gap the rows already leave between them.
-     Reserving a line's worth of height for it on every row cost 35px a row
-     and made the chapter 28% longer to scroll — a control nobody is looking
-     at should not push the book apart. */
   position: absolute;
   top: 100%;
   left: 0;
@@ -469,19 +174,8 @@
   opacity: 0;
   transition: opacity 120ms ease;
 }
-
-.reader-block-review-slot:hover,
-.reader-block-review-slot:focus-within,
-/* The line being read stays visible wherever the cursor has wandered off to. */
-.reader-block-review-slot.reading {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .reader-block-review-slot {
-    opacity: 1;
-  }
-}
+.reader-block-review-slot:hover, .reader-block-review-slot:focus-within, .reader-block-review-slot.reading { opacity: 1; }
+@media (hover: none) { .reader-block-review-slot { opacity: 1; } }
 
 .reader-block-review-note {
   display: grid;
@@ -493,65 +187,22 @@
   background: color-mix(in srgb, var(--text) 4%, transparent);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
 }
+.reader-block-review-note ul { margin: 0; padding-left: 18px; }
+.reader-block-review-note li, .reader-block-review-note p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
 
-.reader-block-review-note ul {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.reader-block-review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.reader-block-review-note li,
-.reader-block-review-note p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--muted);
-}
-
-.translation-placeholder {
-  color: var(--muted);
-  font-style: italic;
-}
-
-.sentence-token {
-  transition: background-color 120ms ease;
-  border-radius: 2px;
-}
-
-.sentence-token.active {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
+.translation-placeholder { color: var(--muted); font-style: italic; }
+.sentence-token { transition: background-color 120ms ease; border-radius: 2px; }
+.sentence-token.active { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 
 @media (max-width: 1100px) {
-  .reader-row {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
+  .reader-row { grid-template-columns: 1fr; gap: 18px; }
 }
-
 @media (max-width: 720px) {
-  .app-shell-header {
-    padding: 12px 18px;
-    gap: 18px;
-  }
-
-  .app-shell-main {
-    padding: 24px 18px 40px;
-  }
-
-  .reader-bar {
-    padding: 0 12px;
-    gap: 10px;
-  }
+  .app-shell-header { padding: 12px 18px; gap: 18px; }
+  .app-shell-main { padding: 24px 18px 40px; }
+  .reader-bar { padding: 0 12px; gap: 10px; }
 }
 
-/* The translation on screen predates the current prompt or model. Quiet: it is
-   a fact about how the text was made, not a fault in it. */
 .reader-stale-badge {
   font-family: var(--font-ui);
   font-size: 12px;
