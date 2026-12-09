@@ -164,20 +164,6 @@ button { cursor: pointer; }
 .button:disabled, .icon-button:disabled { opacity: 0.45; cursor: not-allowed; }
 .icon-button svg, .button svg { display: block; }
 
-.link-button {
-  justify-self: start;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.link-button:hover { color: var(--text); }
-
 .field { display: grid; gap: 5px; }
 .field > span, .field > label { display: block; font-family: var(--font-ui); font-size: 13px; color: var(--muted); }
 

@@ -286,18 +286,6 @@ export function buildTranslatedHtmlWithSentences(input: {
   return `<${tagName}${attrs}>${innerHtml}</${tagName}>`;
 }
 
-export function humanBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  const units = ["KB", "MB", "GB"];
-  let current = value / 1024;
-  let i = 0;
-  while (current >= 1024 && i < units.length - 1) {
-    current /= 1024;
-    i += 1;
-  }
-  return `${current.toFixed(1)} ${units[i]}`;
-}
-
 export function applyTheme(settings: AppSettings): void {
   document.body.dataset.theme = settings.theme;
   document.body.style.setProperty("--reader-font-size", `${settings.fontSize}px`);

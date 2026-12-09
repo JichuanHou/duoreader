@@ -1,6 +1,6 @@
 import {
-  DEFAULT_SETTINGS, type AppSettings, type BookEntityAnalysisRecord, type BookRecord,
-  type ChapterRecord, type GlossaryEntry, type ProgressRecord, type TranslationJobRecord,
+  DEFAULT_SETTINGS, type AppSettings, type BookRecord, type ChapterRecord,
+  type GlossaryEntry, type ProgressRecord, type TranslationJobRecord,
   type TranslationKey, type TranslationSegmentRecord,
 } from "../app/types";
 import { selectForLanguage } from "../services/glossary";
@@ -27,11 +27,6 @@ export class LibraryRepository {
     await dbDeleteWhere("translationSegments", orphaned, { index: "translationLookup", query: IDBKeyRange.bound([bookId], [bookId, []]) });
     await dbDeleteWhere("translationJobs", orphaned);
     await dbDeleteWhere("glossaryEntries", (e) => e.bookId === bookId && !!e.chapterId && !live.has(e.chapterId), { index: "bookId", query: bookId });
-    for (const analysis of await dbGetAllByIndex("bookEntityAnalyses", "bookId", bookId)) {
-      if (analysis.bookId !== bookId || !analysis.scannedChapterIds?.length) continue;
-      const scanned = analysis.scannedChapterIds.filter((id) => live.has(id));
-      if (scanned.length !== analysis.scannedChapterIds.length) await dbPut("bookEntityAnalyses", { ...analysis, scannedChapterIds: scanned });
-    }
     const progress = await dbGet("progress", bookId);
     if (progress && !live.has(progress.chapterId)) await dbDelete("progress", bookId);
   }
@@ -86,27 +81,9 @@ export class GlossaryRepository {
   }
   saveEntry(entry: GlossaryEntry): Promise<void> { return dbPut("glossaryEntries", { ...entry, updatedAt: nowIso() }); }
   deleteEntry(entryId: string): Promise<void> { return dbDelete("glossaryEntries", entryId); }
-  async mergeProposals(entries: GlossaryEntry[]): Promise<number> {
-    let written = 0;
-    for (const entry of entries) {
-      const existing = await dbGet("glossaryEntries", entry.id);
-      if (existing && (existing.status ?? "confirmed") !== "proposed") continue;
-      await dbPut("glossaryEntries", { ...existing, ...entry, updatedAt: nowIso() });
-      written++;
-    }
-    return written;
-  }
   async replaceEntries(scope: "global" | "book", entries: GlossaryEntry[], targetLanguage: string, bookId?: string): Promise<void> {
     await dbDeleteWhere("glossaryEntries", (e) =>
       e.scope === scope && (scope === "global" || e.bookId === bookId) && (!e.targetLanguage || e.targetLanguage === targetLanguage));
     await dbPutMany("glossaryEntries", entries);
   }
-}
-
-export class BookEntityAnalysisRepository {
-  async getAnalysis(input: { bookId: string; targetLanguage: string }): Promise<BookEntityAnalysisRecord | undefined> {
-    const records = await dbGetAllByIndex("bookEntityAnalyses", "analysisLookup", IDBKeyRange.only([input.bookId, input.targetLanguage]));
-    return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  }
-  saveAnalysis(record: BookEntityAnalysisRecord): Promise<void> { return dbPut("bookEntityAnalyses", { ...record, updatedAt: nowIso() }); }
 }

@@ -5,15 +5,14 @@ import { useAsyncEffect } from "../app/useAsyncEffect";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
 import { RuleHeading } from "../components/RuleHeading";
-import { humanBytes } from "../services/utils";
 
 interface ResumeState {
   book: BookRecord; chapterId: string; chapterTitle: string; chapterIndex: number; chapterCount: number;
-  firstChapterId?: string; lastOpened: string; translatedBlocks: number; totalBlocks: number;
+  firstChapterId?: string; lastOpened: string;
 }
 
 export function LibraryPage() {
-  const { epubIngestService, libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
+  const { epubIngestService, libraryRepository, progressRepository, settings } = useAppContext();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [books, setBooks] = useState<BookRecord[]>([]);
@@ -38,18 +37,13 @@ export function LibraryPage() {
     const chapter = index >= 0 ? chapters[index] : chapters[0];
     if (!chapter) { if (!signal.aborted) setResume(null); return; }
 
-    const job = await translationRepository.getJob({
-      bookId: latest.book.id, chapterId: chapter.chapterId, targetLanguage: settings.targetLanguage,
-    });
     if (signal.aborted) return;
     setResume({
       book: latest.book, chapterId: chapter.chapterId, chapterTitle: chapter.title,
       chapterIndex: Math.max(0, index), chapterCount: chapters.length,
       firstChapterId: chapters[0]?.chapterId, lastOpened: latest.record.updatedAt,
-      translatedBlocks: job?.completedBlocks ?? 0,
-      totalBlocks: job?.totalBlocks || chapter.blocks.filter(b => b.translatable).length,
     });
-  }, [books, progressByBook, settings.targetLanguage]);
+  }, [books, progressByBook]);
 
   const loadBooks = async () => {
     setLoading(true);
@@ -92,7 +86,6 @@ export function LibraryPage() {
     await loadBooks();
   };
 
-  const totalSize = books.reduce((sum, b) => sum + b.fileSize, 0);
   const resumePercent = resume ? ((resume.chapterIndex + 1) / Math.max(1, resume.chapterCount)) * 100 : 0;
 
   return (
@@ -107,7 +100,7 @@ export function LibraryPage() {
           <p>Everything — files, progress, translations — stays on this device.</p>
         </div>
         <div className="page-opening-actions">
-          <span className="fig page-stat">{books.length} book{books.length === 1 ? "" : "s"} · {humanBytes(totalSize)}</span>
+          <span className="fig page-stat">{books.length} book{books.length === 1 ? "" : "s"}</span>
           <button className="button" type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
             <Icon name="plus" size={15} strokeWidth={2} />
             {busy ? "Importing…" : "Import EPUB"}
@@ -147,10 +140,7 @@ export function LibraryPage() {
                 <div className="progress-rule-fill" style={{ width: `${resumePercent}%` }} />
                 <div className="progress-rule-tick" style={{ left: `${resumePercent}%` }} />
               </div>
-              <div className="fig continue-note">
-                Last opened {relativeTime(resume.lastOpened)}
-                {resume.totalBlocks ? ` · ${resume.translatedBlocks} of ${resume.totalBlocks} blocks translated in this chapter` : ""}
-              </div>
+              <div className="fig continue-note">Last opened {relativeTime(resume.lastOpened)}</div>
             </div>
             <div className="continue-actions">
               <button className="button" type="button" onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.chapterId)}`)}>Continue reading</button>
@@ -170,7 +160,6 @@ export function LibraryPage() {
               <thead><tr>
                 <th style={{ width: 56 }} /><th>Title</th><th style={{ width: 150 }}>Author</th>
                 <th style={{ width: 110, textAlign: "right" }}>Chapters</th>
-                <th style={{ width: 110, textAlign: "right" }}>Size</th>
                 <th style={{ width: 210 }}>Last read</th><th style={{ width: 180 }} />
               </tr></thead>
               <tbody>
@@ -186,7 +175,6 @@ export function LibraryPage() {
                       <td><span className="book-row-title" title={book.title}>{book.title}</span></td>
                       <td className="book-row-author">{book.author}</td>
                       <td style={{ textAlign: "right" }}>{book.toc.length || "—"}</td>
-                      <td style={{ textAlign: "right" }}>{humanBytes(book.fileSize)}</td>
                       <td>
                         {pos ? (
                           <div className="book-row-progress">

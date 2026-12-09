@@ -1,12 +1,12 @@
 import type {
-  AppSettings, BookEntityAnalysisRecord, BookRecord, ChapterRecord,
-  GlossaryEntry, ProgressRecord, TranslationJobRecord, TranslationSegmentRecord,
+  AppSettings, BookRecord, ChapterRecord, GlossaryEntry,
+  ProgressRecord, TranslationJobRecord, TranslationSegmentRecord,
 } from "../app/types";
 import { translationKey } from "../services/utils";
 
 type StoreMap = {
   books: BookRecord; chapters: ChapterRecord; progress: ProgressRecord; settings: AppSettings;
-  glossaryEntries: GlossaryEntry; bookEntityAnalyses: BookEntityAnalysisRecord;
+  glossaryEntries: GlossaryEntry; bookEntityAnalyses: { id: string; bookId: string };
   translationJobs: TranslationJobRecord; translationSegments: TranslationSegmentRecord;
 };
 

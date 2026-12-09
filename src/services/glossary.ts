@@ -55,7 +55,7 @@ export function createGlossaryEntries(input: {
 
 export function createTermEntry(input: {
   sourceTerm: string; targetTerm: string; bookId: string; targetLanguage: string; status: TermStatus; origin: TermOrigin;
-  note?: string; category?: GlossaryEntry["category"]; aliases?: string[]; alternateTargetTerm?: string; chapterId?: string; now: string;
+  note?: string; aliases?: string[]; chapterId?: string; now: string;
 }): GlossaryEntry {
   return buildEntry({ ...input, scope: "book", sourceTerm: input.sourceTerm.trim(), targetTerm: input.targetTerm.trim() });
 }

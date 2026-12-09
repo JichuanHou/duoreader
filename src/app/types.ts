@@ -3,9 +3,8 @@ export type ReadingMode = "bilingual" | "source-focus" | "target-focus";
 export type BlockKind = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "blockquote" | "pre" | "img" | "hr" | "table" | "figure" | "generic";
 export type GlossaryScope = "global" | "book";
 export type TermStatus = "confirmed" | "proposed" | "dismissed";
-export type TermOrigin = "manual" | "selection" | "scan" | "wikidata";
-export type BookEntityCategory = "person" | "place" | "organization" | "artifact" | "concept" | "vocabulary" | "other";
-export type TranslationBatchPhase = "translate" | "reflect" | "improve";
+export type TermOrigin = "manual" | "selection";
+export type TranslationBatchPhase = "translate" | "improve";
 export type TranslationRunMode = "resume" | "retryFailed" | "retranslate";
 
 export interface TocItem { id: string; label: string; chapterId: string; order: number; }
@@ -44,18 +43,8 @@ export interface ChapterRecord {
 export interface GlossaryEntry {
   id: string; scope: GlossaryScope; bookId?: string;
   sourceTerm: string; targetTerm: string; targetLanguage?: string;
-  note?: string; status?: TermStatus; origin?: TermOrigin; category?: BookEntityCategory;
-  aliases?: string[]; alternateTargetTerm?: string; chapterId?: string; updatedAt: string;
-}
-
-export interface BookEntityRecord {
-  sourceTerm: string; targetTerm: string; category: BookEntityCategory; summary: string; aliases?: string[];
-}
-
-export interface BookEntityAnalysisRecord {
-  id: string; bookId: string; targetLanguage: string; model: string;
-  status: "idle" | "running" | "completed" | "failed";
-  termCount: number; scannedChapterIds?: string[]; consecutiveFailures?: number; lastError?: string; updatedAt: string;
+  note?: string; status?: TermStatus; origin?: TermOrigin;
+  aliases?: string[]; chapterId?: string; updatedAt: string;
 }
 
 export interface AppSettings {

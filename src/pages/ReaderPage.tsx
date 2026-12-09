@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import { useAsyncEffect } from "../app/useAsyncEffect";
 import type {
-  BookDossier, BookEntityAnalysisRecord, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord,
+  BookDossier, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord,
   TranslationBatchPhase, TranslationJobRecord, TranslationProgressSnapshot,
   TranslationRunMode, TranslationSegmentRecord,
 } from "../app/types";
@@ -14,7 +14,6 @@ import { ReaderAppearancePopover } from "../components/ReaderAppearancePopover";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
-import { BookEntityAnalyzer } from "../services/entityAnalysis";
 import { PARSER_VERSION } from "../services/epub";
 import {
   createTermEntry, detectGlossaryConflicts, detectTermContradictions, glossaryEntryId,
@@ -26,9 +25,8 @@ import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "..
 import { resolvePath, sha256Hex, stripFragment, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 
-const bookEntityAnalyzer = new BookEntityAnalyzer();
 const translationAdapter = new TranslationAdapter();
-const PHASE_VERB: Record<TranslationBatchPhase, string> = { translate: "Translating", reflect: "Reviewing", improve: "Refining" };
+const PHASE_VERB: Record<TranslationBatchPhase, string> = { translate: "Translating", improve: "Refining" };
 const viewportOf = (el: HTMLElement) => getComputedStyle(el).overflowY === "visible" ? document.documentElement : el;
 const findFragment = (el: HTMLElement, id: string) => {
   const esc = CSS.escape(id);
@@ -53,7 +51,7 @@ export function ReaderPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const {
-    settings, saveSettings, libraryRepository, glossaryRepository, bookEntityAnalysisRepository,
+    settings, saveSettings, libraryRepository, glossaryRepository,
     progressRepository, translationRepository, translationOrchestrator, epubIngestService,
   } = useAppContext();
   const { baseUrl, apiKey, model, targetLanguage, prompt } = settings;
@@ -81,9 +79,7 @@ export function ReaderPage() {
   const [error, setError] = useState<string | null>(null);
   const [promptHash, setPromptHash] = useState("");
   const [bookTerms, setBookTerms] = useState<GlossaryEntry[]>([]);
-  const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   const [dossierBusy, setDossierBusy] = useState(false);
-  const [scanningChapterIds, markScanning] = useChapterSet();
   const [runningChapterIds, markRunning] = useChapterSet();
   const [stoppingChapterIds, markStopping] = useChapterSet();
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
@@ -118,7 +114,6 @@ export function ReaderPage() {
   const failedCount = segments.filter(s => s.status === "failed").length;
   const translatedCount = segments.filter(s => s.status === "completed" && !!s.translatedText).length;
   const totalBlocks = currentChapter?.blocks.filter(b => b.translatable && b.sourceText.trim()).length ?? 0;
-  const analysisBusy = !!currentChapter && scanningChapterIds.has(currentChapter.chapterId);
   const translationStopping = !!currentChapter && stoppingChapterIds.has(currentChapter.chapterId);
   const translationBusy = dossierBusy || job?.status === "running" || (!!currentChapter && runningChapterIds.has(currentChapter.chapterId)) || translationStopping;
   const notesRemaining = currentChapter ? (notesRemainingByChapter[currentChapter.chapterId] ?? 0) : 0;
@@ -138,7 +133,7 @@ export function ReaderPage() {
   const showHeader = !headerHidden || headerHovered || appearanceOpen || overflowOpen || contentsOpen || sidebarOpen || !!error;
   const activeStatus = statusReadout({
     dossierBusy, status: job?.status, phase: job?.phase, stopping: translationStopping,
-    scanning: analysisBusy, notesRemaining, completedBlocks, totalBlocks,
+    notesRemaining, completedBlocks, totalBlocks,
   });
 
   useAsyncEffect(async signal => {
@@ -176,10 +171,10 @@ export function ReaderPage() {
   }, [bookId, chapterId, chapters, navigate]);
 
   useAsyncEffect(async signal => {
-    if (!bookId) { setBookTerms([]); setBookAnalysis(null); return; }
-    const loaded = await loadTerms();
-    if (!signal.aborted) { setBookTerms(loaded.bookTerms); setBookAnalysis(loaded.analysis); }
-  }, [bookEntityAnalysisRepository, bookId, glossaryRepository, targetLanguage]);
+    if (!bookId) { setBookTerms([]); return; }
+    const loaded = await glossaryRepository.listBookEntries(bookId, targetLanguage);
+    if (!signal.aborted) setBookTerms(loaded);
+  }, [bookId, glossaryRepository, targetLanguage]);
 
   useAsyncEffect(async signal => {
     if (!currentChapter) { setSegmentsByBlockId({}); setJob(null); return; }
@@ -423,7 +418,6 @@ export function ReaderPage() {
     markRunning(chapter.chapterId, true);
     markStopping(chapter.chapterId, false);
     const dossier = await ensureBookDossier(false);
-    if (mode !== "retranslate") await scanChapter(chapter);
     const glossaryEntries = await chapterGlossary(chapter.chapterId);
     try {
       await translationOrchestrator.translateChapter({
@@ -588,34 +582,18 @@ export function ReaderPage() {
     }
   }
 
-  const loadTerms = async () => {
-    const [bookTerms, analysis] = await Promise.all([
-      glossaryRepository.listBookEntries(bookId, targetLanguage),
-      bookEntityAnalysisRepository.getAnalysis({ bookId, targetLanguage }),
-    ]);
-    return { bookTerms, analysis: analysis ?? null };
-  };
+  const loadTerms = () => glossaryRepository.listBookEntries(bookId, targetLanguage);
   const saveTerm = async (entry: GlossaryEntry) => {
     const lang = entry.targetLanguage ?? targetLanguage;
     const id = glossaryEntryId(entry.scope, entry.sourceTerm, entry.bookId, lang);
     await glossaryRepository.saveEntry({ ...entry, targetLanguage: lang, id, chapterId: undefined });
     if (entry.id !== id) await glossaryRepository.deleteEntry(entry.id);
   };
-  const updateTerm = async (entry: GlossaryEntry) => { await saveTerm(entry); setBookTerms((await loadTerms()).bookTerms); };
+  const updateTerm = async (entry: GlossaryEntry) => { await saveTerm(entry); setBookTerms(await loadTerms()); };
   const resolveContradiction = async (contradiction: TermContradiction, targetTerm: string) => {
     if (!targetTerm) return;
     for (const entry of contradiction.entries) await saveTerm({ ...entry, targetTerm, status: "confirmed" });
-    setBookTerms((await loadTerms()).bookTerms);
-  };
-
-  const scanChapter = async (chapter: ChapterRecord, force = false) => {
-    if (!hasCredentials("scanning")) return;
-    markScanning(chapter.chapterId, true);
-    try {
-      const analysis = await bookEntityAnalyzer.analyzeChapter({ bookId, chapter, ...connection, force });
-      const loaded = await loadTerms();
-      setBookTerms(loaded.bookTerms); setBookAnalysis(analysis ?? loaded.analysis);
-    } catch {} finally { markScanning(chapter.chapterId, false); }
+    setBookTerms(await loadTerms());
   };
 
   const fixConflict = async (conflict: GlossaryConflict) => {
@@ -709,20 +687,15 @@ export function ReaderPage() {
                 />
               )}
             </div>
-            <button
-              className={sidebarOpen ? "button secondary compact terms-toggle active" : "button secondary compact terms-toggle"}
-              type="button" onClick={() => setSidebarOpen(c => !c)} aria-expanded={sidebarOpen}
-              aria-controls="reader-sidebar" title={sidebarOpen ? "Hide terms" : "Show terms"}
-            >
-              Terms{attentionCount ? <span className="fig term-badge">{attentionCount}</span> : null}
-            </button>
             <div className="reader-overflow" ref={overflowRef}>
-              <button className="icon-button" type="button" onClick={() => setOverflowOpen(c => !c)}
+              <button className="icon-button overflow-trigger" type="button" onClick={() => setOverflowOpen(c => !c)}
                 aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More actions" title="More actions">
                 <Icon name="more-horizontal" size={17} strokeWidth={2} />
+                {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
               </button>
               {overflowOpen && (
                 <div className="reader-overflow-menu" role="menu">
+                  {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
                   {translationBusy
                     ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
                     : translatedCount < totalBlocks
@@ -730,7 +703,6 @@ export function ReaderPage() {
                       : null}
                   {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
                   {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
-                  {menuItem("Rescan terms", analysisBusy, () => currentChapter && void scanChapter(currentChapter, true))}
                   {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
                 </div>
               )}
@@ -772,14 +744,12 @@ export function ReaderPage() {
         <aside id="reader-sidebar" className={sidebarOpen ? "terms-rail" : "terms-rail hidden"}>
           <TermsPanel
             terms={chapterTerms} conflicts={glossaryConflicts} contradictions={termContradictions}
-            scan={bookAnalysis} scanBusy={analysisBusy}
             fixingTerm={fixingTerm && fixingTerm.chapterId === currentChapter?.chapterId ? fixingTerm.sourceTerm : undefined}
             onRetarget={(entry, targetTerm) => void updateTerm({ ...entry, targetTerm, status: "confirmed" })}
             onSetStatus={(entry, status) => void updateTerm({ ...entry, status })}
             onFixConflict={fixConflict}
-            onUseAlternate={entry => entry.alternateTargetTerm && void updateTerm({ ...entry, targetTerm: entry.alternateTargetTerm, alternateTargetTerm: entry.targetTerm, status: "confirmed" })}
             onResolveContradiction={resolveContradiction}
-            onScan={() => currentChapter && void scanChapter(currentChapter, true)}
+            onClose={() => setSidebarOpen(false)}
           />
         </aside>
 
@@ -849,13 +819,12 @@ function collectDossierSample(chapters: ChapterRecord[]): string {
 
 function statusReadout(i: {
   dossierBusy: boolean; status?: TranslationProgressSnapshot["status"]; phase?: TranslationBatchPhase;
-  stopping: boolean; scanning: boolean; notesRemaining: number; completedBlocks: number; totalBlocks: number;
+  stopping: boolean; notesRemaining: number; completedBlocks: number; totalBlocks: number;
 }): string {
   if (i.stopping) return "Stopping…";
   if (i.dossierBusy) return "Analyzing book…";
   if (i.status === "running") return `${PHASE_VERB[i.phase ?? "translate"]} ${i.completedBlocks}/${i.totalBlocks}`;
   if (i.notesRemaining) return `Notes ${i.notesRemaining}`;
-  if (i.scanning) return "Scanning terms…";
   return "";
 }
 

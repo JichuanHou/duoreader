@@ -134,10 +134,7 @@
 .contents-head-title { gap: 12px; }
 .terms-rail-title h4, .contents-head-title h4 { margin: 0; font-size: 20px; font-weight: 400; }
 .contents-head-title h4 { font-size: 22px; }
-.terms-rail-title .fig, .contents-head-title .fig { font-size: 13px; white-space: nowrap; }
-.terms-seg { align-self: flex-start; max-width: 100%; }
-.terms-seg .seg-opt { padding: 6px 9px; font-size: 13px; }
-.terms-seg-count { opacity: 0.6; }
+.contents-head-title .fig { font-size: 13px; white-space: nowrap; }
 .terms-note { margin: 0; font-size: 13px; line-height: 1.5; }
 .terms-section { gap: 10px; }
 .terms-section-head { display: flex; align-items: center; gap: 10px; }
@@ -170,37 +167,10 @@
 }
 .term-target:hover { border-bottom-color: var(--panel-border); }
 .term-target:focus { outline: none; border-bottom-color: var(--accent); }
-.term-target.underline, .term-target.cjk, .term-target.agreed { font-family: var(--font-cjk); font-size: 15px; }
+.term-target.underline, .term-target.agreed { font-family: var(--font-cjk); font-size: 15px; }
 .term-target.underline { border-bottom-color: var(--panel-border); }
-.term-target.cjk { grid-column: 1 / -1; }
 .term-target.agreed { text-align: right; }
-
-.term-proposed {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px 6px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--panel-border-soft);
-}
-.term-proposed-source { font-size: 14px; color: color-mix(in srgb, var(--text) 70%, transparent); overflow-wrap: anywhere; }
-.term-proposed-actions { display: flex; gap: 2px; }
 .term-icon { width: 22px; height: 22px; }
-.term-icon.confirm { color: var(--accent); }
-.term-origin {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-left: 5px;
-  border: 1px solid var(--panel-border);
-  color: var(--text);
-  font-size: 9px;
-  line-height: 1;
-  vertical-align: 1px;
-  cursor: help;
-}
-.term-alternate { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
 
 .term-agreed { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 10px; font-size: 14px; }
 .term-agreed.dismissed { opacity: 0.6; }

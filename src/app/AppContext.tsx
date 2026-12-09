@@ -2,15 +2,14 @@ import { createContext, useContext } from "react";
 import { EpubIngestService } from "../services/epub";
 import { TranslationOrchestrator } from "../services/translation";
 import {
-  BookEntityAnalysisRepository, GlossaryRepository, LibraryRepository,
-  ReaderProgressRepository, SettingsRepository, TranslationRepository,
+  GlossaryRepository, LibraryRepository, ReaderProgressRepository,
+  SettingsRepository, TranslationRepository,
 } from "../storage/repositories";
 import type { AppSettings } from "./types";
 
 export const services = {
   libraryRepository: new LibraryRepository(),
   glossaryRepository: new GlossaryRepository(),
-  bookEntityAnalysisRepository: new BookEntityAnalysisRepository(),
   progressRepository: new ReaderProgressRepository(),
   settingsRepository: new SettingsRepository(),
   translationRepository: new TranslationRepository(),
