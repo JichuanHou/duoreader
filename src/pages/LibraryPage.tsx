@@ -70,8 +70,12 @@ export function LibraryPage() {
       const { book, chapters } = await epubIngestService.ingest(file);
       await libraryRepository.saveBook(book);
       await libraryRepository.replaceChapters(book.id, chapters);
-      await loadBooks();
       setError(null);
+      if (chapters[0]?.chapterId) {
+        navigate(`/reader/${book.id}/${encodeURIComponent(chapters[0].chapterId)}`);
+        return;
+      }
+      await loadBooks();
     } catch (err) { setError(err instanceof Error ? err.message : "Failed to import EPUB."); }
     finally { setBusy(false); }
   };
