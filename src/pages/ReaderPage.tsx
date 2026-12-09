@@ -280,8 +280,9 @@ export function ReaderPage() {
   }, [bookId, currentChapter, progressRepository, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
-    const neighbors = [previousChapter, nextChapter].filter((c): c is ChapterRecord => !!c);
-    for (const neighbor of neighbors) {
+    const indices = [currentIndex - 2, currentIndex - 1, currentIndex + 1, currentIndex + 2];
+    const neighbors = indices.map(i => chapters[i]).filter((c): c is ChapterRecord => !!c);
+    await Promise.all(neighbors.map(async neighbor => {
       if (signal.aborted) return;
       const cacheKey = translationKey({ bookId, chapterId: neighbor.chapterId, targetLanguage });
       let data = chapterCacheRef.current.get(cacheKey);
@@ -290,9 +291,11 @@ export function ReaderPage() {
         if (signal.aborted) return;
         chapterCacheRef.current.set(cacheKey, data);
       }
-      setAdjacentSegments(cur => (cur[neighbor.chapterId] === data!.segments ? cur : { ...cur, [neighbor.chapterId]: data!.segments }));
-    }
-  }, [bookId, previousChapter, nextChapter, targetLanguage, translationRepository]);
+      if (neighbor.chapterId === previousChapter?.chapterId || neighbor.chapterId === nextChapter?.chapterId) {
+        setAdjacentSegments(cur => (cur[neighbor.chapterId] === data!.segments ? cur : { ...cur, [neighbor.chapterId]: data!.segments }));
+      }
+    }));
+  }, [bookId, chapters, currentIndex, previousChapter, nextChapter, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
     if (!contentsOpen || !chapters.length) return;
@@ -559,21 +562,30 @@ export function ReaderPage() {
       }
     }
     if (chapterEntryRef.current === "restore" && !fragment) chapterEntryRef.current = "start";
-    if (currentChapter) {
-      setAdjacentSegments(cur => (cur[currentChapter.chapterId] === segmentsByBlockId ? cur : { ...cur, [currentChapter.chapterId]: segmentsByBlockId }));
-    }
-    if (isPaged) {
-      const targetPages = measuredPagesRef.current.get(id);
-      if (targetPages) setTotalPages(targetPages);
-      setPageIndex(chapterEntryRef.current === "end" && targetPages ? Math.max(0, targetPages - 1) : 0);
-    }
-    const cached = chapterCacheRef.current.get(translationKey({ bookId, chapterId: id, targetLanguage }));
-    if (cached) {
+    const commitNav = (cached: { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }) => {
+      if (currentChapter) {
+        setAdjacentSegments(cur => (cur[currentChapter.chapterId] === segmentsByBlockId ? cur : { ...cur, [currentChapter.chapterId]: segmentsByBlockId }));
+      }
+      if (isPaged) {
+        const targetPages = measuredPagesRef.current.get(id);
+        if (targetPages) setTotalPages(targetPages);
+        setPageIndex(chapterEntryRef.current === "end" && targetPages ? Math.max(0, targetPages - 1) : 0);
+      }
       setSegmentsByBlockId(cached.segments);
       setJob(cached.job);
       setRestoreTarget({ chapterId: id, progress: null });
+      navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
+    };
+    const cacheKey = translationKey({ bookId, chapterId: id, targetLanguage });
+    const cached = chapterCacheRef.current.get(cacheKey);
+    if (cached) {
+      commitNav(cached);
+      return;
     }
-    navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
+    void readChapterTranslation(id).then(loaded => {
+      chapterCacheRef.current.set(cacheKey, loaded);
+      commitNav(loaded);
+    });
   };
   const chapterGlossary = (id: string) => glossaryRepository.listResolvedEntries(bookId, targetLanguage).then(e => selectForChapter(e, id));
   const readChapterTranslation = async (id: string) => {

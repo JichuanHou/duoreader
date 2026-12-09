@@ -82,8 +82,16 @@ export const ReaderBlock = memo(function ReaderBlock({
 }: ReaderBlockProps) {
   const [failureDismissed, setFailureDismissed] = useState(false);
   const [companionOpen, setCompanionOpen] = useState(false);
+  const hadTranslationRef = useRef(!!translation?.translatedText);
+  const [justTranslated, setJustTranslated] = useState(false);
   const rowRef = useRef<HTMLElement>(null);
   const [hovered, setHovered] = useState<string>();
+
+  useLayoutEffect(() => {
+    const hasNow = !!translation?.translatedText;
+    if (hasNow && !hadTranslationRef.current) setJustTranslated(true);
+    hadTranslationRef.current = hasNow;
+  }, [translation?.translatedText]);
   const active = activeSentenceId ?? hovered;
   const singlePane = readingMode === "source-focus" || readingMode === "target-focus";
   const showSource = readingMode !== "target-focus" || companionOpen || peekActive;
@@ -162,7 +170,7 @@ export const ReaderBlock = memo(function ReaderBlock({
             </div>
           ) : (
             <>
-              {content(target, block.translatable && translation?.translatedText ? "reader-translation-reveal" : "")}
+              {content(target, block.translatable && justTranslated ? "reader-translation-reveal" : "")}
               {canReview && (
                 <div className={`reader-block-review-slot${reviewing ? " reading" : ""}`}>
                   <button className="button ghost compact" type="button" onClick={() => onReviewBlock?.(block.blockId)}
