@@ -32,7 +32,7 @@
 .continue-body { gap: 20px; padding-top: 4px; min-width: 0; }
 .continue-kicker { color: var(--accent); }
 .continue-title { display: grid; gap: 8px; }
-.continue-title h3 { margin: 0; font-size: 34px; font-weight: 400; letter-spacing: -0.02em; }
+.continue-title h3 { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -0.015em; }
 .continue-byline { font-size: 15px; color: color-mix(in srgb, var(--text) 70%, transparent); }
 .continue-resume { gap: 9px; max-width: 640px; }
 .continue-resume-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-size: 15px; }
@@ -54,7 +54,7 @@
   font-family: var(--font-heading);
   font-size: 15px;
 }
-.book-row-title { font-family: var(--font-heading); font-size: 19px; }
+.book-row-title { font-family: var(--font-heading); font-weight: 500; font-size: 16px; }
 .book-row-author { font-size: 14px; color: color-mix(in srgb, var(--text) 65%, transparent); }
 .book-row-progress { gap: 5px; font-size: 14px; }
 .book-row-progress span { color: color-mix(in srgb, var(--text) 65%, transparent); }
@@ -221,7 +221,7 @@
 .toc-item.current { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .toc-number { font-size: 14px; color: var(--faint); }
 .toc-item.current .toc-number { color: var(--accent); }
-.toc-title { font-family: var(--font-heading); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-title { font-family: var(--font-heading); font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc-state { font-size: 12px; text-align: right; color: var(--faint); }
 .toc-state.translated { color: var(--accent); }
 .contents-foot {

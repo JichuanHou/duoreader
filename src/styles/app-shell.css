@@ -53,7 +53,7 @@
 .reader-bar-left { gap: 12px; }
 .reader-bar-centre { gap: 6px; justify-self: center; }
 .reader-bar-right { gap: 10px; justify-content: flex-end; }
-.reader-bar-book { font-family: var(--font-heading); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-bar-book { font-family: var(--font-heading); font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader-chapter-button { gap: 9px; padding-inline: 12px; border-color: transparent; color: var(--text); max-width: 42vw; }
 .reader-chapter-name { font-family: var(--font-body); font-weight: 400; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader-chapter-count { font-size: 13px; color: var(--faint); flex: none; }

@@ -4,8 +4,8 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --font-heading: "Cormorant Garamond", Georgia, serif;
-  --font-heading-weight: 600;
+  --font-heading: "Lora", "Charter", "Iowan Old Style", Georgia, "Songti SC", "PingFang SC", serif;
+  --font-heading-weight: 500;
   --font-body: "Lora", Georgia, serif;
   --font-ui: "Lora", Georgia, serif;
   --font-ui-weight: 600;
