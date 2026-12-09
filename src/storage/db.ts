@@ -98,8 +98,12 @@ async function withTx<K extends keyof StoreMap, T = void>(
 }
 
 export const dbPut = <K extends keyof StoreMap>(name: K, value: StoreMap[K]): Promise<void> => withTx(name, "readwrite", (s) => { s.put(value); });
+export const dbPutMany = <K extends keyof StoreMap>(name: K, values: StoreMap[K][]): Promise<void> =>
+  values.length ? withTx(name, "readwrite", (s) => { for (const value of values) s.put(value); }) : Promise.resolve();
 export const dbGet = <K extends keyof StoreMap>(name: K, key: IDBValidKey): Promise<StoreMap[K] | undefined> => withTx(name, "readonly", (s) => s.get(key));
 export const dbDelete = <K extends keyof StoreMap>(name: K, key: IDBValidKey): Promise<void> => withTx(name, "readwrite", (s) => { s.delete(key); });
+export const dbDeleteMany = <K extends keyof StoreMap>(name: K, keys: IDBValidKey[]): Promise<void> =>
+  keys.length ? withTx(name, "readwrite", (s) => { for (const key of keys) s.delete(key); }) : Promise.resolve();
 export const dbGetAll = <K extends keyof StoreMap>(name: K): Promise<StoreMap[K][]> => withTx(name, "readonly", (s) => s.getAll());
 export const dbGetAllByIndex = <K extends keyof StoreMap>(name: K, index: string, query: IDBValidKey | IDBKeyRange): Promise<StoreMap[K][]> =>
   withTx(name, "readonly", (s) => s.index(index).getAll(query));

@@ -5,7 +5,7 @@ import {
 } from "../app/types";
 import { selectForLanguage } from "../services/glossary";
 import { nowIso, translationKey } from "../services/utils";
-import { dbDelete, dbDeleteWhere, dbFirstChapter, dbGet, dbGetAll, dbGetAllByIndex, dbPut, dbReplaceChapters } from "./db";
+import { dbDelete, dbDeleteMany, dbDeleteWhere, dbFirstChapter, dbGet, dbGetAll, dbGetAllByIndex, dbPut, dbPutMany, dbReplaceChapters } from "./db";
 
 const BOOK_STORES = ["chapters", "progress", "glossaryEntries", "bookEntityAnalyses", "translationJobs", "translationSegments"] as const;
 const sortGlossary = (entries: GlossaryEntry[], targetLanguage: string) =>
@@ -61,12 +61,14 @@ export class TranslationRepository {
   }
   getJob(input: TranslationKey): Promise<TranslationJobRecord | undefined> { return dbGet("translationJobs", translationKey(input)); }
   saveJob(job: TranslationJobRecord): Promise<void> { return dbPut("translationJobs", { ...job, updatedAt: nowIso() }); }
-  async saveSegments(segments: TranslationSegmentRecord[]): Promise<void> {
-    for (const s of segments) await dbPut("translationSegments", { ...s, updatedAt: nowIso() });
+  saveSegments(segments: TranslationSegmentRecord[]): Promise<void> {
+    const updatedAt = nowIso();
+    return dbPutMany("translationSegments", segments.map((s) => ({ ...s, updatedAt })));
   }
   async deleteSegments(input: TranslationKey & { blockIds?: string[] }): Promise<void> {
     const wanted = input.blockIds?.length ? new Set(input.blockIds) : undefined;
-    for (const r of await this.getSegments(input)) if (!wanted || wanted.has(r.blockId)) await dbDelete("translationSegments", r.id);
+    const ids = (await this.getSegments(input)).filter((r) => !wanted || wanted.has(r.blockId)).map((r) => r.id);
+    await dbDeleteMany("translationSegments", ids);
   }
 }
 
@@ -97,7 +99,7 @@ export class GlossaryRepository {
   async replaceEntries(scope: "global" | "book", entries: GlossaryEntry[], targetLanguage: string, bookId?: string): Promise<void> {
     await dbDeleteWhere("glossaryEntries", (e) =>
       e.scope === scope && (scope === "global" || e.bookId === bookId) && (!e.targetLanguage || e.targetLanguage === targetLanguage));
-    for (const entry of entries) await dbPut("glossaryEntries", entry);
+    await dbPutMany("glossaryEntries", entries);
   }
 }
 
