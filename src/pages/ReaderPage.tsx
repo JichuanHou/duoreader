@@ -559,6 +559,14 @@ export function ReaderPage() {
       }
     }
     if (chapterEntryRef.current === "restore" && !fragment) chapterEntryRef.current = "start";
+    if (currentChapter) {
+      setAdjacentSegments(cur => (cur[currentChapter.chapterId] === segmentsByBlockId ? cur : { ...cur, [currentChapter.chapterId]: segmentsByBlockId }));
+    }
+    if (isPaged) {
+      const targetPages = measuredPagesRef.current.get(id);
+      if (targetPages) setTotalPages(targetPages);
+      setPageIndex(chapterEntryRef.current === "end" && targetPages ? Math.max(0, targetPages - 1) : 0);
+    }
     const cached = chapterCacheRef.current.get(translationKey({ bookId, chapterId: id, targetLanguage }));
     if (cached) {
       setSegmentsByBlockId(cached.segments);
