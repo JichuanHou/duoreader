@@ -796,7 +796,7 @@ export function ReaderPage() {
       totalBatches: job?.totalBatches ?? 0, completedBatches: job?.completedBatches ?? 0,
       totalBlocks: job?.totalBlocks ?? totalBlocks, completedBlocks: job?.completedBlocks ?? 0,
       failedBlocks: job?.failedBlocks ?? failedCount, activeBatchIndex: job?.activeBatchIndex ?? 0,
-      status: "cancelled", lastError: "Translation cancelled.", updatedAt: new Date().toISOString(),
+      status: "cancelled", lastError: undefined, updatedAt: new Date().toISOString(),
     };
     setJob(toSnapshot(cancelled));
     try {
@@ -1017,9 +1017,9 @@ export function ReaderPage() {
 
       <div className={sidebarOpen ? "reader-page" : "reader-page sidebar-collapsed"}>
         <section className="reader-main">
-          {(job?.lastError || error) && (
+          {((job?.status !== "cancelled" && job?.lastError) || error) && (
             <div className="reader-inline-status">
-              {job?.lastError && <span className="muted">{job.lastError}</span>}
+              {job?.status !== "cancelled" && job?.lastError && <span className="muted">{job.lastError}</span>}
               {error && <span className="muted">{error}</span>}
             </div>
           )}

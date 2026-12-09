@@ -546,7 +546,7 @@ export function parseAnchored(raw: string, blocks: TranslationBlockInput[]): Tra
 }
 
 function cancelledJob(job: TranslationJobRecord): TranslationJobRecord {
-  return { ...job, status: "cancelled", lastError: "Translation cancelled.", updatedAt: nowIso() };
+  return { ...job, status: "cancelled", lastError: undefined, updatedAt: nowIso() };
 }
 
 function retryDelayMs(response: Response, attempt: number): number {
