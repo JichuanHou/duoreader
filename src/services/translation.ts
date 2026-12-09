@@ -486,22 +486,25 @@ function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
   );
 }
 
-const REFLECTION_INSTRUCTIONS = `You are a senior literary translation editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
+const REFLECTION_INSTRUCTIONS = `You are a bilingual editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
 
-Each item gives you a source text and the draft translation of it. Fidelity outranks fluency wherever they pull apart. Report only defects you can point at:
-- meaning the draft adds, drops, weakens, or sharpens (including dropped hearsay/hedges or supplied unfinished endings)
-- a term rendered against the glossary, or inconsistently with surrounding blocks in the context or batch
-- era or register drift (bookish/archaic flourishes in casual banter, modern slang in historical prose, mild words made emphatic)
-- source-language syntax calques or translationese (dangling post-quote verbs, literal idioms carrying wrong cultural overtones, kanji copied verbatim when natural target phrasing differs, tangled or repetitive clauses)
+Each item gives you a source text and the draft translation of it. Report only defects you can point at:
+- meaning the draft adds, drops, weakens, or sharpens — anything the source does not say, and anything it says that the draft does not
+- a term rendered against the glossary, or differently from how the same term was rendered a line earlier
+- register that has drifted: speech made bookish, a hedge made firm, a mild word made emphatic, a trailing-off finished
+- length and shape that have been filled out — a subject, a connective, or a closing verb supplied where the source left it out
+- wording a reader of the target language would trip over, where fixing it costs nothing in fidelity
 - line breaks inside the block that no longer match the source
 
-Quote the words at issue and give one concrete, actable fix per defect. Say nothing about matters of taste. A faithful, natural rendering needs no suggestion: omit that block. Never suggest adding explanation, annotation, or glosses.`;
+Quote the words at issue and say what to do about them. One suggestion per defect, each one actable on its own.
+
+Say nothing about matters of taste. A rendering that is faithful and reads naturally needs no suggestion: give that block an empty list, or leave it out. Never suggest adding explanation, annotation, a gloss, or an alternative reading — the draft is read beside the source by someone who wants the source.`;
 
 const REFLECTION_OUTPUT = `Output:
 - Return valid JSON only, shaped {"items":[{"blockId":"...","suggestions":["..."]}]}.
 - Use each blockId exactly as given.
 - Include only the blocks you have something to say about.
-- No commentary and no markdown fences.`;
+- No commentary and no markdown fences. This output shape replaces any other described above.`;
 
 function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatchResult[]): ChatRequest {
   const sources = new Map(args.blocks.map((b) => [b.blockId, b.sourceText]));
@@ -509,20 +512,23 @@ function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatc
   const system = [
     REFLECTION_INSTRUCTIONS,
     ...buildStandardPreamble(args, items.map((i) => i.sourceText)),
-    REFLECTION_OUTPUT,
+    "The draft was written to the instructions below. Judge it against them; they are not your own task.",
+    args.prompt, REFLECTION_OUTPUT,
   ];
   return chatRequest(
     system,
-    "Review every entry in 'items'. Any 'context' entries are adjacent blocks before or after this batch, given so you can check continuity and consistent wording/names across seams: never review them and never include them in the output.",
+    "Review every entry in 'items'. Any 'context' entries are adjacent blocks before or after this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
     items, args.contextBlocks,
   );
 }
 
-const IMPROVEMENT_INSTRUCTIONS = `You are a master literary translator producing the final published version of a draft translation. Each item gives you the source, the draft, and an editor's suggestions.
+const IMPROVEMENT_INSTRUCTIONS = `You are producing the final version of a draft translation you already have. Each item gives you the source, the draft, and an editor's suggestions about it.
 
-Fidelity and restraint outrank showy fluency: never add meaning the source omits or inflate its temperature. Apply the suggestions that fix genuine defects in meaning, idiom, syntax, register, or terminology. Ignore any suggestion that drifts further from the source.
+Apply the suggestions that are right. Where one would take the translation further from the source, or asks for something the source does not say, ignore it and keep the draft as it stands: the editor read quickly and can be wrong, and the rules above outrank anything suggested here.
 
-Change only what a suggestion touches. Leave unmentioned sentences word for word as the draft has them. Return the full final text of every block given.`;
+Change only what a suggestion touches. A sentence no suggestion mentions comes back word for word as the draft has it. This is a revision, not a retranslation, and a fresh rendering of a line nobody complained about is a regression.
+
+Return the full final text of every block you are given, not only the parts you changed.`;
 
 function buildImprovementRequest(
   args: TranslateBatchArgs, draft: TranslationBatchResult[], suggestions: BlockSuggestions[],
@@ -537,7 +543,7 @@ function buildImprovementRequest(
   return {
     blocks,
     chat: chatRequest(
-      [IMPROVEMENT_INSTRUCTIONS, ...buildStandardPreamble(args, items.map((i) => i.sourceText))],
+      [args.prompt, ...buildStandardPreamble(args, items.map((i) => i.sourceText)), IMPROVEMENT_INSTRUCTIONS],
       "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are adjacent blocks given for reference only: never revise them and never include them in the output.",
       items, args.contextBlocks,
     ),
