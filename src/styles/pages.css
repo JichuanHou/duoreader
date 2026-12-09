@@ -356,6 +356,7 @@
 
 @media (max-width: 1200px) {
   .reader-page, .reader-page.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto; }
+  .reader-page:has(.reader-paged-viewport) { grid-template-rows: minmax(0, 1fr); height: 100vh; }
   .terms-rail { border-left: 0; border-top: 1px solid var(--panel-border); }
   .reader-scroll { overflow: visible; }
 }

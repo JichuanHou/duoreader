@@ -71,7 +71,7 @@ export function ReaderPage() {
   const openChapterIdRef = useRef<string | undefined>(undefined);
   const lastScrollTopRef = useRef(0);
   const visibleBlockIdRef = useRef<string | undefined>(undefined);
-  const chapterEntryRef = useRef<"restore" | "start" | "end">("restore");
+  const chapterEntryRef = useRef<{ chapterId: string; mode: "start" | "end" } | null>(null);
   const wheelCooldownRef = useRef(0);
   const stoppedChaptersRef = useRef<Set<string>>(new Set());
   const lookaheadRunningRef = useRef(false);
@@ -84,7 +84,15 @@ export function ReaderPage() {
     [chapters, chapterId],
   );
   openChapterIdRef.current = currentChapter?.chapterId;
-  const [segmentsByBlockId, setSegmentsByBlockId] = useState<Record<string, TranslationSegmentRecord>>({});
+  const [segmentsByChapter, setSegmentsByChapter] = useState<Record<string, Record<string, TranslationSegmentRecord>>>({});
+  const segmentsByBlockId = currentChapter ? (segmentsByChapter[currentChapter.chapterId] ?? EMPTY_SEGMENTS) : EMPTY_SEGMENTS;
+  const setChapterSegments = useCallback((chId: string, updater: Record<string, TranslationSegmentRecord> | ((cur: Record<string, TranslationSegmentRecord>) => Record<string, TranslationSegmentRecord>)) => {
+    setSegmentsByChapter(cur => {
+      const prev = cur[chId] ?? EMPTY_SEGMENTS;
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      return next === prev ? cur : { ...cur, [chId]: next };
+    });
+  }, []);
   const [job, setJob] = useState<TranslationProgressSnapshot | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
   const [chapterLoading, setChapterLoading] = useState(false);
@@ -110,7 +118,6 @@ export function ReaderPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [windowCenterId, setWindowCenterId] = useState<string | undefined>(undefined);
-  const [adjacentSegments, setAdjacentSegments] = useState<Record<string, Record<string, TranslationSegmentRecord>>>({});
   const [lookaheadTick, setLookaheadTick] = useState(0);
   const measuredPagesRef = useRef<Map<string, number>>(new Map());
   const chapterCacheRef = useRef<Map<string, { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }>>(new Map());
@@ -235,7 +242,7 @@ export function ReaderPage() {
 
   useEffect(() => {
     chapterCacheRef.current.clear();
-    setAdjacentSegments({});
+    setSegmentsByChapter({});
   }, [bookId, targetLanguage]);
 
   useEffect(() => {
@@ -253,7 +260,7 @@ export function ReaderPage() {
   }, [bookId, glossaryRepository, targetLanguage]);
 
   useAsyncEffect(async signal => {
-    if (!currentChapter) { setSegmentsByBlockId({}); setJob(null); return; }
+    if (!currentChapter) { setJob(null); return; }
     const cacheKey = translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage });
     const cached = chapterCacheRef.current.get(cacheKey);
     if (!cached) setChapterLoading(true);
@@ -268,16 +275,16 @@ export function ReaderPage() {
         && cached.job?.completedBlocks === translation.job?.completedBlocks;
       chapterCacheRef.current.set(cacheKey, translation);
       if (!unchanged) {
-        setSegmentsByBlockId(translation.segments);
+        setChapterSegments(currentChapter.chapterId, translation.segments);
         setJob(translation.job);
       }
-      if (!cached || chapterEntryRef.current === "restore") {
+      if (!cached) {
         setRestoreTarget({ chapterId: currentChapter.chapterId, progress: progress?.chapterId === currentChapter.chapterId ? progress : null });
       }
       setError(null);
     } catch (err) { if (!signal.aborted) setError(err instanceof Error ? err.message : "Failed to load chapter."); }
     finally { if (!signal.aborted) setChapterLoading(false); }
-  }, [bookId, currentChapter, progressRepository, targetLanguage, translationRepository]);
+  }, [bookId, currentChapter, progressRepository, setChapterSegments, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
     const indices = [currentIndex - 2, currentIndex - 1, currentIndex + 1, currentIndex + 2];
@@ -291,11 +298,9 @@ export function ReaderPage() {
         if (signal.aborted) return;
         chapterCacheRef.current.set(cacheKey, data);
       }
-      if (neighbor.chapterId === previousChapter?.chapterId || neighbor.chapterId === nextChapter?.chapterId) {
-        setAdjacentSegments(cur => (cur[neighbor.chapterId] === data!.segments ? cur : { ...cur, [neighbor.chapterId]: data!.segments }));
-      }
+      setChapterSegments(neighbor.chapterId, data.segments);
     }));
-  }, [bookId, chapters, currentIndex, previousChapter, nextChapter, targetLanguage, translationRepository]);
+  }, [bookId, chapters, currentIndex, setChapterSegments, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
     if (!contentsOpen || !chapters.length) return;
@@ -311,7 +316,7 @@ export function ReaderPage() {
   useLayoutEffect(() => {
     visibleBlockIdRef.current = undefined;
     if (isPaged) {
-      if (chapterEntryRef.current === "end" && currentChapter) {
+      if (currentChapter && chapterEntryRef.current?.chapterId === currentChapter.chapterId && chapterEntryRef.current.mode === "end") {
         const known = measuredPagesRef.current.get(currentChapter.chapterId);
         setPageIndex(known ? Math.max(0, known - 1) : 0);
       } else {
@@ -365,27 +370,27 @@ export function ReaderPage() {
     if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
 
     let targetPage = Math.min(pageIndex, pages - 1);
-    const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId;
-    const entryMode = chapterEntryRef.current;
-    if (entryMode === "end") {
+    const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId || chapterCacheRef.current.has(translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }));
+    const entry = chapterEntryRef.current?.chapterId === currentChapter.chapterId ? chapterEntryRef.current : null;
+    if (entry?.mode === "end") {
       targetPage = pages - 1;
-      if (chapterLoaded) chapterEntryRef.current = "restore";
-    } else if (entryMode === "start") {
+      if (chapterLoaded) chapterEntryRef.current = null;
+    } else if (entry?.mode === "start") {
       targetPage = 0;
-      if (chapterLoaded) chapterEntryRef.current = "restore";
+      if (chapterLoaded) chapterEntryRef.current = null;
     } else if (fragment) {
       const node = findFragment(stage, fragment);
       if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
     } else {
       const anchorId = visibleBlockIdRef.current
-        ?? (chapterLoaded ? restoreTarget.progress?.blockId : undefined);
+        ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
       const node = anchorId ? stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(anchorId)}"]`) : null;
       if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
     }
 
     stage.scrollLeft = targetPage * stepWidth;
     setPageIndex(targetPage);
-    if (chapterLoaded && (!visibleBlockIdRef.current || entryMode !== "restore")) {
+    if (chapterLoaded && (!visibleBlockIdRef.current || entry !== null)) {
       const firstId = findFirstVisiblePagedBlockId(stage);
       if (firstId) visibleBlockIdRef.current = firstId;
     }
@@ -456,14 +461,14 @@ export function ReaderPage() {
     if (!stage) return;
     if (next < 0) {
       if (previousChapter) {
-        chapterEntryRef.current = "end";
+        chapterEntryRef.current = { chapterId: previousChapter.chapterId, mode: "end" };
         navigateChapter(previousChapter.chapterId);
       }
       return;
     }
     if (next >= totalPages) {
       if (nextChapter) {
-        chapterEntryRef.current = "start";
+        chapterEntryRef.current = { chapterId: nextChapter.chapterId, mode: "start" };
         navigateChapter(nextChapter.chapterId);
       }
       return;
@@ -542,14 +547,14 @@ export function ReaderPage() {
       setJob(nextJob);
       if (clearedBlockIds?.length) {
         const discarded = new Set(clearedBlockIds);
-        setSegmentsByBlockId(cur => Object.fromEntries(Object.entries(cur).filter(([id]) => !discarded.has(id))));
+        setChapterSegments(subscribedChapterId, cur => Object.fromEntries(Object.entries(cur).filter(([id]) => !discarded.has(id))));
       }
       if (nextSegs?.length) {
-        setSegmentsByBlockId(cur => ({ ...cur, ...Object.fromEntries(nextSegs.map(s => [s.blockId, s])) }));
+        setChapterSegments(subscribedChapterId, cur => ({ ...cur, ...Object.fromEntries(nextSegs.map(s => [s.blockId, s])) }));
       }
       if (nextJob.status !== "running") void reloadChapter(subscribedChapterId);
     });
-  }, [jobId, subscribedChapterId, translationOrchestrator]);
+  }, [jobId, setChapterSegments, subscribedChapterId, translationOrchestrator]);
 
   const navigateChapter = (id: string, fragment?: string) => {
     if (fragment && id === currentChapter?.chapterId) {
@@ -561,19 +566,11 @@ export function ReaderPage() {
         if (target) { positionReader(scrollRef.current, target, 0); return; }
       }
     }
-    if (chapterEntryRef.current === "restore" && !fragment) chapterEntryRef.current = "start";
-    const commitNav = (cached: { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }) => {
-      if (currentChapter) {
-        setAdjacentSegments(cur => (cur[currentChapter.chapterId] === segmentsByBlockId ? cur : { ...cur, [currentChapter.chapterId]: segmentsByBlockId }));
-      }
-      if (isPaged) {
-        const targetPages = measuredPagesRef.current.get(id);
-        if (targetPages) setTotalPages(targetPages);
-        setPageIndex(chapterEntryRef.current === "end" && targetPages ? Math.max(0, targetPages - 1) : 0);
-      }
-      setSegmentsByBlockId(cached.segments);
-      setJob(cached.job);
-      setRestoreTarget({ chapterId: id, progress: null });
+    if (chapterEntryRef.current?.chapterId !== id && !fragment) {
+      chapterEntryRef.current = { chapterId: id, mode: "start" };
+    }
+    const commitNav = (loaded: { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }) => {
+      setChapterSegments(id, loaded.segments);
       navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
     };
     const cacheKey = translationKey({ bookId, chapterId: id, targetLanguage });
@@ -596,7 +593,8 @@ export function ReaderPage() {
   const reloadChapter = async (id: string) => {
     const t = await readChapterTranslation(id);
     chapterCacheRef.current.set(translationKey({ bookId, chapterId: id, targetLanguage }), t);
-    if (openChapterIdRef.current === id) { setSegmentsByBlockId(t.segments); setJob(t.job); }
+    setChapterSegments(id, t.segments);
+    if (openChapterIdRef.current === id) setJob(t.job);
   };
   const setNotesRemaining = (id: string, n: number) => setNotesRemainingByChapter(cur => {
     if ((cur[id] ?? 0) === n) return cur;
@@ -694,12 +692,8 @@ export function ReaderPage() {
         });
         const fresh = await readChapterTranslation(targetId);
         chapterCacheRef.current.set(translationKey({ bookId, chapterId: targetId, targetLanguage }), fresh);
-        if (targetId === openChapterIdRef.current) {
-          setSegmentsByBlockId(fresh.segments);
-          setJob(fresh.job);
-        } else {
-          setAdjacentSegments(cur => ({ ...cur, [targetId]: fresh.segments }));
-        }
+        setChapterSegments(targetId, fresh.segments);
+        if (targetId === openChapterIdRef.current) setJob(fresh.job);
         if (!stoppedChaptersRef.current.has(jobId)) {
           window.setTimeout(() => setLookaheadTick(t => t + 1), 60);
         }
@@ -794,7 +788,7 @@ export function ReaderPage() {
           status: "completed", error: undefined, updatedAt: new Date().toISOString(),
         };
         await translationRepository.saveSegments([revised]);
-        if (openChapterIdRef.current === chapter.chapterId) setSegmentsByBlockId(cur => ({ ...cur, [blockId]: revised }));
+        setChapterSegments(chapter.chapterId, cur => ({ ...cur, [blockId]: revised }));
       }
       setReviewNotes(cur => ({ ...cur, [blockId]: { suggestions: result.suggestions, changed: result.changed, previousText: result.changed ? existing.translatedText : cur[blockId]?.previousText } }));
     } catch (err) { setError(err instanceof Error ? err.message : "Reviewing this line failed."); }
@@ -806,7 +800,7 @@ export function ReaderPage() {
     if (!note?.previousText || !existing || reviewingBlock) return;
     const restored: TranslationSegmentRecord = { ...existing, translatedText: note.previousText, updatedAt: new Date().toISOString() };
     await translationRepository.saveSegments([restored]);
-    setSegmentsByBlockId(cur => ({ ...cur, [blockId]: restored }));
+    if (currentChapter) setChapterSegments(currentChapter.chapterId, cur => ({ ...cur, [blockId]: restored }));
     setReviewNotes(({ [blockId]: _, ...rest }) => rest);
   }
 
@@ -1059,7 +1053,7 @@ export function ReaderPage() {
                     chapter={chapter}
                     role={role}
                     bookLanguage={book?.language}
-                    segmentsByBlockId={role === "current" ? segmentsByBlockId : (adjacentSegments[chapter.chapterId] ?? EMPTY_SEGMENTS)}
+                    segmentsByBlockId={segmentsByChapter[chapter.chapterId] ?? EMPTY_SEGMENTS}
                     translating={role === "current" && translationBusy}
                     readingMode={readingMode}
                     peekActive={role === "current" && peekActive}
