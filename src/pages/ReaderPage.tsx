@@ -961,15 +961,19 @@ export function ReaderPage() {
           </div>
           <div className="reader-bar-right">
             {activeStatus && <span className="fig reader-status-figure" aria-live="polite">{activeStatus}</span>}
-            {book && !translationEnabled && (
-              <button
-                className="reader-pill pill-text-button" type="button"
-                onClick={() => void setBookTranslationEnabled(true)}
-              >
-                Translate
-              </button>
-            )}
             <div className="reader-pill">
+              {book && (
+                <button
+                  className={translationEnabled ? "pill-button active" : "pill-button"}
+                  type="button"
+                  onClick={() => void setBookTranslationEnabled(!translationEnabled)}
+                  aria-pressed={translationEnabled}
+                  aria-label={translationEnabled ? "Disable translation for this book" : "Enable translation for this book"}
+                  title={translationEnabled ? "Translation on (click to pause)" : "Enable translation"}
+                >
+                  <Icon name="languages" size={15} />
+                </button>
+              )}
               <div className="reader-overflow reader-appearance-wrap">
                 <button
                   className={appearanceOpen ? "pill-button aa-pill active" : "pill-button aa-pill"}
@@ -997,14 +1001,9 @@ export function ReaderPage() {
                 {overflowOpen && (
                   <div className="reader-overflow-menu" role="menu">
                     {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
-                    {translationEnabled
-                      ? menuItem("Pause translation", false, () => void setBookTranslationEnabled(false))
-                      : menuItem("Enable translation", false, () => void setBookTranslationEnabled(true))}
-                    {translationBusy
-                      ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
-                      : translationEnabled && translatedCount < totalBlocks
-                        ? menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
-                        : null}
+                    {!translationBusy && translationEnabled && translatedCount < totalBlocks && (
+                      menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
+                    )}
                     {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
                     {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
                     {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
