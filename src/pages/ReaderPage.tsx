@@ -113,7 +113,6 @@ export function ReaderPage() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerHovered, setHeaderHovered] = useState(false);
-  const [peekActive, setPeekActive] = useState(false);
   const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
   const [pageIndex, setPageIndex] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -484,7 +483,7 @@ export function ReaderPage() {
       if (isPaged) {
         if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); goToPage(pageIndex + 1); return; }
         if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goToPage(pageIndex - 1); return; }
-        if (e.code === "Space" && readingMode === "interleaved") {
+        if (e.code === "Space") {
           e.preventDefault();
           goToPage(e.shiftKey ? pageIndex - 1 : pageIndex + 1);
           return;
@@ -493,24 +492,10 @@ export function ReaderPage() {
         if (e.key === "ArrowLeft" && previousChapter) navigateChapter(previousChapter.chapterId);
         if (e.key === "ArrowRight" && nextChapter) navigateChapter(nextChapter.chapterId);
       }
-      if (e.code === "Space" && (readingMode === "source-focus" || readingMode === "target-focus")) {
-        e.preventDefault();
-        setPeekActive(true);
-      }
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === "Space") setPeekActive(false);
-    };
-    const onBlur = () => setPeekActive(false);
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [contentsOpen, isPaged, goToPage, pageIndex, nextChapter, previousChapter, readingMode]);
+    return () => { window.removeEventListener("keydown", onKeyDown); };
+  }, [contentsOpen, isPaged, goToPage, pageIndex, nextChapter, previousChapter]);
 
   useEffect(() => {
     if (bootLoading || chapterLoading || !currentChapter || !book || !jobId) return;
@@ -1078,7 +1063,6 @@ export function ReaderPage() {
                     segmentsByBlockId={segmentsByChapter[chapter.chapterId] ?? EMPTY_SEGMENTS}
                     translating={role === "current" && translationBusy}
                     readingMode={readingMode}
-                    peekActive={role === "current" && peekActive}
                     stageWidth={stageBox.width}
                     stageHeight={stageBox.height}
                     colWidth={colWidth}
@@ -1121,7 +1105,7 @@ export function ReaderPage() {
                     key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
                     bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
                     bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
-                    translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
+                    translating={translationBusy} readingMode={readingMode}
                     onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
                     reviewing={reviewingBlock?.blockId === block.blockId}
                     reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}

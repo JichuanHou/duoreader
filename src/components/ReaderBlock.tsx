@@ -24,7 +24,6 @@ interface ReaderBlockProps {
   translation?: TranslationSegmentRecord;
   translating?: boolean;
   readingMode?: ReadingMode;
-  peekActive?: boolean;
   activeSentenceId?: string;
   onSentenceEnter?: (sentenceId: string) => void;
   onSentenceLeave?: () => void;
@@ -75,13 +74,12 @@ function getTargetMarkup(block: NormalizedBlock, translation?: TranslationSegmen
 
 export const ReaderBlock = memo(function ReaderBlock({
   block, chapterScopeId, bodyClassName, bodyDir, bodyLang, translation,
-  translating = false, readingMode = "bilingual", peekActive = false,
+  translating = false, readingMode = "bilingual",
   activeSentenceId, onSentenceEnter, onSentenceLeave,
   onLinkActivate, onRetryBlock, reviewing = false, reviewBusy = false,
   reviewNote, onReviewBlock, onDismissReview, onRevertReview,
 }: ReaderBlockProps) {
   const [failureDismissed, setFailureDismissed] = useState(false);
-  const [companionOpen, setCompanionOpen] = useState(false);
   const hadTranslationRef = useRef(!!translation?.translatedText);
   const [justTranslated, setJustTranslated] = useState(false);
   const rowRef = useRef<HTMLElement>(null);
@@ -93,9 +91,8 @@ export const ReaderBlock = memo(function ReaderBlock({
     hadTranslationRef.current = hasNow;
   }, [translation?.translatedText]);
   const active = activeSentenceId ?? hovered;
-  const singlePane = readingMode === "source-focus" || readingMode === "target-focus";
-  const showSource = readingMode !== "target-focus" || companionOpen || peekActive;
-  const showTarget = readingMode !== "source-focus" || companionOpen || peekActive;
+  const showSource = readingMode !== "target-focus";
+  const showTarget = readingMode !== "source-focus";
   const source = showSource ? getSourceMarkup(block) : undefined;
   const target = useMemo(() => (showTarget ? getTargetMarkup(block, translation) : undefined), [block, translation, showTarget]);
 
@@ -117,18 +114,12 @@ export const ReaderBlock = memo(function ReaderBlock({
   };
 
   const handleClick = (e: MouseEvent<HTMLElement>) => {
-    const targetEl = e.target as HTMLElement;
-    const anchor = targetEl.closest<HTMLAnchorElement>("a[href]");
+    const anchor = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
     const href = anchor?.getAttribute("href")?.trim();
-    if (anchor && onLinkActivate && href && !/^[a-z]+:/i.test(href)) {
-      e.preventDefault();
-      const box = anchor.getBoundingClientRect();
-      onLinkActivate({ href, text: anchor.textContent ?? "", block, at: { x: box.left, y: box.bottom + 6 } });
-      return;
-    }
-    if ((readingMode === "source-focus" || readingMode === "target-focus") && block.translatable && !targetEl.closest("button, a, input") && !window.getSelection()?.toString().trim()) {
-      setCompanionOpen(open => !open);
-    }
+    if (!anchor || !onLinkActivate || !href || /^[a-z]+:/i.test(href)) return;
+    e.preventDefault();
+    const box = anchor.getBoundingClientRect();
+    onLinkActivate({ href, text: anchor.textContent ?? "", block, at: { x: box.left, y: box.bottom + 6 } });
   };
 
   const paneProps = {
@@ -139,11 +130,7 @@ export const ReaderBlock = memo(function ReaderBlock({
   const content = (markup: { __html: string }, extraClass = "") => (
     <div className={`reader-block-html ${bodyClassName ?? ""} ${extraClass}`.trim()} dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />
   );
-  const rowClass = [
-    "reader-row",
-    readingMode !== "bilingual" ? `mode-${readingMode}` : "",
-    singlePane && (companionOpen || peekActive) ? "companion-open" : "",
-  ].filter(Boolean).join(" ");
+  const rowClass = readingMode !== "bilingual" ? `reader-row mode-${readingMode}` : "reader-row";
 
   return (
     <article ref={rowRef} className={rowClass} data-block-kind={block.kind} data-block-id={block.blockId}>

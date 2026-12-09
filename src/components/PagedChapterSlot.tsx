@@ -10,7 +10,6 @@ export interface PagedChapterSlotProps {
   segmentsByBlockId: Record<string, TranslationSegmentRecord>;
   translating: boolean;
   readingMode: ReadingMode;
-  peekActive: boolean;
   stageWidth: number;
   stageHeight: number;
   colWidth: number;
@@ -30,7 +29,7 @@ export interface PagedChapterSlotProps {
 }
 
 const PagedChapterBody = memo(function PagedChapterBody({
-  chapter, bookLanguage, segmentsByBlockId, translating, readingMode, peekActive,
+  chapter, bookLanguage, segmentsByBlockId, translating, readingMode,
   stageHeight, colWidth, colGap, onLinkActivate, onRetryBlock,
   reviewingBlockId, reviewBusy, reviewNotes, onReviewBlock, onDismissReview, onRevertReview,
 }: Omit<PagedChapterSlotProps, "role" | "stageWidth" | "stepWidth" | "pageIndex" | "onMeasurePages" | "stageRef">) {
@@ -50,7 +49,7 @@ const PagedChapterBody = memo(function PagedChapterBody({
           key={block.blockId} block={block} chapterScopeId={chapter.chapterId}
           bodyClassName={chapter.bodyClassName} bodyDir={chapter.bodyDir}
           bodyLang={chapter.bodyLang ?? bookLanguage} translation={segmentsByBlockId[block.blockId]}
-          translating={translating} readingMode={readingMode} peekActive={peekActive}
+          translating={translating} readingMode={readingMode}
           onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
           reviewing={reviewingBlockId === block.blockId}
           reviewBusy={reviewBusy}
@@ -113,7 +112,6 @@ export const PagedChapterSlot = memo(function PagedChapterSlot(props: PagedChapt
         segmentsByBlockId={segmentsByBlockId}
         translating={props.translating}
         readingMode={readingMode}
-        peekActive={props.peekActive}
         stageHeight={stageHeight}
         colWidth={props.colWidth}
         colGap={colGap}

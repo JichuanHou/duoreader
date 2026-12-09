@@ -158,17 +158,6 @@
 .reader-row.mode-target-focus .source-pane {
   display: none;
 }
-.reader-row.mode-source-focus.companion-open .target-pane,
-.reader-row.mode-target-focus.companion-open .source-pane {
-  display: block;
-  margin-top: 8px;
-  padding: 6px 0 4px 14px;
-  border-left: 1px solid var(--panel-border);
-  animation: reader-fade-in 180ms ease;
-}
-.reader-row.mode-target-focus.companion-open .source-pane {
-  opacity: 0.72;
-}
 .reader-translation-reveal {
   animation: reader-fade-in 220ms ease;
 }
