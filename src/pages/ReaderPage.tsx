@@ -28,7 +28,6 @@ import type { ReaderProgressRepository } from "../storage/repositories";
 
 const bookEntityAnalyzer = new BookEntityAnalyzer();
 const translationAdapter = new TranslationAdapter();
-const SIDEBAR_PREFERENCE_KEY = "duoreader:reader-sidebar-open";
 const PHASE_VERB: Record<TranslationBatchPhase, string> = { translate: "Translating", reflect: "Reviewing", improve: "Refining" };
 const viewportOf = (el: HTMLElement) => getComputedStyle(el).overflowY === "visible" ? document.documentElement : el;
 const findFragment = (el: HTMLElement, id: string) => {
@@ -99,7 +98,7 @@ export function ReaderPage() {
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerHovered, setHeaderHovered] = useState(false);
   const [peekActive, setPeekActive] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY) === "true");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
   const [restoreTarget, setRestoreTarget] = useState<{ chapterId: string; progress: ProgressRecord | null } | null>(null);
@@ -142,7 +141,6 @@ export function ReaderPage() {
     scanning: analysisBusy, notesRemaining, completedBlocks, totalBlocks,
   });
 
-  useEffect(() => { window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(sidebarOpen)); }, [sidebarOpen]);
   useAsyncEffect(async signal => {
     const value = await sha256Hex(prompt);
     if (!signal.aborted) setPromptHash(value.slice(0, 16));
