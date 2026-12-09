@@ -281,7 +281,7 @@ export function ReaderPage() {
   }, [currentChapter, isPaged]);
 
   useEffect(() => {
-    if (!isPaged) return;
+    if (!isPaged || bootLoading) return;
     const el = pagedStageRef.current;
     if (!el) return;
     const measure = () => {
@@ -293,7 +293,7 @@ export function ReaderPage() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isPaged, sidebarOpen]);
+  }, [isPaged, sidebarOpen, bootLoading]);
 
   useEffect(() => {
     measuredPagesRef.current.clear();
