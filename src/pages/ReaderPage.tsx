@@ -21,6 +21,7 @@ import {
   guessTargetTermInContext, selectForChapter, type GlossaryConflict, type TermContradiction,
 } from "../services/glossary";
 import { collectChapterNotes, documentOfBlock, findNote, noteBodyText, type NoteTarget } from "../services/notes";
+import { computeBookProgress, resolveChapterEntryPage, type ChapterEntryIntent } from "../services/pagination";
 import { buildReaderTypographyOverrides } from "../services/readerStyles";
 import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
 import { resolvePath, sha256Hex, stripFragment, translationKey } from "../services/utils";
@@ -71,7 +72,7 @@ export function ReaderPage() {
   const openChapterIdRef = useRef<string | undefined>(undefined);
   const lastScrollTopRef = useRef(0);
   const visibleBlockIdRef = useRef<string | undefined>(undefined);
-  const chapterEntryRef = useRef<{ chapterId: string; mode: "start" | "end" } | null>(null);
+  const chapterEntryRef = useRef<ChapterEntryIntent | null>(null);
   const wheelCooldownRef = useRef(0);
   const stoppedChaptersRef = useRef<Set<string>>(new Set());
   const lookaheadRunningRef = useRef(false);
@@ -170,24 +171,11 @@ export function ReaderPage() {
     () => chapters.map(c => c.blocks.filter(b => b.translatable).reduce((sum, b) => sum + b.sourceText.trim().length, 0)),
     [chapters],
   );
-  const bookProgress = useMemo(() => {
-    const linesPerCol = Math.max(6, Math.floor((stageBox.height || 640) / (settings.fontSize * settings.lineHeight)));
-    const charsPerLine = Math.max(18, Math.floor(colWidth / (settings.fontSize * 0.54)));
-    const density = readingMode === "interleaved" ? 0.44 : 0.78;
-    const charsPerSpread = Math.max(300, linesPerCol * charsPerLine * (isTwoUp ? 2 : 1) * density);
-    let before = 0;
-    let total = 0;
-    chapters.forEach((c, idx) => {
-      const count = idx === currentIndex
-        ? totalPages
-        : measuredPagesRef.current.get(c.chapterId) ?? Math.max(1, Math.round(chapterWeights[idx] / charsPerSpread));
-      if (idx < currentIndex) before += count;
-      total += count;
-    });
-    const current = Math.min(total, before + pageIndex + 1);
-    const percent = Math.round((current / Math.max(1, total)) * 100);
-    return { current, total: Math.max(1, total), percent };
-  }, [chapters, chapterWeights, currentIndex, totalPages, pageIndex, stageBox.height, colWidth, isTwoUp, settings.fontSize, settings.lineHeight, readingMode]);
+  const bookProgress = useMemo(() => computeBookProgress({
+    chapters, chapterWeights, measuredPages: measuredPagesRef.current,
+    currentIndex, pageIndex, totalPages, stageHeight: stageBox.height,
+    colWidth, isTwoUp, fontSize: settings.fontSize, lineHeight: settings.lineHeight, readingMode,
+  }), [chapters, chapterWeights, currentIndex, totalPages, pageIndex, stageBox.height, colWidth, isTwoUp, settings.fontSize, settings.lineHeight, readingMode]);
 
   useAsyncEffect(async signal => {
     const value = await sha256Hex(prompt);
@@ -369,28 +357,27 @@ export function ReaderPage() {
     let fragment = rawHash;
     if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
 
-    let targetPage = Math.min(pageIndex, pages - 1);
     const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId || chapterCacheRef.current.has(translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }));
-    const entry = chapterEntryRef.current?.chapterId === currentChapter.chapterId ? chapterEntryRef.current : null;
-    if (entry?.mode === "end") {
-      targetPage = pages - 1;
-      if (chapterLoaded) chapterEntryRef.current = null;
-    } else if (entry?.mode === "start") {
-      targetPage = 0;
-      if (chapterLoaded) chapterEntryRef.current = null;
-    } else if (fragment) {
+    let anchorPage: number | undefined;
+    if (fragment) {
       const node = findFragment(stage, fragment);
-      if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
+      if (node) anchorPage = pageOfElement(stage, node, stepWidth, pages);
     } else {
       const anchorId = visibleBlockIdRef.current
         ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
       const node = anchorId ? stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(anchorId)}"]`) : null;
-      if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
+      if (node) anchorPage = pageOfElement(stage, node, stepWidth, pages);
     }
+    const resolved = resolveChapterEntryPage({
+      chapterId: currentChapter.chapterId, pages, currentPageIndex: pageIndex,
+      chapterLoaded, entry: chapterEntryRef.current, anchorPage,
+    });
+    if (resolved.consumedEntry) chapterEntryRef.current = null;
+    const targetPage = resolved.targetPage;
 
     stage.scrollLeft = targetPage * stepWidth;
     setPageIndex(targetPage);
-    if (chapterLoaded && (!visibleBlockIdRef.current || entry !== null)) {
+    if (chapterLoaded && (!visibleBlockIdRef.current || resolved.consumedEntry)) {
       const firstId = findFirstVisiblePagedBlockId(stage);
       if (firstId) visibleBlockIdRef.current = firstId;
     }

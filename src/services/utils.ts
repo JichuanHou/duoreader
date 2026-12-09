@@ -25,7 +25,7 @@ export function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
-function splitSentenceSegments(text: string): string[] {
+export function splitSentenceSegments(text: string): string[] {
   const input = text.replace(/\r\n/g, "\n");
   const ellipsisDots = new Set<number>();
   for (const m of input.matchAll(/\.(?:[ \t\u00a0]*\.)+/g)) {
@@ -123,7 +123,7 @@ function chooseCuts(candidates: BreakCandidate[], ideals: number[], length: numb
   return chosen.map((c) => candidates[c].offset);
 }
 
-function alignSentenceSegments(text: string, desiredCount: number, referenceSegments?: string[]): string[] {
+export function alignSentenceSegments(text: string, desiredCount: number, referenceSegments?: string[]): string[] {
   if (desiredCount <= 1) return text.trim() ? [text] : [];
   const segments = splitSentenceSegments(text);
   if (segments.length === desiredCount) return segments;
@@ -175,13 +175,25 @@ function sentenceRanges(sentenceTexts: string[], sentenceIds: string[]): Sentenc
   return sentenceTexts.map((text, i) => ({ id: sentenceIds[i], start: offset, end: (offset += text.length) }));
 }
 
+let htmlTemplate: HTMLTemplateElement | undefined;
+function parseHtmlRoot(html: string): Element | null {
+  if (typeof document !== "undefined") {
+    htmlTemplate ??= document.createElement("template");
+    htmlTemplate.innerHTML = html;
+    return htmlTemplate.content.firstElementChild;
+  }
+  return new DOMParser().parseFromString(html, "text/html").body.firstElementChild;
+}
+
 function wrapSentenceSpans(
   doc: Document, value: string, globalOffset: number, ranges: SentenceRange[], activeSentenceId?: string,
 ): DocumentFragment {
   const fragment = doc.createDocumentFragment();
+  let rangeIdx = 0;
   for (let localOffset = 0; localOffset < value.length; ) {
     const pos = globalOffset + localOffset;
-    const range = ranges.find((r) => pos >= r.start && pos < r.end);
+    while (rangeIdx < ranges.length && ranges[rangeIdx].end <= pos) rangeIdx += 1;
+    const range = rangeIdx < ranges.length && pos >= ranges[rangeIdx].start ? ranges[rangeIdx] : undefined;
     if (!range) {
       fragment.append(value.slice(localOffset));
       break;
@@ -205,9 +217,9 @@ function inlineChainTop(node: Text, owner: Element): ChildNode {
 
 export function annotateSourceHtmlWithSentences(sourceHtml: string, sentenceIds?: string[], activeSentenceId?: string): string {
   if (!sentenceIds?.length) return sourceHtml;
-  const doc = new DOMParser().parseFromString(sourceHtml, "text/html");
-  const root = doc.body.firstElementChild;
+  const root = parseHtmlRoot(sourceHtml);
   if (!root) return sourceHtml;
+  const doc = root.ownerDocument;
 
   const textNodes = proseNodes(root);
   const fullText = textNodes.map((n) => n.textContent ?? "").join("");
@@ -270,7 +282,7 @@ export function buildTranslatedHtmlWithSentences(input: {
     sentenceIds.length,
     input.sourceText ? splitSentenceSegments(input.sourceText) : undefined,
   );
-  const root = new DOMParser().parseFromString(input.sourceHtml, "text/html").body.firstElementChild;
+  const root = parseHtmlRoot(input.sourceHtml);
   const structured = root && layTranslationIntoSourceMarkup(root, input.translatedText, sentenceRanges(sentenceTexts, sentenceIds), input.activeSentenceId);
   if (structured) return structured;
 

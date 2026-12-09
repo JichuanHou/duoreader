@@ -24,7 +24,6 @@ interface TranslateChapterArgs extends TranslationKey, ModelConnection {
 
 export interface TranslationContextBlock { sourceText: string; translatedText?: string }
 interface ChatRequest { system: string; user: string; json?: boolean; temperature?: number }
-interface BlockSuggestions { blockId: string; suggestions: string[] }
 type TranslationListener = (update: TranslationBatchUpdate) => void;
 
 const MAX_BATCH_CHARS = 2400;
@@ -130,14 +129,30 @@ export class TranslationAdapter {
     args: Omit<TranslateBatchArgs, "blocks" | "refine" | "onDraft" | "onPhase"> & { block: TranslationBlockInput; currentTranslation: string },
   ): Promise<{ suggestions: string[]; translatedText: string; changed: boolean }> {
     const batchArgs = { ...args, blocks: [args.block] };
-    const draft: TranslationBatchResult[] = [{ blockId: args.block.blockId, translatedText: args.currentTranslation }];
-    const found = parseSuggestionJson(await this.complete(buildReflectionRequest(batchArgs, draft), batchArgs), draft);
-    if (!found.length) return { suggestions: [], translatedText: args.currentTranslation, changed: false };
-    const impReq = buildImprovementRequest(batchArgs, draft, found);
-    const improved = parseModelJson(await this.complete(impReq.chat, batchArgs), impReq.blocks);
-    const rawText = applyImprovements(draft, improved)[0]?.translatedText ?? args.currentTranslation;
-    const translatedText = isSimplifiedChinese(args.targetLanguage) ? deterministicGuard(rawText) : rawText;
-    return { suggestions: found[0]?.suggestions ?? [], translatedText, changed: translatedText !== args.currentTranslation };
+    const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, [args.block.sourceText]);
+    const raw = await this.complete({
+      system: [
+        `You are a bilingual literary editor reviewing a single ${args.targetLanguage} translation against its source.`,
+        "Report only real defects (added/dropped meaning, wrong term, register drift, translationese, broken line breaks). If accurate and natural, return empty suggestions and keep translatedText unchanged.",
+        'Return valid JSON only: {"suggestions":["..."],"translatedText":"..."}.',
+        dossierBlock,
+      ].filter(Boolean).join("\n\n"),
+      user: JSON.stringify({
+        ...(args.contextBlocks?.length && { context: args.contextBlocks }),
+        sourceText: args.block.sourceText,
+        currentTranslation: args.currentTranslation,
+      }),
+      json: true,
+    }, batchArgs);
+    const parsed = extractStructuredPayload(raw) as { suggestions?: unknown; translatedText?: unknown };
+    const suggestions = Array.isArray(parsed.suggestions)
+      ? parsed.suggestions.filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim())
+      : [];
+    const candidate = typeof parsed.translatedText === "string" && parsed.translatedText.trim()
+      ? parsed.translatedText
+      : args.currentTranslation;
+    const translatedText = isSimplifiedChinese(args.targetLanguage) ? deterministicGuard(candidate) : candidate;
+    return { suggestions, translatedText, changed: translatedText !== args.currentTranslation };
   }
 
   private async complete(request: ChatRequest, args: TranslateBatchArgs): Promise<string> {
@@ -401,7 +416,7 @@ function buildBatches(blocks: TranslationBlockInput[]): TranslationBlockInput[][
   return batches;
 }
 
-function orderBatchesByPriority(batches: TranslationBlockInput[][], priorityBlockId?: string): TranslationBlockInput[][] {
+export function orderBatchesByPriority(batches: TranslationBlockInput[][], priorityBlockId?: string): TranslationBlockInput[][] {
   if (!priorityBlockId || batches.length <= 1) return batches;
   const idx = batches.findIndex((b) => b.some((x) => x.blockId === priorityBlockId));
   if (idx <= 0) return batches;
@@ -425,7 +440,7 @@ function buildBatchContext(
 
 const isSimplifiedChinese = (lang: string) => /chinese|中文|简体/i.test(lang) && !/traditional|繁體|繁体/i.test(lang);
 
-function deterministicGuard(text: string): string {
+export function deterministicGuard(text: string): string {
   return text
     .replace(/「/g, "“").replace(/」/g, "”")
     .replace(/『/g, "“").replace(/』/g, "”")
@@ -518,7 +533,7 @@ Output ONLY the final numbered paragraphs [1]..[N] in exact order. No commentary
   };
 }
 
-function parseAnchored(raw: string, blocks: TranslationBlockInput[]): TranslationBatchResult[] {
+export function parseAnchored(raw: string, blocks: TranslationBlockInput[]): TranslationBatchResult[] {
   const cleaned = raw.replace(/^```[^\n]*\n|\n```$/g, "").trim();
   const out = new Array<string>(blocks.length).fill("");
   const re = /(?:^|\n)\[(\d+)\]\s*([\s\S]*?)(?=(?:\n\[\d+\]\s)|$)/g;
@@ -528,81 +543,6 @@ function parseAnchored(raw: string, blocks: TranslationBlockInput[]): Translatio
     if (idx >= 0 && idx < blocks.length) out[idx] = m[2].trim();
   }
   return blocks.map((b, i) => ({ blockId: b.blockId, translatedText: out[i] }));
-}
-
-const REFLECTION_INSTRUCTIONS = `You are a bilingual editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
-
-Report only defects you can point at:
-- meaning added, dropped, weakened, or sharpened
-- a term rendered against the glossary or book terminology
-- register drift or translationese that costs nothing in fidelity to fix
-- line breaks that no longer match the source
-
-Quote the words at issue and give one concrete fix per defect. Return valid JSON only: {"items":[{"blockId":"...","suggestions":["..."]}]}.`;
-
-function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatchResult[]): ChatRequest {
-  const sources = new Map(args.blocks.map((b) => [b.blockId, b.sourceText]));
-  const items = draft.map((i) => ({ blockId: i.blockId, sourceText: sources.get(i.blockId) ?? "", draftTranslation: i.translatedText }));
-  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, items.map((i) => i.sourceText));
-  return {
-    system: [REFLECTION_INSTRUCTIONS, `Target language: ${args.targetLanguage}.`, dossierBlock].filter(Boolean).join("\n\n"),
-    user: JSON.stringify({ instruction: "Review every entry in 'items'.", ...(args.contextBlocks?.length && { context: args.contextBlocks }), items }),
-    json: true,
-  };
-}
-
-function buildImprovementRequest(
-  args: TranslateBatchArgs, draft: TranslationBatchResult[], suggestions: BlockSuggestions[],
-): { chat: ChatRequest; blocks: TranslationBlockInput[] } {
-  const notes = new Map(suggestions.map((e) => [e.blockId, e.suggestions]));
-  const drafted = new Map(draft.map((i) => [i.blockId, i.translatedText]));
-  const blocks = args.blocks.filter((b) => notes.has(b.blockId) && drafted.has(b.blockId));
-  const items = blocks.map((b) => ({
-    blockId: b.blockId, kind: b.kind, sourceText: b.sourceText,
-    draftTranslation: drafted.get(b.blockId) ?? "", suggestions: notes.get(b.blockId) ?? [],
-  }));
-  const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, items.map((i) => i.sourceText));
-  return {
-    blocks,
-    chat: {
-      system: [
-        `Apply the editor's suggestions that genuinely fix meaning, register, or translationese without adding facts or inflating emotion. Return valid JSON only: {"items":[{"blockId":"...","translatedText":"..."}]}.`,
-        `Target language: ${args.targetLanguage}.`,
-        dossierBlock,
-      ].filter(Boolean).join("\n\n"),
-      user: JSON.stringify({ instruction: "Revise every entry in 'items'.", ...(args.contextBlocks?.length && { context: args.contextBlocks }), items }),
-      json: true,
-    },
-  };
-}
-
-function applyImprovements(draft: TranslationBatchResult[], improved: TranslationBatchResult[]): TranslationBatchResult[] {
-  const revised = new Map(improved.filter((i) => i.translatedText.trim()).map((i) => [i.blockId, i.translatedText]));
-  return revised.size ? draft.map((i) => ({ blockId: i.blockId, translatedText: revised.get(i.blockId) ?? i.translatedText })) : draft;
-}
-
-function readReplyItems<T>(text: string, kind: "Model" | "Reflection"): T[] {
-  const parsed = extractStructuredPayload(text) as T[] | { items?: T[] };
-  const items = Array.isArray(parsed) ? parsed : parsed.items;
-  if (!Array.isArray(items)) throw new Error(`${kind} response did not contain an items array.`);
-  return items;
-}
-
-function parseSuggestionJson(rawText: string, reviewedBlocks: TranslationBatchResult[]): BlockSuggestions[] {
-  const reviewedIds = new Set(reviewedBlocks.map((b) => b.blockId));
-  return readReplyItems<{ blockId?: string; suggestions?: unknown }>(rawText, "Reflection")
-    .map((item) => {
-      const list = typeof item.suggestions === "string" ? [item.suggestions] : Array.isArray(item.suggestions) ? item.suggestions : [];
-      return { blockId: typeof item.blockId === "string" ? item.blockId : "", suggestions: list.map((e) => (typeof e === "string" ? e.trim() : "")).filter(Boolean) };
-    })
-    .filter((item) => reviewedIds.has(item.blockId) && item.suggestions.length > 0);
-}
-
-function parseModelJson(rawText: string, requestedBlocks: TranslationBlockInput[]): TranslationBatchResult[] {
-  const requestedIds = new Set(requestedBlocks.map((b) => b.blockId));
-  return readReplyItems<TranslationBatchResult>(rawText, "Model")
-    .filter((i) => requestedIds.has(i.blockId))
-    .map((i) => ({ blockId: i.blockId, translatedText: i.translatedText ?? "" }));
 }
 
 function cancelledJob(job: TranslationJobRecord): TranslationJobRecord {
