@@ -30,8 +30,8 @@ npm run dev
 
 macOS one-click launcher:
 
-- Recommended: double-click [DuoReader Launcher.app](/Users/jichuan/00_Projects/personal/duoreader/DuoReader%20Launcher.app)
-- Fallback: double-click [start-duoreader.command](/Users/jichuan/00_Projects/personal/duoreader/start-duoreader.command)
+- Recommended: double-click [DuoReader Launcher.app](./DuoReader%20Launcher.app)
+- Fallback: double-click [start-duoreader.command](./start-duoreader.command)
 - Both will start the local server if needed and open DuoReader in your browser
 
 4. Build for production:

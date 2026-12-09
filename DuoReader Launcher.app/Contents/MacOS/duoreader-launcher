@@ -2,6 +2,7 @@
 
 set -euo pipefail
 
-APP_DIR="/Users/jichuan/00_Projects/personal/duoreader"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 cd "$APP_DIR"
 exec ./start-duoreader.sh
