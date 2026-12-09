@@ -98,7 +98,7 @@ export const ReaderBlock = memo(function ReaderBlock({
       onLinkActivate({ href, text: anchor.textContent ?? "", block, at: { x: box.left, y: box.bottom + 6 } });
       return;
     }
-    if (readingMode !== "bilingual" && block.translatable && !targetEl.closest("button, a, input") && !window.getSelection()?.toString().trim()) {
+    if ((readingMode === "source-focus" || readingMode === "target-focus") && block.translatable && !targetEl.closest("button, a, input") && !window.getSelection()?.toString().trim()) {
       setCompanionOpen(open => !open);
     }
   };
@@ -111,10 +111,11 @@ export const ReaderBlock = memo(function ReaderBlock({
   const content = (markup: { __html: string }, extraClass = "") => (
     <div className={`reader-block-html ${bodyClassName ?? ""} ${extraClass}`.trim()} dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />
   );
+  const singlePane = readingMode === "source-focus" || readingMode === "target-focus";
   const rowClass = [
     "reader-row",
     readingMode !== "bilingual" ? `mode-${readingMode}` : "",
-    readingMode !== "bilingual" && (companionOpen || peekActive) ? "companion-open" : "",
+    singlePane && (companionOpen || peekActive) ? "companion-open" : "",
   ].filter(Boolean).join(" ");
 
   return (

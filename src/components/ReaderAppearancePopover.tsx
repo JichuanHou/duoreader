@@ -23,7 +23,8 @@ const THEMES: { value: ThemeId; label: string }[] = [
 ];
 
 const MODES: { value: ReadingMode; label: string }[] = [
-  { value: "bilingual", label: "Bilingual" },
+  { value: "bilingual", label: "Split" },
+  { value: "interleaved", label: "Interleaved" },
   { value: "source-focus", label: "Original" },
   { value: "target-focus", label: "Translation" },
 ];

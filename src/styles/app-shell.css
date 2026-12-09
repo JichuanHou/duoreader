@@ -108,7 +108,7 @@
   z-index: 45;
   display: grid;
   gap: 14px;
-  width: 332px;
+  width: 360px;
   padding: 18px 20px;
   background: var(--page-bg);
   border: 1px solid var(--panel-border);
@@ -126,11 +126,33 @@
 }
 
 .reader-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
-.reader-row.mode-source-focus,
-.reader-row.mode-target-focus {
-  grid-template-columns: minmax(0, 680px);
-  justify-content: center;
-  gap: 12px;
+.reader-grid.paged .reader-row {
+  display: block;
+  margin-bottom: var(--reader-paragraph-gap, 28px);
+}
+.reader-grid.paged .reader-row:is([data-block-kind="h1"], [data-block-kind="h2"], [data-block-kind="h3"], [data-block-kind="h4"], [data-block-kind="h5"], [data-block-kind="h6"]) {
+  break-after: avoid;
+}
+.reader-grid.paged .reader-row:is([data-block-kind="img"], [data-block-kind="figure"], [data-block-kind="table"], [data-block-kind="pre"]) {
+  break-inside: avoid;
+}
+.reader-grid.paged .reader-block-html {
+  content-visibility: visible !important;
+}
+.reader-grid.paged .reader-block-html img,
+.reader-grid.paged .reader-block-html svg {
+  max-height: calc(100vh - 180px);
+  width: auto;
+}
+.reader-row.mode-interleaved .source-pane {
+  opacity: 0.64;
+  margin-bottom: 6px;
+}
+.reader-row.mode-interleaved .source-pane .reader-block-html {
+  font-size: calc(var(--reader-font-size, 18px) - 1px);
+}
+.reader-row.mode-interleaved .reader-block-pending {
+  min-height: 20px;
 }
 .reader-row.mode-source-focus .target-pane,
 .reader-row.mode-target-focus .source-pane {
@@ -139,13 +161,13 @@
 .reader-row.mode-source-focus.companion-open .target-pane,
 .reader-row.mode-target-focus.companion-open .source-pane {
   display: block;
-  padding: 10px 0 4px 16px;
+  margin-top: 8px;
+  padding: 6px 0 4px 14px;
   border-left: 1px solid var(--panel-border);
   animation: reader-fade-in 180ms ease;
 }
 .reader-row.mode-target-focus.companion-open .source-pane {
-  order: 2;
-  opacity: 0.78;
+  opacity: 0.72;
 }
 .reader-translation-reveal {
   animation: reader-fade-in 220ms ease;

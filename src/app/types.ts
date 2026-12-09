@@ -1,5 +1,5 @@
 export type ThemeId = "paper" | "night" | "forest";
-export type ReadingMode = "bilingual" | "source-focus" | "target-focus";
+export type ReadingMode = "bilingual" | "interleaved" | "source-focus" | "target-focus";
 export type BlockKind = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "li" | "blockquote" | "pre" | "img" | "hr" | "table" | "figure" | "generic";
 export type GlossaryScope = "global" | "book";
 export type TermStatus = "confirmed" | "proposed" | "dismissed";

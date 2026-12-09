@@ -56,14 +56,18 @@ export function ReaderPage() {
   } = useAppContext();
   const { baseUrl, apiKey, model, targetLanguage, prompt } = settings;
   const readingMode = settings.readingMode ?? "bilingual";
+  const isPaged = readingMode !== "bilingual";
   const connection = { baseUrl, apiKey, model, targetLanguage };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pagedStageRef = useRef<HTMLDivElement | null>(null);
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const restorePendingRef = useRef(true);
   const openChapterIdRef = useRef<string | undefined>(undefined);
   const lastScrollTopRef = useRef(0);
   const visibleBlockIdRef = useRef<string | undefined>(undefined);
+  const fromNextRef = useRef(false);
+  const wheelCooldownRef = useRef(0);
   const stoppedChaptersRef = useRef<Set<string>>(new Set());
   const autoStartedChaptersRef = useRef<Set<string>>(new Set());
   const pretranslatedChaptersRef = useRef<Set<string>>(new Set());
@@ -94,6 +98,9 @@ export function ReaderPage() {
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerHovered, setHeaderHovered] = useState(false);
   const [peekActive, setPeekActive] = useState(false);
+  const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
+  const [pageIndex, setPageIndex] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
@@ -135,6 +142,10 @@ export function ReaderPage() {
     dossierBusy, status: job?.status, phase: job?.phase, stopping: translationStopping,
     notesRemaining, completedBlocks, totalBlocks,
   });
+  const isTwoUp = stageBox.width >= 1060;
+  const colGap = isTwoUp ? 64 : 48;
+  const colWidth = stageBox.width > 0 ? (isTwoUp ? (stageBox.width - colGap) / 2 : stageBox.width) : 640;
+  const stepWidth = stageBox.width > 0 ? stageBox.width + colGap : 1;
 
   useAsyncEffect(async signal => {
     const value = await sha256Hex(prompt);
@@ -202,12 +213,71 @@ export function ReaderPage() {
   }, [bookId, chapters, contentsOpen, targetLanguage, translationRepository]);
 
   useLayoutEffect(() => {
+    visibleBlockIdRef.current = undefined;
+    if (isPaged) {
+      setPageIndex(0);
+      if (pagedStageRef.current) pagedStageRef.current.scrollLeft = 0;
+      return;
+    }
     if (!currentChapter || !scrollRef.current) return;
     restorePendingRef.current = true;
     viewportOf(scrollRef.current).scrollTo({ top: 0 });
-  }, [currentChapter]);
+  }, [currentChapter, isPaged]);
+
+  useEffect(() => {
+    if (!isPaged) return;
+    const el = pagedStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.floor(el.clientWidth);
+      const h = Math.floor(el.clientHeight);
+      setStageBox(cur => (cur.width === w && cur.height === h ? cur : { width: w, height: h }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isPaged, sidebarOpen, currentChapter]);
 
   useLayoutEffect(() => {
+    if (!isPaged || !currentChapter || !stageBox.width || !stageBox.height) return;
+    const stage = pagedStageRef.current;
+    if (!stage) return;
+    const pages = Math.max(1, Math.ceil((stage.scrollWidth + colGap - 1) / stepWidth));
+    setTotalPages(pages);
+
+    const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
+    let fragment = rawHash;
+    if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
+
+    let targetPage = Math.min(pageIndex, pages - 1);
+    if (fromNextRef.current) {
+      targetPage = pages - 1;
+      fromNextRef.current = false;
+    } else if (fragment) {
+      const node = findFragment(stage, fragment);
+      if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
+    } else {
+      const anchorId = visibleBlockIdRef.current
+        ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
+      const node = anchorId ? stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(anchorId)}"]`) : null;
+      if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
+    }
+
+    stage.scrollLeft = targetPage * stepWidth;
+    setPageIndex(targetPage);
+    if (!visibleBlockIdRef.current) {
+      const firstId = findFirstVisiblePagedBlockId(stage);
+      if (firstId) visibleBlockIdRef.current = firstId;
+    }
+  }, [
+    isPaged, currentChapter, restoreTarget, location.hash, stageBox.width, stageBox.height,
+    colGap, stepWidth, segmentsByBlockId, settings.fontSize, settings.lineHeight,
+    settings.paragraphSpacing, settings.fontFamily, readingMode,
+  ]);
+
+  useLayoutEffect(() => {
+    if (isPaged) return;
     const container = scrollRef.current;
     if (!container || !currentChapter || restoreTarget?.chapterId !== currentChapter.chapterId) return;
     const settle = () => { restorePendingRef.current = false; };
@@ -220,11 +290,12 @@ export function ReaderPage() {
       : progress && container.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(progress.blockId)}"]`);
     if (!node) { settle(); return; }
     return positionReader(container, node, fragment ? 0 : progress!.intraBlockOffset, settle);
-  }, [currentChapter, location.hash, restoreTarget]);
+  }, [isPaged, currentChapter, location.hash, restoreTarget]);
 
   useEffect(() => () => { dossierAbortRef.current?.abort(); }, [bookId]);
 
   useEffect(() => {
+    if (isPaged) return;
     const container = scrollRef.current;
     if (!container || !currentChapter) return;
     const rows = container.querySelectorAll<HTMLElement>(":scope > .reader-grid > .reader-row");
@@ -260,16 +331,60 @@ export function ReaderPage() {
       window.removeEventListener("beforeunload", onUnload);
       window.clearTimeout(saveTimer);
     };
-  }, [currentChapter, nextChapter, progressRepository]);
+  }, [isPaged, currentChapter, nextChapter, progressRepository]);
+
+  const goToPage = useCallback((next: number) => {
+    if (!isPaged || !currentChapter) return;
+    const stage = pagedStageRef.current;
+    if (!stage) return;
+    if (next < 0) {
+      if (previousChapter) {
+        fromNextRef.current = true;
+        navigateChapter(previousChapter.chapterId);
+      }
+      return;
+    }
+    if (next >= totalPages) {
+      if (nextChapter) {
+        fromNextRef.current = false;
+        navigateChapter(nextChapter.chapterId);
+      }
+      return;
+    }
+    stage.scrollLeft = next * stepWidth;
+    setPageIndex(next);
+    setHeaderHidden(next > 0);
+    const blockId = findFirstVisiblePagedBlockId(stage);
+    if (blockId) {
+      visibleBlockIdRef.current = blockId;
+      void progressRepository.saveProgress({
+        bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
+        blockId, intraBlockOffset: 0, updatedAt: new Date().toISOString(),
+      });
+    }
+    if (nextChapter && totalPages > 1 && next / (totalPages - 1) >= 0.7) {
+      void blockActionsRef.current.maybePretranslateNext(nextChapter);
+    }
+  }, [isPaged, currentChapter, previousChapter, nextChapter, totalPages, stepWidth, progressRepository]);
 
   useEffect(() => {
     const isEditable = (el: EventTarget | null) =>
       el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.tagName === "BUTTON" || el.isContentEditable);
     const onKeyDown = (e: KeyboardEvent) => {
       if (contentsOpen || isEditable(e.target)) return;
-      if (e.key === "ArrowLeft" && previousChapter) navigateChapter(previousChapter.chapterId);
-      if (e.key === "ArrowRight" && nextChapter) navigateChapter(nextChapter.chapterId);
-      if (e.code === "Space" && readingMode !== "bilingual") {
+      if (isPaged) {
+        if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); goToPage(pageIndex + 1); return; }
+        if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goToPage(pageIndex - 1); return; }
+        if (e.code === "Space" && readingMode === "interleaved") {
+          e.preventDefault();
+          goToPage(e.shiftKey ? pageIndex - 1 : pageIndex + 1);
+          return;
+        }
+      } else {
+        if (e.key === "ArrowLeft" && previousChapter) navigateChapter(previousChapter.chapterId);
+        if (e.key === "ArrowRight" && nextChapter) navigateChapter(nextChapter.chapterId);
+      }
+      if (e.code === "Space" && (readingMode === "source-focus" || readingMode === "target-focus")) {
         e.preventDefault();
         setPeekActive(true);
       }
@@ -286,7 +401,7 @@ export function ReaderPage() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [contentsOpen, nextChapter, previousChapter, readingMode]);
+  }, [contentsOpen, isPaged, goToPage, pageIndex, nextChapter, previousChapter, readingMode]);
 
   useEffect(() => {
     if (bootLoading || chapterLoading || !currentChapter || !book || !jobId) return;
@@ -326,9 +441,14 @@ export function ReaderPage() {
   }, [jobId, subscribedChapterId, translationOrchestrator]);
 
   const navigateChapter = (id: string, fragment?: string) => {
-    if (fragment && id === currentChapter?.chapterId && scrollRef.current) {
-      const target = findFragment(scrollRef.current, fragment);
-      if (target) { positionReader(scrollRef.current, target, 0); return; }
+    if (fragment && id === currentChapter?.chapterId) {
+      if (isPaged && pagedStageRef.current) {
+        const node = findFragment(pagedStageRef.current, fragment);
+        if (node) { goToPage(pageOfElement(pagedStageRef.current, node, stepWidth, totalPages)); return; }
+      } else if (scrollRef.current) {
+        const target = findFragment(scrollRef.current, fragment);
+        if (target) { positionReader(scrollRef.current, target, 0); return; }
+      }
     }
     startTransition(() => {
       navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
@@ -727,26 +847,90 @@ export function ReaderPage() {
               {error && <span className="muted">{error}</span>}
             </div>
           )}
-          <div className="reader-scroll" ref={scrollRef} onMouseUp={handleSourceSelection} onMouseDown={() => setTermDraft(null)}>
-            <div className={`reader-grid${readingMode !== "bilingual" ? ` mode-${readingMode}` : ""}`}>
-              <style>{currentChapter?.styleText ?? ""}</style>
-              <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
-              {currentChapter?.blocks.map(block => (
-                <ReaderBlock
-                  key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
-                  bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
-                  bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
-                  translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
-                  onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
-                  reviewing={reviewingBlock?.blockId === block.blockId}
-                  reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
-                  reviewNote={reviewNotes[block.blockId]} onReviewBlock={onReviewBlock}
-                  onDismissReview={onDismissReview} onRevertReview={onRevertReview}
-                />
-              ))}
-              {chapterLoading && !currentChapter?.blocks.length && <p className="muted">Loading chapter…</p>}
+          {isPaged ? (
+            <div
+              className="reader-paged-viewport"
+              onMouseUp={handleSourceSelection}
+              onMouseDown={() => setTermDraft(null)}
+              onWheel={e => {
+                const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                if (Math.abs(delta) < 12) return;
+                const now = Date.now();
+                if (now - wheelCooldownRef.current < 260) return;
+                wheelCooldownRef.current = now;
+                goToPage(delta > 0 ? pageIndex + 1 : pageIndex - 1);
+              }}
+            >
+              <button
+                className="paged-edge prev" type="button"
+                aria-label="Previous page" title="Previous page"
+                disabled={pageIndex === 0 && !previousChapter}
+                onClick={() => goToPage(pageIndex - 1)}
+              >
+                <Icon name="chevron-left" size={20} />
+              </button>
+              <div className="reader-paged-stage" ref={pagedStageRef}>
+                <div
+                  className={`reader-grid paged mode-${readingMode}`}
+                  style={{
+                    height: stageBox.height ? `${stageBox.height}px` : "100%",
+                    columnWidth: `${colWidth}px`,
+                    columnGap: `${colGap}px`,
+                  }}
+                >
+                  <style>{currentChapter?.styleText ?? ""}</style>
+                  <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
+                  {currentChapter?.blocks.map(block => (
+                    <ReaderBlock
+                      key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
+                      bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
+                      bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
+                      translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
+                      onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
+                      reviewing={reviewingBlock?.blockId === block.blockId}
+                      reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
+                      reviewNote={reviewNotes[block.blockId]} onReviewBlock={onReviewBlock}
+                      onDismissReview={onDismissReview} onRevertReview={onRevertReview}
+                    />
+                  ))}
+                  {chapterLoading && !currentChapter?.blocks.length && <p className="muted">Loading chapter…</p>}
+                </div>
+              </div>
+              <button
+                className="paged-edge next" type="button"
+                aria-label="Next page" title="Next page"
+                disabled={pageIndex >= totalPages - 1 && !nextChapter}
+                onClick={() => goToPage(pageIndex + 1)}
+              >
+                <Icon name="chevron-right" size={20} />
+              </button>
+              <div className="reader-paged-footer">
+                <span className="reader-paged-chapter">{currentChapter?.title}</span>
+                <span className="fig">{pageIndex + 1} / {totalPages}</span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="reader-scroll" ref={scrollRef} onMouseUp={handleSourceSelection} onMouseDown={() => setTermDraft(null)}>
+              <div className="reader-grid">
+                <style>{currentChapter?.styleText ?? ""}</style>
+                <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
+                {currentChapter?.blocks.map(block => (
+                  <ReaderBlock
+                    key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
+                    bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
+                    bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
+                    translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
+                    onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
+                    reviewing={reviewingBlock?.blockId === block.blockId}
+                    reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
+                    reviewNote={reviewNotes[block.blockId]} onReviewBlock={onReviewBlock}
+                    onDismissReview={onDismissReview} onRevertReview={onRevertReview}
+                  />
+                ))}
+                {chapterLoading && !currentChapter?.blocks.length && <p className="muted">Loading chapter…</p>}
+              </div>
+            </div>
+          )}
         </section>
 
         <aside id="reader-sidebar" className={sidebarOpen ? "terms-rail" : "terms-rail hidden"}>
@@ -787,6 +971,20 @@ export function ReaderPage() {
       </div>
     </>
   );
+}
+
+function pageOfElement(stage: HTMLElement, el: HTMLElement, stepWidth: number, totalPages: number): number {
+  const relLeft = el.getBoundingClientRect().left - stage.getBoundingClientRect().left + stage.scrollLeft;
+  return Math.max(0, Math.min(totalPages - 1, Math.floor((relLeft + 2) / stepWidth)));
+}
+
+function findFirstVisiblePagedBlockId(stage: HTMLElement): string | undefined {
+  const leftEdge = stage.getBoundingClientRect().left + 4;
+  const rows = stage.querySelectorAll<HTMLElement>(".reader-row[data-block-id]");
+  for (const row of rows) {
+    if (row.getBoundingClientRect().right > leftEdge) return row.dataset.blockId;
+  }
+  return rows.item(0)?.dataset.blockId;
 }
 
 function findTopVisibleRow(container: HTMLDivElement, rows: NodeListOf<HTMLElement>): HTMLElement | null {
