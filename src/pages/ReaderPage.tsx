@@ -66,7 +66,7 @@ export function ReaderPage() {
   const openChapterIdRef = useRef<string | undefined>(undefined);
   const lastScrollTopRef = useRef(0);
   const visibleBlockIdRef = useRef<string | undefined>(undefined);
-  const fromNextRef = useRef(false);
+  const chapterEntryRef = useRef<"restore" | "start" | "end">("restore");
   const wheelCooldownRef = useRef(0);
   const stoppedChaptersRef = useRef<Set<string>>(new Set());
   const autoStartedChaptersRef = useRef<Set<string>>(new Set());
@@ -251,22 +251,27 @@ export function ReaderPage() {
     if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
 
     let targetPage = Math.min(pageIndex, pages - 1);
-    if (fromNextRef.current) {
+    const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId;
+    const entryMode = chapterEntryRef.current;
+    if (entryMode === "end") {
       targetPage = pages - 1;
-      fromNextRef.current = false;
+      if (chapterLoaded) chapterEntryRef.current = "restore";
+    } else if (entryMode === "start") {
+      targetPage = 0;
+      if (chapterLoaded) chapterEntryRef.current = "restore";
     } else if (fragment) {
       const node = findFragment(stage, fragment);
       if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
     } else {
       const anchorId = visibleBlockIdRef.current
-        ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
+        ?? (chapterLoaded ? restoreTarget.progress?.blockId : undefined);
       const node = anchorId ? stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(anchorId)}"]`) : null;
       if (node) targetPage = pageOfElement(stage, node, stepWidth, pages);
     }
 
     stage.scrollLeft = targetPage * stepWidth;
     setPageIndex(targetPage);
-    if (!visibleBlockIdRef.current) {
+    if (chapterLoaded && (!visibleBlockIdRef.current || entryMode !== "restore")) {
       const firstId = findFirstVisiblePagedBlockId(stage);
       if (firstId) visibleBlockIdRef.current = firstId;
     }
@@ -339,14 +344,14 @@ export function ReaderPage() {
     if (!stage) return;
     if (next < 0) {
       if (previousChapter) {
-        fromNextRef.current = true;
+        chapterEntryRef.current = "end";
         navigateChapter(previousChapter.chapterId);
       }
       return;
     }
     if (next >= totalPages) {
       if (nextChapter) {
-        fromNextRef.current = false;
+        chapterEntryRef.current = "start";
         navigateChapter(nextChapter.chapterId);
       }
       return;
@@ -450,6 +455,7 @@ export function ReaderPage() {
         if (target) { positionReader(scrollRef.current, target, 0); return; }
       }
     }
+    if (chapterEntryRef.current === "restore" && !fragment) chapterEntryRef.current = "start";
     startTransition(() => {
       navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
     });
@@ -854,9 +860,9 @@ export function ReaderPage() {
               onMouseDown={() => setTermDraft(null)}
               onWheel={e => {
                 const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-                if (Math.abs(delta) < 12) return;
+                if (Math.abs(delta) < 15) return;
                 const now = Date.now();
-                if (now - wheelCooldownRef.current < 260) return;
+                if (now - wheelCooldownRef.current < 420) return;
                 wheelCooldownRef.current = now;
                 goToPage(delta > 0 ? pageIndex + 1 : pageIndex - 1);
               }}
