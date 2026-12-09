@@ -4,9 +4,10 @@ import { chapterStorageId, createSentenceIds, escapeHtml, resolvePath, stripFrag
 import { scopeEpubCssText } from "./epubStyles";
 
 interface ManifestItem { id: string; href: string; mediaType: string; properties: string[] }
+interface SpineEntry { item: ManifestItem; spineIndex: number }
 interface ParsedPackage {
   title: string; author: string; language?: string; coverDataUrl?: string;
-  spine: ManifestItem[]; tocItems: TocItem[];
+  spine: SpineEntry[]; tocItems: TocItem[];
 }
 interface SpineGroup { lead: ManifestItem; leadIndex: number; title: string; items: ManifestItem[] }
 
@@ -26,7 +27,20 @@ const MIME_TYPES: Record<string, string> = {
   svg: "image/svg+xml", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf",
 };
 
-export const PARSER_VERSION = 11;
+export const PARSER_VERSION = 12;
+
+const FRONTMATTER_RE = /^(?:cover|title\s*page|half\s*title|copyright|colophon|imprint|dedication|epigraph|contents|table\s+of\s+contents|toc|also\s+by|praise|front\s*matter|about\s+the\s+author|acknowledg(?:e)?ments?|目录|封面|版权|扉页|献词|致谢)$/i;
+
+export function findOpeningChapter(chapters: ChapterRecord[]): ChapterRecord | undefined {
+  if (!chapters.length) return undefined;
+  const prose = chapters.find((ch) => {
+    if (FRONTMATTER_RE.test(ch.title.trim())) return false;
+    const textBlocks = ch.blocks.filter((b) => b.translatable && b.sourceText.trim().length > 0);
+    const totalChars = textBlocks.reduce((sum, b) => sum + b.sourceText.trim().length, 0);
+    return textBlocks.length >= 2 && totalChars >= 120;
+  });
+  return prose ?? chapters[0];
+}
 
 export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
@@ -92,54 +106,107 @@ async function parsePackage(zip: JSZip, bookId: string): Promise<ParsedPackage> 
   const cover = coverId ? manifest.get(coverId) : undefined;
   const coverDataUrl = cover && (await zipAssetToDataUrl(zip, cover.href, cover.mediaType));
 
-  const spine: ManifestItem[] = [];
+  const rawSpine: SpineEntry[] = [];
   for (const ref of Array.from(opfDoc.getElementsByTagNameNS("*", "itemref"))) {
     if (ref.parentElement?.localName !== "spine") continue;
     const item = manifest.get(ref.getAttribute("idref") ?? "");
-    if (item && TEXTUAL_MEDIA_TYPES.has(item.mediaType)) spine.push(item);
+    if (item && TEXTUAL_MEDIA_TYPES.has(item.mediaType)) {
+      rawSpine.push({ item, spineIndex: rawSpine.length });
+    }
   }
+  const nonNav = rawSpine.filter(({ item }) => !item.properties.includes("nav"));
+  const spine = nonNav.length ? nonNav : rawSpine;
   return { title, author, language, coverDataUrl, spine, tocItems: await parseToc(zip, manifest, spine, bookId) };
 }
 
-async function parseToc(zip: JSZip, manifest: Map<string, ManifestItem>, spineItems: ManifestItem[], bookId: string): Promise<TocItem[]> {
+async function parseToc(zip: JSZip, manifest: Map<string, ManifestItem>, spineEntries: SpineEntry[], bookId: string): Promise<TocItem[]> {
   const items = Array.from(manifest.values());
   const navItem = items.find((i) => i.properties.includes("nav")) ?? items.find((i) => i.mediaType.includes("ncx"));
   const entry = navItem && zip.file(navItem.href);
   if (!navItem || !entry) return [];
 
-  const spine = new Map(spineItems.map((item, i) => [stripFragment(item.href), chapterIdFromHref(bookId, item.href, i)]));
+  const spine = new Map(spineEntries.map(({ item, spineIndex }) => [stripFragment(item.href), chapterIdFromHref(bookId, item.href, spineIndex)]));
   const ncx = navItem.mediaType.includes("ncx");
   const doc = new DOMParser().parseFromString(await entry.async("text"), ncx ? "application/xml" : "application/xhtml+xml");
-  const nav = doc.querySelector('nav[epub\\:type="toc"]') ?? doc.querySelector('nav[role="doc-toc"]') ?? doc.querySelector("nav");
-  const links = ncx ? Array.from(doc.getElementsByTagNameNS("*", "navPoint")) : Array.from(nav?.querySelectorAll("a") ?? []);
+
+  const rawEntries: { href: string; label: string; depth: number }[] = [];
+  if (ncx) {
+    const walkNcx = (parent: Element | null | undefined, depth: number) => {
+      if (!parent) return;
+      for (const node of Array.from(parent.children)) {
+        if (node.localName !== "navPoint") continue;
+        const href = childByLocalName(node, "content")?.getAttribute("src")?.trim();
+        const label = childByLocalName(childByLocalName(node, "navLabel"), "text")?.textContent?.replace(/\s+/g, " ").trim();
+        if (href && label) rawEntries.push({ href, label, depth });
+        walkNcx(node, depth + 1);
+      }
+    };
+    walkNcx(doc.getElementsByTagNameNS("*", "navMap")[0], 0);
+  } else {
+    const nav = doc.querySelector('nav[epub\\:type="toc"]') ?? doc.querySelector('nav[role="doc-toc"]') ?? doc.querySelector("nav");
+    const walkList = (list: Element | null | undefined, depth: number) => {
+      if (!list) return;
+      for (const li of Array.from(list.children)) {
+        if (li.localName !== "li") continue;
+        const link = Array.from(li.children).find((c) => c.localName === "a") ?? li.querySelector(":scope > span > a, :scope > div > a");
+        const href = link?.getAttribute("href")?.trim();
+        const label = link?.textContent?.replace(/\s+/g, " ").trim();
+        if (href && label) rawEntries.push({ href, label, depth });
+        for (const sub of Array.from(li.children)) {
+          if (sub.localName === "ol" || sub.localName === "ul") walkList(sub, depth + 1);
+        }
+      }
+    };
+    const rootList = nav && Array.from(nav.children).find((c) => c.localName === "ol" || c.localName === "ul");
+    if (rootList) walkList(rootList, 0);
+    else if (nav) {
+      for (const a of Array.from(nav.querySelectorAll("a"))) {
+        const href = a.getAttribute("href")?.trim();
+        const label = a.textContent?.replace(/\s+/g, " ").trim();
+        if (href && label) rawEntries.push({ href, label, depth: 0 });
+      }
+    }
+  }
 
   const claimed = new Set<string>();
   const result: TocItem[] = [];
-  for (const link of links) {
-    const href = ncx ? childByLocalName(link, "content")?.getAttribute("src") : link.getAttribute("href");
-    const label = (ncx ? link.getElementsByTagNameNS("*", "text")[0] : link)?.textContent?.trim();
-    if (!href || !label) continue;
-    const path = stripFragment(resolvePath(navItem.href, href));
+  for (const raw of rawEntries) {
+    const resolved = resolvePath(navItem.href, raw.href);
+    const [rawPath, rawFragment = ""] = resolved.split("#", 2);
+    const path = stripFragment(rawPath);
+    let fragment = rawFragment.trim();
+    if (fragment) try { fragment = decodeURIComponent(fragment); } catch {}
     const chapterId = spine.get(path);
-    if (!chapterId || claimed.has(path)) continue;
-    claimed.add(path);
-    result.push({ id: `${chapterId}-toc`, chapterId, label, order: result.length });
+    const dedupeKey = `${path}#${fragment}`;
+    if (!chapterId || claimed.has(dedupeKey)) continue;
+    claimed.add(dedupeKey);
+    result.push({
+      id: `${chapterId}-toc-${result.length}`,
+      chapterId,
+      label: raw.label,
+      order: result.length,
+      ...(fragment ? { fragment } : {}),
+      ...(raw.depth > 0 ? { depth: raw.depth } : {}),
+    });
   }
   return result;
 }
 
 function groupSpine(bookId: string, pkg: ParsedPackage): SpineGroup[] {
-  const titleById = new Map(pkg.tocItems.map((item) => [item.chapterId, item.label]));
-  const titleAt = (item: ManifestItem, i: number) => titleById.get(chapterIdFromHref(bookId, item.href, i));
-  const lastNamed = pkg.spine.reduce((last, item, i) => (titleAt(item, i) === undefined ? last : i), -1);
+  const titleById = new Map<string, string>();
+  for (const item of pkg.tocItems) {
+    if (!titleById.has(item.chapterId)) titleById.set(item.chapterId, item.label);
+  }
+  const titleAt = (entry: SpineEntry) => titleById.get(chapterIdFromHref(bookId, entry.item.href, entry.spineIndex));
+  const lastNamed = pkg.spine.reduce((last, entry, i) => (titleAt(entry) === undefined ? last : i), -1);
 
   const groups: SpineGroup[] = [];
-  pkg.spine.forEach((item, index) => {
-    const title = titleAt(item, index);
+  pkg.spine.forEach((entry, index) => {
+    const title = titleAt(entry);
     if (title !== undefined || index > lastNamed || !groups.length) {
-      groups.push({ lead: item, leadIndex: index, title: title ?? "", items: [item] });
+      groups.push({ lead: entry.item, leadIndex: entry.spineIndex, title: title ?? "", items: [entry.item] });
     } else {
-      groups[groups.length - 1].items.push(item);
+      groups[groups.length - 1].items.push(entry.item);
     }
   });
   return groups;
@@ -153,11 +220,18 @@ async function parseChapter(
   const styleChunks: string[] = [];
   const blocks: NormalizedBlock[] = [];
   let body: { className?: string; style?: string; dir?: string; lang?: string } | undefined;
+  let fallbackTitle = "";
 
   for (const item of group.items) {
     const entry = zip.file(item.href);
     if (!entry) continue;
     const doc = new DOMParser().parseFromString(await entry.async("text"), "application/xhtml+xml");
+    if (!group.title && !fallbackTitle) {
+      const heading = doc.body?.querySelector("h1, h2, h3")?.textContent?.replace(/\s+/g, " ").trim();
+      const docTitle = doc.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
+      const candidate = heading || (docTitle && !/\.(?:x?html?)$/i.test(docTitle) ? docTitle : "");
+      if (candidate) fallbackTitle = candidate.slice(0, 120);
+    }
     const styleText = await collectChapterStyles(zip, item.href, chapterId, doc, seenStyles, sheets);
     if (styleText) styleChunks.push(styleText);
     await sanitizeChapterDocument(doc, zip, item.href);
@@ -172,8 +246,11 @@ async function parseChapter(
   }
   if (!body) return undefined;
 
+  const hasText = blocks.some((b) => b.translatable && b.sourceText.trim());
+  const title = group.title || fallbackTitle || (order === 0 && !hasText ? "Cover" : `Chapter ${order + 1}`);
+
   return {
-    id: chapterStorageId(bookId, chapterId), bookId, chapterId, href: group.lead.href, title: group.title, order,
+    id: chapterStorageId(bookId, chapterId), bookId, chapterId, href: group.lead.href, title, order,
     styleText: styleChunks.join("\n"),
     bodyClassName: body.className, bodyStyle: body.style, bodyDir: body.dir,
     bodyLang: body.lang?.toLowerCase().startsWith("ja") ? body.lang : blocks.some((b) => KANA.test(b.sourceText)) ? "ja" : body.lang,

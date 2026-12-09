@@ -7,7 +7,7 @@ export type TermOrigin = "manual" | "selection";
 export type TranslationBatchPhase = "translate" | "improve";
 export type TranslationRunMode = "resume" | "retryFailed" | "retranslate";
 
-export interface TocItem { id: string; label: string; chapterId: string; order: number; }
+export interface TocItem { id: string; label: string; chapterId: string; order: number; fragment?: string; depth?: number; }
 export interface TranslationKey { bookId: string; chapterId: string; targetLanguage: string; }
 export interface TranslationBlockInput { blockId: string; kind: BlockKind; sourceText: string; }
 export interface TranslationBatchResult { blockId: string; translatedText: string; }

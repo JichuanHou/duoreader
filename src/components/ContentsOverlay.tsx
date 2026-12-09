@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChapterRecord } from "../app/types";
+import type { ChapterRecord, TocItem } from "../app/types";
 import { Icon } from "./Icon";
 
 export interface ChapterTranslationState {
@@ -8,27 +8,75 @@ export interface ChapterTranslationState {
   complete: boolean;
 }
 
+interface ContentsRow {
+  key: string;
+  chapterId: string;
+  fragment?: string;
+  label: string;
+  depth: number;
+  order: number;
+  showState: boolean;
+}
+
 export function ContentsOverlay({
-  chapters, currentChapterId, chapterStates = {}, onSelect, onClose,
+  chapters, toc, currentChapterId, chapterStates = {}, onSelect, onClose,
 }: {
   chapters: ChapterRecord[];
+  toc?: TocItem[];
   currentChapterId?: string;
   chapterStates?: Record<string, ChapterTranslationState>;
-  onSelect: (chapterId: string) => void;
+  onSelect: (chapterId: string, fragment?: string) => void;
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
-  const named = useMemo(() => chapters.filter(c => !!c.title), [chapters]);
+  const rows = useMemo<ContentsRow[]>(() => {
+    const byId = new Map(chapters.map(c => [c.chapterId, c]));
+    const tocEntries = (toc ?? []).filter(item => byId.has(item.chapterId));
+    if (!tocEntries.length) {
+      return chapters.map(c => ({
+        key: c.id, chapterId: c.chapterId, label: c.title || `Chapter ${c.order + 1}`,
+        depth: 0, order: c.order, showState: true,
+      }));
+    }
+    const coveredChapters = new Set(tocEntries.map(item => item.chapterId));
+    const seenPrimary = new Set<string>();
+    const list: ContentsRow[] = [];
+    const tocByChapter = new Map<string, TocItem[]>();
+    for (const item of tocEntries) {
+      const bucket = tocByChapter.get(item.chapterId) ?? [];
+      bucket.push(item);
+      tocByChapter.set(item.chapterId, bucket);
+    }
+    for (const ch of chapters) {
+      if (!coveredChapters.has(ch.chapterId)) {
+        list.push({
+          key: ch.id, chapterId: ch.chapterId, label: ch.title || `Chapter ${ch.order + 1}`,
+          depth: 0, order: ch.order, showState: true,
+        });
+        continue;
+      }
+      for (const item of tocByChapter.get(ch.chapterId) ?? []) {
+        const primary = !seenPrimary.has(ch.chapterId);
+        seenPrimary.add(ch.chapterId);
+        list.push({
+          key: item.id, chapterId: ch.chapterId, fragment: item.fragment,
+          label: item.label, depth: Math.min(item.depth ?? 0, 3), order: ch.order, showState: primary,
+        });
+      }
+    }
+    return list;
+  }, [chapters, toc]);
+
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return !needle ? named : named.filter(c => c.title.toLowerCase().includes(needle) || String(c.order + 1).startsWith(needle));
-  }, [named, filter]);
+    return !needle ? rows : rows.filter(r => r.label.toLowerCase().includes(needle) || String(r.order + 1).startsWith(needle));
+  }, [rows, filter]);
 
-  const [cursor, setCursor] = useState(() => Math.max(0, named.findIndex(c => c.chapterId === currentChapterId)));
-  const translatedCount = named.filter(c => chapterStates[c.chapterId]?.complete).length;
+  const [cursor, setCursor] = useState(() => Math.max(0, rows.findIndex(r => r.chapterId === currentChapterId && r.showState)));
+  const translatedCount = chapters.filter(c => chapterStates[c.chapterId]?.complete).length;
 
   useEffect(() => { inputRef.current?.focus(); }, []);
   useEffect(() => { activeRef.current?.scrollIntoView({ block: "nearest" }); }, [cursor]);
@@ -41,7 +89,7 @@ export function ContentsOverlay({
         setCursor(cur => visible.length ? Math.min(visible.length - 1, Math.max(0, cur + (e.key === "ArrowDown" ? 1 : -1))) : 0);
       } else if (e.key === "Enter" && visible[cursor]) {
         e.preventDefault();
-        onSelect(visible[cursor].chapterId);
+        onSelect(visible[cursor].chapterId, visible[cursor].fragment);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -55,7 +103,7 @@ export function ContentsOverlay({
           <div className="contents-head-title">
             <h4>Contents</h4>
             <span className="fig muted">
-              {named.length} chapter{named.length === 1 ? "" : "s"}
+              {chapters.length} chapter{chapters.length === 1 ? "" : "s"}
               {translatedCount ? ` · ${translatedCount} translated` : ""}
             </span>
           </div>
@@ -68,26 +116,24 @@ export function ContentsOverlay({
           </div>
         </div>
         <nav className="contents-list">
-          {visible.map((chapter, index) => {
-            const state = chapterStates[chapter.chapterId];
-            const label = !state?.completedBlocks ? "—" : state.complete ? "Translated" : `${state.completedBlocks}/${state.totalBlocks}`;
+          {visible.map((row, index) => {
+            const state = row.showState ? chapterStates[row.chapterId] : undefined;
+            const label = !row.showState ? "" : !state?.completedBlocks ? "—" : state.complete ? "Translated" : `${state.completedBlocks}/${state.totalBlocks}`;
+            const isCurrent = row.chapterId === currentChapterId && row.showState;
             return (
               <button
-                className={`toc-item${chapter.chapterId === currentChapterId ? " current" : ""}${index === cursor ? " cursor" : ""}`}
-                key={chapter.id} ref={index === cursor ? activeRef : undefined}
-                onMouseMove={() => setCursor(index)} onClick={() => onSelect(chapter.chapterId)}
+                className={`toc-item${isCurrent ? " current" : ""}${index === cursor ? " cursor" : ""}${row.depth > 0 ? " nested" : ""}`}
+                style={row.depth > 0 ? { paddingLeft: `${26 + row.depth * 18}px` } : undefined}
+                key={row.key} ref={index === cursor ? activeRef : undefined}
+                onMouseMove={() => setCursor(index)} onClick={() => onSelect(row.chapterId, row.fragment)}
               >
-                <span className="toc-number">{String(chapter.order + 1).padStart(2, "0")}</span>
-                <span className="toc-title">{chapter.title}</span>
+                <span className="toc-number">{row.showState ? String(row.order + 1).padStart(2, "0") : ""}</span>
+                <span className="toc-title">{row.label}</span>
                 <span className={`fig toc-state${state?.complete ? " translated" : ""}`}>{label}</span>
               </button>
             );
           })}
-          {!visible.length && (
-            <p className="terms-note muted">
-              {named.length ? "No chapter matches." : "This book carries no table of contents. Turn the page to read it."}
-            </p>
-          )}
+          {!visible.length && <p className="terms-note muted">No chapter matches.</p>}
         </nav>
         <div className="contents-foot">
           <span>↑ ↓ move · Enter open</span>

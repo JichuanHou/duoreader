@@ -222,6 +222,7 @@
 .toc-number { font-size: 14px; color: var(--faint); }
 .toc-item.current .toc-number { color: var(--accent); }
 .toc-title { font-family: var(--font-heading); font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-item.nested .toc-title { font-size: 14px; color: var(--muted); }
 .toc-state { font-size: 12px; text-align: right; color: var(--faint); }
 .toc-state.translated { color: var(--accent); }
 .contents-foot {

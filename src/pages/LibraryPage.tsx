@@ -5,6 +5,7 @@ import { useAsyncEffect } from "../app/useAsyncEffect";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
 import { RuleHeading } from "../components/RuleHeading";
+import { findOpeningChapter } from "../services/epub";
 
 interface ResumeState {
   book: BookRecord; chapterId: string; chapterTitle: string; chapterIndex: number; chapterCount: number;
@@ -38,10 +39,11 @@ export function LibraryPage() {
     if (!chapter) { if (!signal.aborted) setResume(null); return; }
 
     if (signal.aborted) return;
+    const opening = findOpeningChapter(chapters);
     setResume({
       book: latest.book, chapterId: chapter.chapterId, chapterTitle: chapter.title,
       chapterIndex: Math.max(0, index), chapterCount: chapters.length,
-      firstChapterId: chapters[0]?.chapterId, lastOpened: latest.record.updatedAt,
+      firstChapterId: opening?.chapterId ?? chapters[0]?.chapterId, lastOpened: latest.record.updatedAt,
     });
   }, [books, progressByBook]);
 
@@ -65,8 +67,9 @@ export function LibraryPage() {
       await libraryRepository.saveBook(book);
       await libraryRepository.replaceChapters(book.id, chapters);
       setError(null);
-      if (chapters[0]?.chapterId) {
-        navigate(`/reader/${book.id}/${encodeURIComponent(chapters[0].chapterId)}`);
+      const opening = findOpeningChapter(chapters);
+      if (opening?.chapterId) {
+        navigate(`/reader/${book.id}/${encodeURIComponent(opening.chapterId)}`);
         return;
       }
       await loadBooks();
@@ -76,7 +79,11 @@ export function LibraryPage() {
 
   const openBook = async (book: BookRecord) => {
     const progress = progressByBook[book.id] ?? (await progressRepository.getProgress(book.id));
-    const chapterId = progress?.chapterId ?? (await libraryRepository.getFirstChapter(book.id))?.chapterId ?? book.toc[0]?.chapterId;
+    let chapterId = progress?.chapterId;
+    if (!chapterId) {
+      const chapters = await libraryRepository.getChapters(book.id);
+      chapterId = findOpeningChapter(chapters)?.chapterId ?? book.toc[0]?.chapterId;
+    }
     if (chapterId) navigate(`/reader/${book.id}/${encodeURIComponent(chapterId)}`);
   };
 
@@ -174,7 +181,7 @@ export function LibraryPage() {
                       </td>
                       <td><span className="book-row-title" title={book.title}>{book.title}</span></td>
                       <td className="book-row-author">{book.author}</td>
-                      <td style={{ textAlign: "right" }}>{book.toc.length || "—"}</td>
+                      <td style={{ textAlign: "right" }}>{new Set(book.toc.map(t => t.chapterId)).size || "—"}</td>
                       <td>
                         {pos ? (
                           <div className="book-row-progress">
@@ -219,7 +226,12 @@ export function LibraryPage() {
 
 function tocPosition(book: BookRecord, chapterId: string | undefined) {
   if (!chapterId || !book.toc.length) return null;
-  const ordered = [...book.toc].sort((a, b) => a.order - b.order);
+  const seen = new Set<string>();
+  const ordered = [...book.toc].sort((a, b) => a.order - b.order).filter(item => {
+    if (seen.has(item.chapterId)) return false;
+    seen.add(item.chapterId);
+    return true;
+  });
   const index = ordered.findIndex(item => item.chapterId === chapterId);
   return index < 0 ? null : { label: ordered[index].label, percent: ((index + 1) / ordered.length) * 100 };
 }

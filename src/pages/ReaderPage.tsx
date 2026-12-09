@@ -14,7 +14,7 @@ import { ReaderAppearancePopover } from "../components/ReaderAppearancePopover";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
-import { PARSER_VERSION } from "../services/epub";
+import { findOpeningChapter, PARSER_VERSION } from "../services/epub";
 import {
   createTermEntry, detectGlossaryConflicts, detectTermContradictions, glossaryEntryId,
   guessTargetTermInContext, selectForChapter, type GlossaryConflict, type TermContradiction,
@@ -325,7 +325,15 @@ export function ReaderPage() {
     });
   }, [jobId, subscribedChapterId, translationOrchestrator]);
 
-  const navigateChapter = (id: string) => startTransition(() => { navigate(`/reader/${bookId}/${encodeURIComponent(id)}`); });
+  const navigateChapter = (id: string, fragment?: string) => {
+    if (fragment && id === currentChapter?.chapterId && scrollRef.current) {
+      const target = findFragment(scrollRef.current, fragment);
+      if (target) { positionReader(scrollRef.current, target, 0); return; }
+    }
+    startTransition(() => {
+      navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
+    });
+  };
   const chapterGlossary = (id: string) => glossaryRepository.listResolvedEntries(bookId, targetLanguage).then(e => selectForChapter(e, id));
   const readChapterTranslation = async (id: string) => {
     const key = { bookId, chapterId: id, targetLanguage };
@@ -771,8 +779,8 @@ export function ReaderPage() {
         )}
         {contentsOpen && (
           <ContentsOverlay
-            chapters={chapters} currentChapterId={currentChapter?.chapterId} chapterStates={chapterStates}
-            onSelect={id => { setContentsOpen(false); navigateChapter(id); }}
+            chapters={chapters} toc={book?.toc} currentChapterId={currentChapter?.chapterId} chapterStates={chapterStates}
+            onSelect={(id, fragment) => { setContentsOpen(false); navigateChapter(id, fragment); }}
             onClose={() => setContentsOpen(false)}
           />
         )}
@@ -809,9 +817,11 @@ async function persistProgress(
 }
 
 function collectDossierSample(chapters: ChapterRecord[]): string {
+  const opener = findOpeningChapter(chapters);
+  const startIdx = opener ? Math.max(0, chapters.findIndex(c => c.chapterId === opener.chapterId)) : 0;
   const parts: string[] = [];
   let chars = 0;
-  for (const chapter of chapters.slice(0, 6)) {
+  for (const chapter of chapters.slice(startIdx, startIdx + 6)) {
     const text = chapter.blocks.filter(b => b.translatable && b.sourceText.trim()).map(b => b.sourceText.trim()).join("\n");
     if (!text) continue;
     const header = chapter.title ? `## ${chapter.title}\n` : "";
