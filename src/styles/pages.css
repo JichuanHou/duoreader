@@ -110,12 +110,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 10px var(--reader-page-padding, 40px);
+  padding: 10px min(var(--reader-page-padding, 40px), 20vw);
   border-bottom: 1px solid var(--panel-border);
   font-size: 14px;
 }
-.reader-scroll { overflow: auto; min-height: 0; padding: 34px var(--reader-page-padding, 40px) 60px; }
-.reader-grid { position: relative; display: grid; gap: 36px; align-content: start; min-height: 100%; }
+.reader-scroll { overflow: auto; min-height: 0; padding: 34px min(var(--reader-page-padding, 40px), 20vw) 60px; }
+.reader-grid { position: relative; display: grid; gap: var(--reader-paragraph-gap, 28px); align-content: start; min-height: 100%; }
 .reader-grid::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 0.5px); width: 1px; background: var(--panel-border); }
 .reader-grid.mode-source-focus::before,
 .reader-grid.mode-target-focus::before { display: none; }

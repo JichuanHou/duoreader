@@ -49,7 +49,7 @@ export interface GlossaryEntry {
 
 export interface AppSettings {
   id: "global";
-  fontFamily: string; fontSize: number; lineHeight: number; pagePadding: number; theme: ThemeId;
+  fontFamily: string; fontSize: number; lineHeight: number; pagePadding: number; paragraphSpacing?: number; theme: ThemeId;
   readingMode?: ReadingMode;
   targetLanguage: string; baseUrl: string; apiKey: string; model: string; dossierModel?: string; prompt: string;
   refineTranslation?: boolean; updatedAt: string;
@@ -108,7 +108,7 @@ Output:
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
-  fontFamily: '"Lora", Georgia, serif', fontSize: 18, lineHeight: 1.75, pagePadding: 24, theme: "paper",
+  fontFamily: '"Lora", Georgia, serif', fontSize: 18, lineHeight: 1.75, pagePadding: 40, paragraphSpacing: 28, theme: "paper",
   readingMode: "bilingual",
   targetLanguage: "Chinese (Simplified)", baseUrl: "https://api.openai.com/v1", apiKey: "",
   model: "gpt-4.1-mini", dossierModel: "", prompt: DEFAULT_PROMPT, refineTranslation: true, updatedAt: new Date(0).toISOString(),

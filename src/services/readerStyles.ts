@@ -12,7 +12,8 @@ export function buildReaderTypographyOverrides(chapterScopeId: string): string {
   font-size: var(--pane-font-size, var(--reader-font-size, 18px)) !important;
   line-height: var(--pane-line-height, var(--reader-line-height, 1.72)) !important;
 }
-${scope} > :is(p, li, div, section, article, aside, blockquote, pre, table, figure),
-${scope} > * :not(img):not(svg):not(video):not(audio) { font-size: inherit !important; line-height: inherit !important; }
+${scope} > :is(p, li, div, section, article, aside, blockquote, table, figure),
+${scope} > * :not(img):not(svg):not(video):not(audio):not(pre):not(code):not(kbd):not(samp) { font-family: inherit !important; font-size: inherit !important; line-height: inherit !important; }
+${scope} > pre { font-size: inherit !important; line-height: inherit !important; }
 ${headings}`;
 }

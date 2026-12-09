@@ -10,6 +10,7 @@
   --font-ui: "Lora", Georgia, serif;
   --font-ui-weight: 600;
   --font-cjk: "Lora", "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+  --font-cjk-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "Songti SC", sans-serif;
   --font-jp: "Lora", "Hiragino Mincho ProN", "YuMincho", "Yu Mincho", "Noto Serif JP", "Source Han Serif JP", serif;
   --page-bg: #f5f0e6;
   --panel-strong: #fbf7ee;

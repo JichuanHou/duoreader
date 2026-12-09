@@ -31,7 +31,8 @@ const MODES: { value: ReadingMode; label: string }[] = [
 const RANGES = [
   { field: "fontSize", label: "Size", min: 14, max: 28, step: 1 },
   { field: "lineHeight", label: "Leading", min: 1.3, max: 2.2, step: 0.05 },
-  { field: "pagePadding", label: "Margins", min: 8, max: 56, step: 2 },
+  { field: "paragraphSpacing", label: "Paragraphs", min: 8, max: 56, step: 2 },
+  { field: "pagePadding", label: "Margins", min: 16, max: 200, step: 8 },
 ] as const;
 
 interface ReaderAppearancePopoverProps {
@@ -88,7 +89,7 @@ export function ReaderAppearancePopover({ settings, onChange, onClose }: ReaderA
         </select>
       </div>
       {RANGES.map(({ field, label, min, max, step }) => {
-        const val = settings[field];
+        const val = settings[field] ?? DEFAULT_SETTINGS[field] ?? min;
         const pct = Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100));
         return (
           <div className="appearance-row" key={field}>

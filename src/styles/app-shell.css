@@ -175,7 +175,7 @@
 .source-pane .reader-block-html:lang(zh) { --pane-font-family: var(--font-cjk); }
 
 .target-pane {
-  --pane-font-family: var(--font-cjk);
+  --pane-font-family: var(--reader-cjk-font-family, var(--font-cjk));
   --pane-font-size: calc(var(--reader-font-size, 18px) - 1px);
   --pane-line-height: calc(var(--reader-line-height, 1.72) + 0.18);
   position: relative;

@@ -287,11 +287,14 @@ export function buildTranslatedHtmlWithSentences(input: {
 }
 
 export function applyTheme(settings: AppSettings): void {
+  const isSans = /\bsans-serif\s*$/i.test(settings.fontFamily);
   document.body.dataset.theme = settings.theme;
   document.body.style.setProperty("--reader-font-size", `${settings.fontSize}px`);
   document.body.style.setProperty("--reader-font-family", settings.fontFamily);
+  document.body.style.setProperty("--reader-cjk-font-family", isSans ? "var(--font-cjk-sans)" : "var(--font-cjk)");
   document.body.style.setProperty("--reader-line-height", String(settings.lineHeight));
   document.body.style.setProperty("--reader-page-padding", `${settings.pagePadding}px`);
+  document.body.style.setProperty("--reader-paragraph-gap", `${settings.paragraphSpacing ?? 28}px`);
 }
 
 export const chapterStorageId = (bookId: string, chapterId: string): string => `${bookId}::${chapterId}`;
