@@ -101,6 +101,7 @@ export function ReaderPage() {
   const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
   const [pageIndex, setPageIndex] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const measuredPagesRef = useRef<Map<string, number>>(new Map());
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
@@ -146,6 +147,28 @@ export function ReaderPage() {
   const colGap = isTwoUp ? 64 : 48;
   const colWidth = stageBox.width > 0 ? (isTwoUp ? (stageBox.width - colGap) / 2 : stageBox.width) : 640;
   const stepWidth = stageBox.width > 0 ? stageBox.width + colGap : 1;
+  const chapterWeights = useMemo(
+    () => chapters.map(c => c.blocks.filter(b => b.translatable).reduce((sum, b) => sum + b.sourceText.trim().length, 0)),
+    [chapters],
+  );
+  const bookProgress = useMemo(() => {
+    const linesPerCol = Math.max(6, Math.floor((stageBox.height || 640) / (settings.fontSize * settings.lineHeight)));
+    const charsPerLine = Math.max(18, Math.floor(colWidth / (settings.fontSize * 0.54)));
+    const density = readingMode === "interleaved" ? 0.44 : 0.78;
+    const charsPerSpread = Math.max(300, linesPerCol * charsPerLine * (isTwoUp ? 2 : 1) * density);
+    let before = 0;
+    let total = 0;
+    chapters.forEach((c, idx) => {
+      const count = idx === currentIndex
+        ? totalPages
+        : measuredPagesRef.current.get(c.chapterId) ?? Math.max(1, Math.round(chapterWeights[idx] / charsPerSpread));
+      if (idx < currentIndex) before += count;
+      total += count;
+    });
+    const current = Math.min(total, before + pageIndex + 1);
+    const percent = Math.round((current / Math.max(1, total)) * 100);
+    return { current, total: Math.max(1, total), percent };
+  }, [chapters, chapterWeights, currentIndex, totalPages, pageIndex, stageBox.height, colWidth, isTwoUp, settings.fontSize, settings.lineHeight, readingMode]);
 
   useAsyncEffect(async signal => {
     const value = await sha256Hex(prompt);
@@ -239,11 +262,16 @@ export function ReaderPage() {
     return () => ro.disconnect();
   }, [isPaged, sidebarOpen, currentChapter]);
 
+  useEffect(() => {
+    measuredPagesRef.current.clear();
+  }, [stageBox.width, stageBox.height, settings.fontSize, settings.lineHeight, settings.paragraphSpacing, settings.fontFamily, readingMode]);
+
   useLayoutEffect(() => {
     if (!isPaged || !currentChapter || !stageBox.width || !stageBox.height) return;
     const stage = pagedStageRef.current;
     if (!stage) return;
     const pages = Math.max(1, Math.ceil((stage.scrollWidth + colGap - 1) / stepWidth));
+    measuredPagesRef.current.set(currentChapter.chapterId, pages);
     setTotalPages(pages);
 
     const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
@@ -912,7 +940,7 @@ export function ReaderPage() {
               </button>
               <div className="reader-paged-footer">
                 <span className="reader-paged-chapter">{currentChapter?.title}</span>
-                <span className="fig">{pageIndex + 1} / {totalPages}</span>
+                <span className="fig">{bookProgress.current} / {bookProgress.total} · {bookProgress.percent}%</span>
               </div>
             </div>
           ) : (
