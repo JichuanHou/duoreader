@@ -105,7 +105,7 @@
 .reader-notice { display: grid; justify-items: start; gap: 14px; padding: 40px; color: var(--muted); }
 .reader-page { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); height: 100vh; }
 .reader-page.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
-.reader-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.reader-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .reader-inline-status {
   display: flex;
   flex-wrap: wrap;
@@ -115,7 +115,7 @@
   border-bottom: 1px solid var(--panel-border);
   font-size: 14px;
 }
-.reader-scroll { overflow: auto; min-height: 0; padding: 84px min(var(--reader-page-padding, 40px), 20vw) 60px; }
+.reader-scroll { flex: 1; overflow: auto; min-height: 0; padding: 84px min(var(--reader-page-padding, 40px), 20vw) 60px; }
 .reader-grid { position: relative; display: grid; gap: var(--reader-paragraph-gap, 28px); align-content: start; min-height: 100%; }
 .reader-grid::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 0.5px); width: 1px; background: var(--panel-border); }
 .reader-grid.paged {
@@ -127,9 +127,9 @@
 
 .reader-paged-viewport {
   position: relative;
+  flex: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
   min-height: 0;
   padding: 68px max(48px, min(var(--reader-page-padding, 40px), 16vw)) 16px;
   overflow: hidden;
