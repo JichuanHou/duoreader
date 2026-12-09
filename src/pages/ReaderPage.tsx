@@ -75,7 +75,11 @@ export function ReaderPage() {
   const dossierAbortRef = useRef<AbortController | null>(null);
   const [book, setBook] = useState<BookRecord | null>(null);
   const [chapters, setChapters] = useState<ChapterRecord[]>([]);
-  const [currentChapter, setCurrentChapter] = useState<ChapterRecord | null>(null);
+  const currentChapter = useMemo(
+    () => (chapters.length ? (chapters.find(c => c.chapterId === chapterId) ?? chapters[0]) : null),
+    [chapters, chapterId],
+  );
+  openChapterIdRef.current = currentChapter?.chapterId;
   const [segmentsByBlockId, setSegmentsByBlockId] = useState<Record<string, TranslationSegmentRecord>>({});
   const [job, setJob] = useState<TranslationProgressSnapshot | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
@@ -182,7 +186,7 @@ export function ReaderPage() {
       const [nextBook, nextChapters] = await Promise.all([libraryRepository.getBook(bookId), libraryRepository.getChapters(bookId)]);
       if (signal.aborted) return;
       if (!nextBook || !nextChapters.length) {
-        setError("Book not found."); setBook(null); setChapters([]); setCurrentChapter(null); return;
+        setError("Book not found."); setBook(null); setChapters([]); return;
       }
       if (nextChapters.some(c => (c.parserVersion ?? 0) < PARSER_VERSION || c.blocks.some(b => !b.tagName))) {
         const reparsed = await epubIngestService.ingest(new File([nextBook.fileBlob], nextBook.fileName, { type: "application/epub+zip" }));
@@ -202,20 +206,12 @@ export function ReaderPage() {
   }, [bookId, targetLanguage]);
 
   useEffect(() => {
-    if (!chapters.length) return;
-    const desired = chapters.find(c => c.chapterId === chapterId) ?? chapters[0];
-    openChapterIdRef.current = desired.chapterId;
-    const cached = chapterCacheRef.current.get(translationKey({ bookId, chapterId: desired.chapterId, targetLanguage }));
-    setCurrentChapter(desired); setNoteDraft(null); setTermDraft(null);
-    if (cached) {
-      setSegmentsByBlockId(cached.segments);
-      setJob(cached.job);
-      if (chapterEntryRef.current !== "restore") {
-        setRestoreTarget({ chapterId: desired.chapterId, progress: null });
-      }
+    if (!currentChapter) return;
+    setNoteDraft(null); setTermDraft(null);
+    if (currentChapter.chapterId !== chapterId) {
+      navigate(`/reader/${bookId}/${encodeURIComponent(currentChapter.chapterId)}`, { replace: true });
     }
-    if (desired.chapterId !== chapterId) navigate(`/reader/${bookId}/${encodeURIComponent(desired.chapterId)}`, { replace: true });
-  }, [bookId, chapterId, chapters, navigate, targetLanguage]);
+  }, [bookId, chapterId, currentChapter, navigate]);
 
   useAsyncEffect(async signal => {
     if (!bookId) { setBookTerms([]); return; }
@@ -226,16 +222,26 @@ export function ReaderPage() {
   useAsyncEffect(async signal => {
     if (!currentChapter) { setSegmentsByBlockId({}); setJob(null); return; }
     const cacheKey = translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage });
-    const hadCache = chapterCacheRef.current.has(cacheKey);
-    if (!hadCache) setChapterLoading(true);
+    const cached = chapterCacheRef.current.get(cacheKey);
+    if (!cached) setChapterLoading(true);
     try {
       const [progress, translation] = await Promise.all([
         progressRepository.getProgress(bookId), readChapterTranslation(currentChapter.chapterId),
       ]);
       if (signal.aborted) return;
+      const unchanged = cached
+        && segmentsEqual(cached.segments, translation.segments)
+        && cached.job?.status === translation.job?.status
+        && cached.job?.completedBlocks === translation.job?.completedBlocks;
       chapterCacheRef.current.set(cacheKey, translation);
-      setRestoreTarget({ chapterId: currentChapter.chapterId, progress: progress?.chapterId === currentChapter.chapterId ? progress : null });
-      setSegmentsByBlockId(translation.segments); setJob(translation.job); setError(null);
+      if (!unchanged) {
+        setSegmentsByBlockId(translation.segments);
+        setJob(translation.job);
+      }
+      if (!cached || chapterEntryRef.current === "restore") {
+        setRestoreTarget({ chapterId: currentChapter.chapterId, progress: progress?.chapterId === currentChapter.chapterId ? progress : null });
+      }
+      setError(null);
     } catch (err) { if (!signal.aborted) setError(err instanceof Error ? err.message : "Failed to load chapter."); }
     finally { if (!signal.aborted) setChapterLoading(false); }
   }, [bookId, currentChapter, progressRepository, targetLanguage, translationRepository]);
@@ -287,7 +293,7 @@ export function ReaderPage() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isPaged, sidebarOpen, currentChapter]);
+  }, [isPaged, sidebarOpen]);
 
   useEffect(() => {
     measuredPagesRef.current.clear();
@@ -511,9 +517,13 @@ export function ReaderPage() {
       }
     }
     if (chapterEntryRef.current === "restore" && !fragment) chapterEntryRef.current = "start";
-    startTransition(() => {
-      navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
-    });
+    const cached = chapterCacheRef.current.get(translationKey({ bookId, chapterId: id, targetLanguage }));
+    if (cached) {
+      setSegmentsByBlockId(cached.segments);
+      setJob(cached.job);
+      setRestoreTarget({ chapterId: id, progress: null });
+    }
+    navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
   };
   const chapterGlossary = (id: string) => glossaryRepository.listResolvedEntries(bookId, targetLanguage).then(e => selectForChapter(e, id));
   const readChapterTranslation = async (id: string) => {
@@ -1033,6 +1043,19 @@ export function ReaderPage() {
       </div>
     </>
   );
+}
+
+function segmentsEqual(
+  a: Record<string, TranslationSegmentRecord>,
+  b: Record<string, TranslationSegmentRecord>,
+): boolean {
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  for (const k of keysA) {
+    const sa = a[k], sb = b[k];
+    if (!sb || sa.updatedAt !== sb.updatedAt || sa.translatedText !== sb.translatedText || sa.status !== sb.status) return false;
+  }
+  return true;
 }
 
 function pageOfElement(stage: HTMLElement, el: HTMLElement, stepWidth: number, totalPages: number): number {
