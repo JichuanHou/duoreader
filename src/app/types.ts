@@ -31,7 +31,7 @@ export interface BookDossier {
 export interface BookRecord {
   id: string; fileName: string; fileSize: number; fileBlob: Blob;
   title: string; author: string; language?: string; coverDataUrl?: string;
-  toc: TocItem[]; dossier?: BookDossier; createdAt: string; updatedAt: string;
+  toc: TocItem[]; dossier?: BookDossier; translationEnabled?: boolean; createdAt: string; updatedAt: string;
 }
 
 export interface ChapterRecord {

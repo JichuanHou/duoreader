@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import { useAsyncEffect } from "../app/useAsyncEffect";
 import type {
-  BookDossier, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord,
+  BookDossier, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord, ReadingMode,
   TranslationBatchPhase, TranslationJobRecord, TranslationProgressSnapshot,
   TranslationRunMode, TranslationSegmentRecord,
 } from "../app/types";
@@ -60,8 +60,7 @@ export function ReaderPage() {
     progressRepository, translationRepository, translationOrchestrator, epubIngestService,
   } = useAppContext();
   const { baseUrl, apiKey, model, targetLanguage, prompt } = settings;
-  const readingMode = settings.readingMode ?? "bilingual";
-  const isPaged = readingMode !== "bilingual";
+  const preferredReadingMode = settings.readingMode ?? "bilingual";
   const connection = { baseUrl, apiKey, model, targetLanguage };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +140,9 @@ export function ReaderPage() {
   const segments = Object.values(segmentsByBlockId);
   const failedCount = segments.filter(s => s.status === "failed").length;
   const translatedCount = segments.filter(s => s.status === "completed" && !!s.translatedText).length;
+  const translationEnabled = book?.translationEnabled === true;
+  const readingMode: ReadingMode = !translationEnabled && translatedCount === 0 ? "source-focus" : preferredReadingMode;
+  const isPaged = readingMode !== "bilingual";
   const totalBlocks = currentChapter?.blocks.filter(b => b.translatable && b.sourceText.trim()).length ?? 0;
   const translationStopping = !!currentChapter && stoppingChapterIds.has(currentChapter.chapterId);
   const translationBusy = dossierBusy || job?.status === "running" || (!!currentChapter && runningChapterIds.has(currentChapter.chapterId)) || translationStopping;
@@ -512,9 +514,9 @@ export function ReaderPage() {
 
   useEffect(() => {
     if (bootLoading || chapterLoading || !currentChapter || !book || !jobId) return;
-    if (!apiKey || !baseUrl || !model || stoppedChaptersRef.current.has(jobId)) return;
+    if (!translationEnabled || !apiKey || !baseUrl || !model || stoppedChaptersRef.current.has(jobId)) return;
     void blockActionsRef.current.ensureLookahead();
-  }, [bootLoading, chapterLoading, currentChapter, book, jobId, apiKey, baseUrl, model, restoreTarget, lookaheadTick]);
+  }, [bootLoading, chapterLoading, currentChapter, book, jobId, translationEnabled, apiKey, baseUrl, model, restoreTarget, lookaheadTick]);
 
   useEffect(() => {
     if (!overflowOpen) return;
@@ -627,8 +629,25 @@ export function ReaderPage() {
     return task;
   }
 
+  async function setBookTranslationEnabled(enabled: boolean) {
+    if (!book) return;
+    if (enabled && !hasCredentials("translating")) return;
+    const updated: BookRecord = { ...book, translationEnabled: enabled, updatedAt: new Date().toISOString() };
+    await libraryRepository.saveBook(updated);
+    setBook(updated);
+    if (enabled) {
+      if (jobId) stoppedChaptersRef.current.delete(jobId);
+      if (preferredReadingMode === "source-focus") {
+        void saveSettings({ ...settings, readingMode: "interleaved" });
+      }
+      setLookaheadTick(t => t + 1);
+    } else if (translationBusy) {
+      await stopTranslation();
+    }
+  }
+
   async function ensureLookahead() {
-    if (!book || !currentChapter || !apiKey || !baseUrl || !model || lookaheadRunningRef.current) return;
+    if (!book || !book.translationEnabled || !currentChapter || !apiKey || !baseUrl || !model || lookaheadRunningRef.current) return;
     if (stoppedChaptersRef.current.has(jobId) || translationOrchestrator.getActiveJob(jobId)) return;
     lookaheadRunningRef.current = true;
     try {
@@ -967,6 +986,15 @@ export function ReaderPage() {
           </div>
           <div className="reader-bar-right">
             {activeStatus && <span className="fig reader-status-figure" aria-live="polite">{activeStatus}</span>}
+            {book && !translationEnabled && (
+              <button
+                className="button secondary compact" type="button"
+                onClick={() => void setBookTranslationEnabled(true)}
+                title="Enable translation for this book"
+              >
+                Translate
+              </button>
+            )}
             <div className="reader-overflow reader-appearance-wrap">
               <button
                 className={appearanceOpen ? "button secondary compact aa-toggle active" : "button secondary compact aa-toggle"}
@@ -992,9 +1020,12 @@ export function ReaderPage() {
               {overflowOpen && (
                 <div className="reader-overflow-menu" role="menu">
                   {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
+                  {translationEnabled
+                    ? menuItem("Pause translation", false, () => void setBookTranslationEnabled(false))
+                    : menuItem("Enable translation", false, () => void setBookTranslationEnabled(true))}
                   {translationBusy
                     ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
-                    : translatedCount < totalBlocks
+                    : translationEnabled && translatedCount < totalBlocks
                       ? menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
                       : null}
                   {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
