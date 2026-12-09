@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { GlossaryEntry, TermStatus } from "../app/types";
+import type { BookDossier, GlossaryEntry, TermStatus } from "../app/types";
 import { termStatus, type GlossaryConflict, type TermContradiction } from "../services/glossary";
 import { Icon } from "./Icon";
 
 interface TermsPanelProps {
   terms: GlossaryEntry[];
+  dossier?: BookDossier;
+  dossierBusy?: boolean;
   conflicts: GlossaryConflict[];
   contradictions: TermContradiction[];
   fixingTerm?: string;
   onRetarget: (entry: GlossaryEntry, targetTerm: string) => void;
+  onPinDossierTerm: (sourceTerm: string, targetTerm: string) => void;
   onSetStatus: (entry: GlossaryEntry, status: TermStatus) => void;
   onFixConflict: (conflict: GlossaryConflict) => void;
   onResolveContradiction: (contradiction: TermContradiction, targetTerm: string) => void;
@@ -16,8 +19,8 @@ interface TermsPanelProps {
 }
 
 export function TermsPanel({
-  terms, conflicts, contradictions, fixingTerm,
-  onRetarget, onSetStatus, onFixConflict, onResolveContradiction, onClose,
+  terms, dossier, dossierBusy, conflicts, contradictions, fixingTerm,
+  onRetarget, onPinDossierTerm, onSetStatus, onFixConflict, onResolveContradiction, onClose,
 }: TermsPanelProps) {
   const [filter, setFilter] = useState("");
   const [showDismissed, setShowDismissed] = useState(false);
@@ -35,18 +38,25 @@ export function TermsPanel({
     .sort((a, b) => a.sourceTerm.localeCompare(b.sourceTerm));
   const dismissed = terms.filter(e => termStatus(e) === "dismissed");
   const liveContradictions = contradictions.filter(item => !ignored.includes(`contradiction:${item.word}`));
+  const overriddenSources = new Set(terms.map(e => e.sourceTerm.trim().toLowerCase()));
+  const dossierTerms = (dossier?.terms ?? []).filter(t => !overriddenSources.has(t.source.trim().toLowerCase()));
 
   const needle = filter.trim().toLowerCase();
   const matches = (e: GlossaryEntry) => !needle || [e.sourceTerm, e.targetTerm, ...(e.aliases ?? [])].some(v => v.toLowerCase().includes(needle));
+  const matchesDossier = (t: { source: string; target: string }) =>
+    !needle || t.source.toLowerCase().includes(needle) || t.target.toLowerCase().includes(needle);
   const needsCount = conflictRows.length + liveContradictions.length;
   const visibleConflicts = conflictRows.filter(r => matches(r.entry));
   const visibleContradictions = liveContradictions.filter(item => !needle || item.word.includes(needle) || item.entries.some(matches));
   const visiblePinned = pinnedRows.filter(matches);
   const visibleDismissed = dismissed.filter(matches);
+  const visibleDossierTerms = dossierTerms.filter(matchesDossier);
+  const totalTermCount = terms.length + dossierTerms.length;
 
-  const sectionHead = (label: string, count: number, accent = false) => (
+  const sectionHead = (label: string, count?: number, accent = false) => (
     <div className={accent ? "terms-section-head accent" : "terms-section-head"}>
-      <h6>{label}</h6><span className="rule" /><span className="fig terms-section-count">{String(count).padStart(2, "0")}</span>
+      <h6>{label}</h6><span className="rule" />
+      {count !== undefined && <span className="fig terms-section-count">{String(count).padStart(2, "0")}</span>}
     </div>
   );
 
@@ -68,7 +78,7 @@ export function TermsPanel({
             <Icon name="x" size={15} />
           </button>
         </div>
-        {terms.length > 6 && (
+        {totalTermCount > 6 && (
           <div className="search-field">
             <Icon name="search" size={14} />
             <input className="input" type="search" value={filter} placeholder="Search terms" aria-label="Search terms"
@@ -76,6 +86,8 @@ export function TermsPanel({
           </div>
         )}
       </div>
+
+      {dossierBusy && <p className="terms-note muted">Analyzing book dossier…</p>}
 
       {(visibleConflicts.length > 0 || visibleContradictions.length > 0) && (
         <section className="terms-section">
@@ -85,7 +97,8 @@ export function TermsPanel({
             return (
               <div className="term-call" key={entry.id}>
                 <div className="term-call-head"><span className="term-call-source">{entry.sourceTerm}</span><span className="term-call-kind">Conflict</span></div>
-                <TermTargetInput entry={entry} onRetarget={onRetarget} className="term-target underline" />
+                <TermTargetInput id={entry.id} sourceTerm={entry.sourceTerm} value={entry.targetTerm}
+                  onCommit={next => onRetarget(entry, next)} className="term-target underline" />
                 <p className="term-call-note">
                   {conflict.mismatchedCount} paragraph{conflict.mismatchedCount === 1 ? "" : "s"} used{" "}
                   <span className="term-call-observed">{conflict.observedTerms.length ? conflict.observedTerms.join("、") : "another rendering"}</span>.
@@ -131,7 +144,8 @@ export function TermsPanel({
           {visiblePinned.map(entry => (
             <div className="term-agreed" key={entry.id}>
               <span className="term-agreed-source" title={entry.note}>{entry.sourceTerm}</span>
-              <TermTargetInput entry={entry} onRetarget={onRetarget} className="term-target agreed" />
+              <TermTargetInput id={entry.id} sourceTerm={entry.sourceTerm} value={entry.targetTerm}
+                onCommit={next => onRetarget(entry, next)} className="term-target agreed" />
               {statusBtn("Dismiss", entry)}
             </div>
           ))}
@@ -150,39 +164,58 @@ export function TermsPanel({
         </section>
       )}
 
-      {!visibleConflicts.length && !visibleContradictions.length && !visiblePinned.length && (
+      {dossier && (
+        <section className="terms-section">
+          {sectionHead("Book dossier", visibleDossierTerms.length)}
+          {!needle && dossier.voice && <p className="dossier-voice">{dossier.voice}</p>}
+          {visibleDossierTerms.map(t => (
+            <div className="term-agreed term-dossier" key={t.source}>
+              <span className="term-agreed-source">{t.source}</span>
+              <TermTargetInput id={`dossier:${t.source}`} sourceTerm={t.source} value={t.target}
+                onCommit={next => onPinDossierTerm(t.source, next)} className="term-target agreed" />
+            </div>
+          ))}
+          {!needle && dossier.rules.length > 0 && (
+            <ul className="dossier-rules">
+              {dossier.rules.map(rule => <li key={rule}>{rule}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {!dossier && !dossierBusy && !visibleConflicts.length && !visibleContradictions.length && !visiblePinned.length && (
         <p className="terms-note muted">
           {needle
             ? `No term matches “${filter.trim()}”.`
-            : "Book terminology is managed automatically by the book dossier. Select any word in the source text to override its translation."}
+            : "No dossier yet. It is generated automatically when translation starts, or via Rebuild book dossier in the menu."}
         </p>
       )}
 
       <div className="terms-rail-foot">
-        <p className="muted">Select any word in the source text to pin a custom translation.</p>
+        <p className="muted">Edit any dossier term to pin it, or select a word in the source text.</p>
       </div>
     </div>
   );
 }
 
-function TermTargetInput({ entry, onRetarget, className }: {
-  entry: GlossaryEntry; onRetarget: (entry: GlossaryEntry, targetTerm: string) => void; className: string;
+function TermTargetInput({ id, sourceTerm, value, onCommit, className }: {
+  id: string; sourceTerm: string; value: string; onCommit: (targetTerm: string) => void; className: string;
 }) {
-  const [draft, setDraft] = useState(entry.targetTerm);
-  const committedRef = useRef(entry.targetTerm);
+  const [draft, setDraft] = useState(value);
+  const committedRef = useRef(value);
   const abandonRef = useRef(false);
-  useEffect(() => { setDraft(entry.targetTerm); committedRef.current = entry.targetTerm; }, [entry.id, entry.targetTerm]);
+  useEffect(() => { setDraft(value); committedRef.current = value; }, [id, value]);
 
   const commit = () => {
     if (abandonRef.current) { abandonRef.current = false; return setDraft(committedRef.current); }
     const next = draft.trim();
     if (!next || next === committedRef.current) return setDraft(committedRef.current);
     committedRef.current = next;
-    onRetarget(entry, next);
+    onCommit(next);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") { e.preventDefault(); commit(); e.currentTarget.blur(); }
     else if (e.key === "Escape") { abandonRef.current = true; setDraft(committedRef.current); e.currentTarget.blur(); }
   };
-  return <input className={className} value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={onKeyDown} aria-label={`Translation for ${entry.sourceTerm}`} />;
+  return <input className={className} value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={onKeyDown} aria-label={`Translation for ${sourceTerm}`} />;
 }

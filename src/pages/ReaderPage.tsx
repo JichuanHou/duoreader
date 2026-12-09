@@ -743,9 +743,15 @@ export function ReaderPage() {
 
         <aside id="reader-sidebar" className={sidebarOpen ? "terms-rail" : "terms-rail hidden"}>
           <TermsPanel
-            terms={chapterTerms} conflicts={glossaryConflicts} contradictions={termContradictions}
+            terms={chapterTerms}
+            dossier={book?.dossier?.targetLanguage === targetLanguage ? book.dossier : undefined}
+            dossierBusy={dossierBusy}
+            conflicts={glossaryConflicts} contradictions={termContradictions}
             fixingTerm={fixingTerm && fixingTerm.chapterId === currentChapter?.chapterId ? fixingTerm.sourceTerm : undefined}
             onRetarget={(entry, targetTerm) => void updateTerm({ ...entry, targetTerm, status: "confirmed" })}
+            onPinDossierTerm={(sourceTerm, targetTerm) => void updateTerm(createTermEntry({
+              sourceTerm, targetTerm, bookId, targetLanguage, status: "confirmed", origin: "manual", now: new Date().toISOString(),
+            }))}
             onSetStatus={(entry, status) => void updateTerm({ ...entry, status })}
             onFixConflict={fixConflict}
             onResolveContradiction={resolveContradiction}
