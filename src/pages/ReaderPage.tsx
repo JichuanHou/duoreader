@@ -10,6 +10,7 @@ import type {
 import { ContentsOverlay, type ChapterTranslationState } from "../components/ContentsOverlay";
 import { Icon } from "../components/Icon";
 import { NotePopover, type NoteDraft } from "../components/NotePopover";
+import { PagedChapterSlot } from "../components/PagedChapterSlot";
 import { ReaderAppearancePopover } from "../components/ReaderAppearancePopover";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
@@ -26,6 +27,9 @@ import { resolvePath, sha256Hex, stripFragment, translationKey } from "../servic
 import type { ReaderProgressRepository } from "../storage/repositories";
 
 const translationAdapter = new TranslationAdapter();
+const LOOKAHEAD_CHAR_BUDGET = 4800;
+const LOOKAHEAD_BLOCK_BUDGET = 36;
+const EMPTY_SEGMENTS: Record<string, TranslationSegmentRecord> = {};
 const PHASE_VERB: Record<TranslationBatchPhase, string> = { translate: "Translating", improve: "Refining" };
 const viewportOf = (el: HTMLElement) => getComputedStyle(el).overflowY === "visible" ? document.documentElement : el;
 const findFragment = (el: HTMLElement, id: string) => {
@@ -60,6 +64,7 @@ export function ReaderPage() {
   const connection = { baseUrl, apiKey, model, targetLanguage };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pagedDeckRef = useRef<HTMLDivElement | null>(null);
   const pagedStageRef = useRef<HTMLDivElement | null>(null);
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const restorePendingRef = useRef(true);
@@ -69,8 +74,7 @@ export function ReaderPage() {
   const chapterEntryRef = useRef<"restore" | "start" | "end">("restore");
   const wheelCooldownRef = useRef(0);
   const stoppedChaptersRef = useRef<Set<string>>(new Set());
-  const autoStartedChaptersRef = useRef<Set<string>>(new Set());
-  const pretranslatedChaptersRef = useRef<Set<string>>(new Set());
+  const lookaheadRunningRef = useRef(false);
   const dossierPromiseRef = useRef<Promise<BookDossier | undefined> | null>(null);
   const dossierAbortRef = useRef<AbortController | null>(null);
   const [book, setBook] = useState<BookRecord | null>(null);
@@ -105,6 +109,9 @@ export function ReaderPage() {
   const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
   const [pageIndex, setPageIndex] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [windowCenterId, setWindowCenterId] = useState<string | undefined>(undefined);
+  const [adjacentSegments, setAdjacentSegments] = useState<Record<string, Record<string, TranslationSegmentRecord>>>({});
+  const [lookaheadTick, setLookaheadTick] = useState(0);
   const measuredPagesRef = useRef<Map<string, number>>(new Map());
   const chapterCacheRef = useRef<Map<string, { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }>>(new Map());
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -201,8 +208,34 @@ export function ReaderPage() {
     finally { if (!signal.aborted) setBootLoading(false); }
   }, [bookId, epubIngestService, libraryRepository]);
 
+  const pagedSlots = useMemo(() => {
+    if (!isPaged || !currentChapter) return [];
+    const centerIdx = windowCenterId ? chapters.findIndex(c => c.chapterId === windowCenterId) : currentIndex;
+    const baseIdx = centerIdx >= 0 ? centerIdx : currentIndex;
+    const candidates = [chapters[baseIdx - 1], chapters[baseIdx], chapters[baseIdx + 1]].filter((c): c is ChapterRecord => !!c);
+    if (!candidates.some(c => c.chapterId === currentChapter.chapterId)) candidates.push(currentChapter);
+    return candidates.map(ch => ({
+      chapter: ch,
+      role: (ch.chapterId === currentChapter.chapterId ? "current" : ch.order < currentChapter.order ? "prev" : "next") as "prev" | "current" | "next",
+    }));
+  }, [isPaged, chapters, currentChapter, currentIndex, windowCenterId]);
+
+  useEffect(() => {
+    if (!isPaged || !currentChapter) return;
+    const centerIdx = windowCenterId ? chapters.findIndex(c => c.chapterId === windowCenterId) : -1;
+    const inMountedWindow = centerIdx >= 0 && Math.abs(centerIdx - currentIndex) <= 1;
+    if (!inMountedWindow) {
+      setWindowCenterId(currentChapter.chapterId);
+      return;
+    }
+    if (windowCenterId === currentChapter.chapterId) return;
+    const timer = window.setTimeout(() => setWindowCenterId(currentChapter.chapterId), 140);
+    return () => window.clearTimeout(timer);
+  }, [isPaged, chapters, currentChapter, currentIndex, windowCenterId]);
+
   useEffect(() => {
     chapterCacheRef.current.clear();
+    setAdjacentSegments({});
   }, [bookId, targetLanguage]);
 
   useEffect(() => {
@@ -251,9 +284,13 @@ export function ReaderPage() {
     for (const neighbor of neighbors) {
       if (signal.aborted) return;
       const cacheKey = translationKey({ bookId, chapterId: neighbor.chapterId, targetLanguage });
-      if (chapterCacheRef.current.has(cacheKey)) continue;
-      const data = await readChapterTranslation(neighbor.chapterId);
-      if (!signal.aborted) chapterCacheRef.current.set(cacheKey, data);
+      let data = chapterCacheRef.current.get(cacheKey);
+      if (!data) {
+        data = await readChapterTranslation(neighbor.chapterId);
+        if (signal.aborted) return;
+        chapterCacheRef.current.set(cacheKey, data);
+      }
+      setAdjacentSegments(cur => (cur[neighbor.chapterId] === data!.segments ? cur : { ...cur, [neighbor.chapterId]: data!.segments }));
     }
   }, [bookId, previousChapter, nextChapter, targetLanguage, translationRepository]);
 
@@ -271,8 +308,12 @@ export function ReaderPage() {
   useLayoutEffect(() => {
     visibleBlockIdRef.current = undefined;
     if (isPaged) {
-      setPageIndex(0);
-      if (pagedStageRef.current) pagedStageRef.current.scrollLeft = 0;
+      if (chapterEntryRef.current === "end" && currentChapter) {
+        const known = measuredPagesRef.current.get(currentChapter.chapterId);
+        setPageIndex(known ? Math.max(0, known - 1) : 0);
+      } else {
+        setPageIndex(0);
+      }
       return;
     }
     if (!currentChapter || !scrollRef.current) return;
@@ -282,7 +323,7 @@ export function ReaderPage() {
 
   useEffect(() => {
     if (!isPaged || bootLoading) return;
-    const el = pagedStageRef.current;
+    const el = pagedDeckRef.current;
     if (!el) return;
     const measure = () => {
       const w = Math.floor(el.clientWidth);
@@ -294,6 +335,15 @@ export function ReaderPage() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [isPaged, sidebarOpen, bootLoading]);
+
+  const handleMeasurePages = useCallback((chId: string, pages: number) => {
+    measuredPagesRef.current.set(chId, pages);
+    if (chId === openChapterIdRef.current) setTotalPages(cur => (cur === pages ? cur : pages));
+  }, []);
+
+  const setActiveStageRef = useCallback((el: HTMLDivElement | null) => {
+    pagedStageRef.current = el;
+  }, []);
 
   useEffect(() => {
     measuredPagesRef.current.clear();
@@ -374,16 +424,14 @@ export function ReaderPage() {
       if (top <= 24 || delta < -6) setHeaderHidden(false);
       else if (top > 48 && delta > 6) setHeaderHidden(true);
 
-      const maxScroll = vp.scrollHeight - vp.clientHeight;
-      if (maxScroll > 200 && top / maxScroll >= 0.7 && nextChapter) {
-        void blockActionsRef.current.maybePretranslateNext(nextChapter);
-      }
-
       if (restorePendingRef.current) return;
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(() => {
         const blockId = findTopVisibleRow(container, rows)?.dataset.blockId;
-        if (blockId) visibleBlockIdRef.current = blockId;
+        if (blockId) {
+          visibleBlockIdRef.current = blockId;
+          setLookaheadTick(t => t + 1);
+        }
         void persistProgress(currentChapter, container, rows, progressRepository);
       }, 180);
     };
@@ -423,13 +471,11 @@ export function ReaderPage() {
     const blockId = findFirstVisiblePagedBlockId(stage);
     if (blockId) {
       visibleBlockIdRef.current = blockId;
+      setLookaheadTick(t => t + 1);
       void progressRepository.saveProgress({
         bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
         blockId, intraBlockOffset: 0, updatedAt: new Date().toISOString(),
       });
-    }
-    if (nextChapter && totalPages > 1 && next / (totalPages - 1) >= 0.7) {
-      void blockActionsRef.current.maybePretranslateNext(nextChapter);
     }
   }, [isPaged, currentChapter, previousChapter, nextChapter, totalPages, stepWidth, progressRepository]);
 
@@ -471,13 +517,9 @@ export function ReaderPage() {
 
   useEffect(() => {
     if (bootLoading || chapterLoading || !currentChapter || !book || !jobId) return;
-    if (!apiKey || !baseUrl || !model || !totalBlocks || translatedCount >= totalBlocks) return;
-    if (translationBusy || stoppedChaptersRef.current.has(jobId) || autoStartedChaptersRef.current.has(jobId)) return;
-    autoStartedChaptersRef.current.add(jobId);
-    const priorityBlockId = visibleBlockIdRef.current
-      ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
-    void runTranslation("resume", { priorityBlockId });
-  }, [bootLoading, chapterLoading, currentChapter, book, jobId, apiKey, baseUrl, model, totalBlocks, translatedCount, translationBusy, restoreTarget]);
+    if (!apiKey || !baseUrl || !model || stoppedChaptersRef.current.has(jobId)) return;
+    void blockActionsRef.current.ensureLookahead();
+  }, [bootLoading, chapterLoading, currentChapter, book, jobId, apiKey, baseUrl, model, restoreTarget, lookaheadTick]);
 
   useEffect(() => {
     if (!overflowOpen) return;
@@ -580,25 +622,74 @@ export function ReaderPage() {
     return task;
   }
 
-  async function maybePretranslateNext(next: ChapterRecord) {
-    const nextKey = translationKey({ bookId, chapterId: next.chapterId, targetLanguage });
-    if (!apiKey || !baseUrl || !model || pretranslatedChaptersRef.current.has(nextKey)) return;
-    pretranslatedChaptersRef.current.add(nextKey);
+  async function ensureLookahead() {
+    if (!book || !currentChapter || !apiKey || !baseUrl || !model || lookaheadRunningRef.current) return;
+    if (stoppedChaptersRef.current.has(jobId) || translationOrchestrator.getActiveJob(jobId)) return;
+    lookaheadRunningRef.current = true;
     try {
-      const existing = await translationRepository.getSegments({ bookId, chapterId: next.chapterId, targetLanguage });
-      const done = new Set(existing.filter(s => s.status === "completed" && !!s.translatedText).map(s => s.blockId));
-      const needsWork = next.blocks.some(b => b.translatable && b.sourceText.trim() && !done.has(b.blockId));
-      if (!needsWork) return;
-      const dossier = book?.dossier?.targetLanguage === targetLanguage ? book.dossier : undefined;
-      const glossaryEntries = await chapterGlossary(next.chapterId);
-      await translationOrchestrator.translateChapter({
-        bookId, chapterId: next.chapterId, blocks: next.blocks,
-        ...translationOptions, dossier, glossaryEntries, mode: "resume", maxBatches: 1,
-      });
-      chapterCacheRef.current.set(nextKey, await readChapterTranslation(next.chapterId));
+      const anchorBlockId = visibleBlockIdRef.current
+        ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
+      let charBudget = LOOKAHEAD_CHAR_BUDGET;
+      let blockBudget = LOOKAHEAD_BLOCK_BUDGET;
+      let target: { chapter: ChapterRecord; blockIds: string[] } | undefined;
+
+      for (let idx = currentIndex; idx >= 0 && idx < chapters.length && charBudget > 0 && blockBudget > 0; idx++) {
+        const ch = chapters[idx];
+        const translatable = ch.blocks.filter(b => b.translatable && b.sourceText.trim());
+        const startPos = idx === currentIndex && anchorBlockId
+          ? Math.max(0, translatable.findIndex(b => b.blockId === anchorBlockId))
+          : 0;
+        const windowBlocks: ChapterRecord["blocks"] = [];
+        for (let j = startPos; j < translatable.length && charBudget > 0 && blockBudget > 0; j++) {
+          const b = translatable[j];
+          windowBlocks.push(b);
+          charBudget -= b.sourceText.trim().length;
+          blockBudget -= 1;
+        }
+        if (!windowBlocks.length) continue;
+
+        const chKey = translationKey({ bookId, chapterId: ch.chapterId, targetLanguage });
+        const segMap = idx === currentIndex
+          ? segmentsByBlockId
+          : (chapterCacheRef.current.get(chKey) ?? await readChapterTranslation(ch.chapterId)).segments;
+        const missingIds = windowBlocks
+          .filter(b => !(segMap[b.blockId]?.status === "completed" && segMap[b.blockId]?.translatedText))
+          .map(b => b.blockId);
+        if (missingIds.length) {
+          target = { chapter: ch, blockIds: missingIds };
+          break;
+        }
+      }
+
+      if (!target) return;
+      const dossier = await ensureBookDossier(false);
+      const glossaryEntries = await chapterGlossary(target.chapter.chapterId);
+      const targetId = target.chapter.chapterId;
+      if (targetId === openChapterIdRef.current) markRunning(targetId, true);
+      try {
+        await translationOrchestrator.translateChapter({
+          bookId, chapterId: targetId, blocks: target.chapter.blocks,
+          ...translationOptions, dossier, glossaryEntries, mode: "resume",
+          onlyBlockIds: target.blockIds, maxBatches: 1,
+        });
+        const fresh = await readChapterTranslation(targetId);
+        chapterCacheRef.current.set(translationKey({ bookId, chapterId: targetId, targetLanguage }), fresh);
+        if (targetId === openChapterIdRef.current) {
+          setSegmentsByBlockId(fresh.segments);
+          setJob(fresh.job);
+        } else {
+          setAdjacentSegments(cur => ({ ...cur, [targetId]: fresh.segments }));
+        }
+        if (!stoppedChaptersRef.current.has(jobId)) {
+          window.setTimeout(() => setLookaheadTick(t => t + 1), 60);
+        }
+      } finally {
+        if (targetId === openChapterIdRef.current) markRunning(targetId, false);
+      }
     } catch (err) {
-      pretranslatedChaptersRef.current.delete(nextKey);
-      console.warn("Background pre-translation skipped", err);
+      console.warn("Lookahead translation paused", err);
+    } finally {
+      lookaheadRunningRef.current = false;
     }
   }
 
@@ -834,8 +925,8 @@ export function ReaderPage() {
     </button>
   );
 
-  const blockActionsRef = useRef({ handleInternalLink, runTranslation, reviewBlock, revertReview, maybePretranslateNext });
-  blockActionsRef.current = { handleInternalLink, runTranslation, reviewBlock, revertReview, maybePretranslateNext };
+  const blockActionsRef = useRef({ handleInternalLink, runTranslation, reviewBlock, revertReview, ensureLookahead });
+  blockActionsRef.current = { handleInternalLink, runTranslation, reviewBlock, revertReview, ensureLookahead };
   const onLinkActivate = useCallback((link: ActivatedLink) => blockActionsRef.current.handleInternalLink(link), []);
   const onRetryBlock = useCallback((id: string) => void blockActionsRef.current.runTranslation("retranslate", { blockIds: [id], skipConfirm: true }), []);
   const onReviewBlock = useCallback((id: string) => void blockActionsRef.current.reviewBlock(id), []);
@@ -899,7 +990,7 @@ export function ReaderPage() {
                   {translationBusy
                     ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
                     : translatedCount < totalBlocks
-                      ? menuItem("Translate chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
+                      ? menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
                       : null}
                   {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
                   {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
@@ -941,32 +1032,35 @@ export function ReaderPage() {
               >
                 <Icon name="chevron-left" size={20} />
               </button>
-              <div className="reader-paged-stage" ref={pagedStageRef}>
-                <div
-                  className={`reader-grid paged mode-${readingMode}`}
-                  style={{
-                    height: stageBox.height ? `${stageBox.height}px` : "100%",
-                    columnWidth: `${colWidth}px`,
-                    columnGap: `${colGap}px`,
-                  }}
-                >
-                  <style>{currentChapter?.styleText ?? ""}</style>
-                  <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
-                  {currentChapter?.blocks.map(block => (
-                    <ReaderBlock
-                      key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
-                      bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
-                      bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
-                      translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
-                      onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
-                      reviewing={reviewingBlock?.blockId === block.blockId}
-                      reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
-                      reviewNote={reviewNotes[block.blockId]} onReviewBlock={onReviewBlock}
-                      onDismissReview={onDismissReview} onRevertReview={onRevertReview}
-                    />
-                  ))}
-                  {chapterLoading && !currentChapter?.blocks.length && <p className="muted">Loading chapter…</p>}
-                </div>
+              <div className="reader-paged-deck" ref={pagedDeckRef}>
+                {pagedSlots.map(({ chapter, role }) => (
+                  <PagedChapterSlot
+                    key={chapter.chapterId}
+                    chapter={chapter}
+                    role={role}
+                    bookLanguage={book?.language}
+                    segmentsByBlockId={role === "current" ? segmentsByBlockId : (adjacentSegments[chapter.chapterId] ?? EMPTY_SEGMENTS)}
+                    translating={role === "current" && translationBusy}
+                    readingMode={readingMode}
+                    peekActive={role === "current" && peekActive}
+                    stageWidth={stageBox.width}
+                    stageHeight={stageBox.height}
+                    colWidth={colWidth}
+                    colGap={colGap}
+                    stepWidth={stepWidth}
+                    pageIndex={role === "current" ? pageIndex : 0}
+                    onMeasurePages={handleMeasurePages}
+                    stageRef={role === "current" ? setActiveStageRef : undefined}
+                    onLinkActivate={onLinkActivate}
+                    onRetryBlock={onRetryBlock}
+                    reviewingBlockId={reviewingBlock?.chapterId === chapter.chapterId ? reviewingBlock.blockId : undefined}
+                    reviewBusy={reviewingBlock?.chapterId === chapter.chapterId}
+                    reviewNotes={reviewNotes}
+                    onReviewBlock={onReviewBlock}
+                    onDismissReview={onDismissReview}
+                    onRevertReview={onRevertReview}
+                  />
+                ))}
               </div>
               <button
                 className="paged-edge next" type="button"

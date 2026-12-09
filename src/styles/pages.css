@@ -135,11 +135,31 @@
   overflow: hidden;
   user-select: text;
 }
-.reader-paged-stage {
+.reader-paged-deck {
+  position: relative;
   min-height: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+.reader-paged-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  contain: strict;
+  background: var(--page-bg);
+}
+.reader-paged-stage.slot-hidden {
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.reader-paged-stage.slot-active {
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 1;
 }
 .paged-edge {
   position: absolute;
