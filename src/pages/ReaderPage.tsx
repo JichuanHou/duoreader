@@ -917,13 +917,6 @@ export function ReaderPage() {
     </button>
   );
 
-  const chapterArrow = (chapter: ChapterRecord | undefined, label: string, icon: "chevron-left" | "chevron-right") => (
-    <button className="icon-button" type="button" disabled={!chapter} aria-label={label}
-      title={label} onClick={() => chapter && navigateChapter(chapter.chapterId)}>
-      <Icon name={icon} />
-    </button>
-  );
-
   const blockActionsRef = useRef({ handleInternalLink, runTranslation, reviewBlock, revertReview, ensureLookahead });
   blockActionsRef.current = { handleInternalLink, runTranslation, reviewBlock, revertReview, ensureLookahead };
   const onLinkActivate = useCallback((link: ActivatedLink) => blockActionsRef.current.handleInternalLink(link), []);
@@ -944,70 +937,80 @@ export function ReaderPage() {
         onMouseEnter={() => setHeaderHovered(true)}
         onMouseLeave={() => setHeaderHovered(false)}
       >
-        <div className="reader-bar-resting-title" aria-hidden={controlsVisible}>{book?.title ?? "Reader"}</div>
         <div className="reader-bar">
           <div className="reader-bar-left">
-            <Link className="icon-button" to="/library" title="Back to library" aria-label="Back to library"><Icon name="chevron-left" size={17} /></Link>
-            <span className="reader-bar-book" title={book?.title}>{book?.title ?? "Reader"}</span>
+            <div className="reader-pill">
+              <Link className="pill-button" to="/library" aria-label="Back to library" title="Library">
+                <Icon name="chevron-left" size={16} />
+              </Link>
+              <button
+                className="pill-button" type="button" onClick={() => setContentsOpen(true)}
+                aria-haspopup="dialog" aria-label="Contents" title="Contents"
+              >
+                <Icon name="menu" size={15} />
+              </button>
+            </div>
           </div>
           <div className="reader-bar-centre">
-            {chapterArrow(previousChapter, "Previous chapter", "chevron-left")}
-            <button className="button secondary reader-chapter-button" type="button" onClick={() => setContentsOpen(true)} aria-haspopup="dialog" title="Contents">
-              <Icon name="menu" size={15} />
-              <span className="reader-chapter-name">{currentChapter?.title || "Contents"}</span>
-              {currentChapter && <span className="fig reader-chapter-count">{String(currentChapter.order + 1).padStart(2, "0")}/{chapters.length}</span>}
+            <button
+              className="reader-title-trigger" type="button"
+              onClick={() => setContentsOpen(true)} aria-haspopup="dialog"
+            >
+              {book?.title ?? "Reader"}
             </button>
-            {chapterArrow(nextChapter, "Next chapter", "chevron-right")}
           </div>
           <div className="reader-bar-right">
             {activeStatus && <span className="fig reader-status-figure" aria-live="polite">{activeStatus}</span>}
             {book && !translationEnabled && (
               <button
-                className="button secondary compact" type="button"
+                className="reader-pill pill-text-button" type="button"
                 onClick={() => void setBookTranslationEnabled(true)}
-                title="Enable translation for this book"
               >
                 Translate
               </button>
             )}
-            <div className="reader-overflow reader-appearance-wrap">
-              <button
-                className={appearanceOpen ? "button secondary compact aa-toggle active" : "button secondary compact aa-toggle"}
-                type="button" onClick={() => setAppearanceOpen(c => !c)}
-                aria-expanded={appearanceOpen} aria-haspopup="dialog" title="Appearance and layout"
-              >
-                Aa
-              </button>
-              {appearanceOpen && (
-                <ReaderAppearancePopover
-                  settings={settings}
-                  onChange={patch => void saveSettings({ ...settings, ...patch })}
-                  onClose={() => setAppearanceOpen(false)}
-                />
-              )}
-            </div>
-            <div className="reader-overflow" ref={overflowRef}>
-              <button className="icon-button overflow-trigger" type="button" onClick={() => setOverflowOpen(c => !c)}
-                aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More actions" title="More actions">
-                <Icon name="more-horizontal" size={17} strokeWidth={2} />
-                {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
-              </button>
-              {overflowOpen && (
-                <div className="reader-overflow-menu" role="menu">
-                  {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
-                  {translationEnabled
-                    ? menuItem("Pause translation", false, () => void setBookTranslationEnabled(false))
-                    : menuItem("Enable translation", false, () => void setBookTranslationEnabled(true))}
-                  {translationBusy
-                    ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
-                    : translationEnabled && translatedCount < totalBlocks
-                      ? menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
-                      : null}
-                  {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
-                  {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
-                  {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
-                </div>
-              )}
+            <div className="reader-pill">
+              <div className="reader-overflow reader-appearance-wrap">
+                <button
+                  className={appearanceOpen ? "pill-button aa-pill active" : "pill-button aa-pill"}
+                  type="button" onClick={() => setAppearanceOpen(c => !c)}
+                  aria-expanded={appearanceOpen} aria-haspopup="dialog" aria-label="Appearance" title="Appearance"
+                >
+                  Aa
+                </button>
+                {appearanceOpen && (
+                  <ReaderAppearancePopover
+                    settings={settings}
+                    onChange={patch => void saveSettings({ ...settings, ...patch })}
+                    onClose={() => setAppearanceOpen(false)}
+                  />
+                )}
+              </div>
+              <div className="reader-overflow" ref={overflowRef}>
+                <button
+                  className="pill-button overflow-trigger" type="button" onClick={() => setOverflowOpen(c => !c)}
+                  aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More actions" title="More"
+                >
+                  <Icon name="more-horizontal" size={16} strokeWidth={2} />
+                  {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
+                </button>
+                {overflowOpen && (
+                  <div className="reader-overflow-menu" role="menu">
+                    {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
+                    {translationEnabled
+                      ? menuItem("Pause translation", false, () => void setBookTranslationEnabled(false))
+                      : menuItem("Enable translation", false, () => void setBookTranslationEnabled(true))}
+                    {translationBusy
+                      ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
+                      : translationEnabled && translatedCount < totalBlocks
+                        ? menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
+                        : null}
+                    {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
+                    {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
+                    {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

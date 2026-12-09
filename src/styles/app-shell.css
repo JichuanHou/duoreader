@@ -23,64 +23,100 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  height: 54px;
   z-index: 30;
   background: var(--page-bg);
-}
-.reader-bar-resting-title {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 48px;
-  font-family: var(--font-heading);
-  font-weight: 500;
-  font-size: 13px;
-  color: var(--faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 140ms ease;
-}
-.reader-header-flat.controls-visible .reader-bar-resting-title {
-  opacity: 0;
 }
 .reader-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 24px;
-  height: 56px;
-  padding: 0 24px;
-  border-bottom: 1px solid transparent;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 140ms ease, border-color 140ms ease;
-}
-.reader-header-flat.controls-visible .reader-bar {
-  opacity: 1;
-  pointer-events: auto;
-  border-bottom-color: var(--panel-border);
+  gap: 16px;
+  height: 54px;
+  padding: 0 20px;
 }
 .reader-bar-left, .reader-bar-centre, .reader-bar-right { display: flex; align-items: center; min-width: 0; }
-.reader-bar-left { gap: 12px; }
-.reader-bar-centre { gap: 6px; justify-self: center; }
-.reader-bar-right { gap: 10px; justify-content: flex-end; }
-.reader-bar-book { font-family: var(--font-heading); font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reader-chapter-button { gap: 9px; padding-inline: 12px; border-color: transparent; color: var(--text); max-width: 42vw; }
-.reader-chapter-name { font-family: var(--font-body); font-weight: 400; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reader-chapter-count { font-size: 13px; color: var(--faint); flex: none; }
-.reader-status-figure { font-size: 13px; letter-spacing: 0.04em; color: var(--faint); white-space: nowrap; }
+.reader-bar-left {
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.reader-bar-centre { justify-self: center; max-width: 56vw; }
+.reader-bar-right {
+  gap: 10px;
+  justify-content: flex-end;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.reader-header-flat.controls-visible .reader-bar-left,
+.reader-header-flat.controls-visible .reader-bar-right {
+  opacity: 1;
+  pointer-events: auto;
+}
+.reader-title-trigger {
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.reader-header-flat.controls-visible .reader-title-trigger { color: var(--text); }
+.reader-title-trigger:hover { color: var(--accent-ink); }
+.reader-status-figure { font-size: 12px; letter-spacing: 0.03em; color: var(--faint); white-space: nowrap; }
 
-.aa-toggle { font-family: var(--font-heading); font-size: 15px; border-color: transparent; color: var(--text); min-width: 38px; }
-.aa-toggle.active { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.reader-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-strong) 92%, var(--page-bg));
+  border: 1px solid var(--panel-border-soft);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 7%, transparent);
+}
+.pill-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.pill-button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.pill-button.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-ink); }
+.pill-button.aa-pill { font-family: var(--font-heading); font-weight: 500; font-size: 14px; padding: 0 8px; }
+.pill-text-button {
+  padding: 0 13px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.pill-text-button:hover { background: var(--panel-strong); color: var(--accent-ink); }
 .overflow-trigger { position: relative; }
 .overflow-dot {
   position: absolute;
-  top: 5px;
+  top: 4px;
   right: 5px;
   width: 6px;
   height: 6px;
