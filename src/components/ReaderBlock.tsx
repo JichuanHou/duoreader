@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import type { NormalizedBlock, TranslationSegmentRecord } from "../app/types";
+import type { NormalizedBlock, ReadingMode, TranslationSegmentRecord } from "../app/types";
 import { annotateSourceHtmlWithSentences, buildTranslatedHtmlWithSentences } from "../services/utils";
 
 export interface ActivatedLink {
@@ -23,6 +23,8 @@ interface ReaderBlockProps {
   bodyLang?: string;
   translation?: TranslationSegmentRecord;
   translating?: boolean;
+  readingMode?: ReadingMode;
+  peekActive?: boolean;
   activeSentenceId?: string;
   onSentenceEnter?: (sentenceId: string) => void;
   onSentenceLeave?: () => void;
@@ -49,11 +51,13 @@ function getSourceMarkup(block: NormalizedBlock) {
 
 export const ReaderBlock = memo(function ReaderBlock({
   block, chapterScopeId, bodyClassName, bodyDir, bodyLang, translation,
-  translating = false, activeSentenceId, onSentenceEnter, onSentenceLeave,
+  translating = false, readingMode = "bilingual", peekActive = false,
+  activeSentenceId, onSentenceEnter, onSentenceLeave,
   onLinkActivate, onRetryBlock, reviewing = false, reviewBusy = false,
   reviewNote, onReviewBlock, onDismissReview, onRevertReview,
 }: ReaderBlockProps) {
   const [failureDismissed, setFailureDismissed] = useState(false);
+  const [companionOpen, setCompanionOpen] = useState(false);
   const rowRef = useRef<HTMLElement>(null);
   const [hovered, setHovered] = useState<string>();
   const active = activeSentenceId ?? hovered;
@@ -85,12 +89,18 @@ export const ReaderBlock = memo(function ReaderBlock({
   };
 
   const handleClick = (e: MouseEvent<HTMLElement>) => {
-    const anchor = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
+    const targetEl = e.target as HTMLElement;
+    const anchor = targetEl.closest<HTMLAnchorElement>("a[href]");
     const href = anchor?.getAttribute("href")?.trim();
-    if (!anchor || !onLinkActivate || !href || /^[a-z]+:/i.test(href)) return;
-    e.preventDefault();
-    const box = anchor.getBoundingClientRect();
-    onLinkActivate({ href, text: anchor.textContent ?? "", block, at: { x: box.left, y: box.bottom + 6 } });
+    if (anchor && onLinkActivate && href && !/^[a-z]+:/i.test(href)) {
+      e.preventDefault();
+      const box = anchor.getBoundingClientRect();
+      onLinkActivate({ href, text: anchor.textContent ?? "", block, at: { x: box.left, y: box.bottom + 6 } });
+      return;
+    }
+    if (readingMode !== "bilingual" && block.translatable && !targetEl.closest("button, a, input") && !window.getSelection()?.toString().trim()) {
+      setCompanionOpen(open => !open);
+    }
   };
 
   const paneProps = {
@@ -98,12 +108,17 @@ export const ReaderBlock = memo(function ReaderBlock({
     onMouseOver: handleMouseOver, onClick: handleClick,
     onMouseLeave: () => { setHovered(undefined); onSentenceLeave?.(); },
   };
-  const content = (markup: { __html: string }) => (
-    <div className={`reader-block-html ${bodyClassName ?? ""}`.trim()} dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />
+  const content = (markup: { __html: string }, extraClass = "") => (
+    <div className={`reader-block-html ${bodyClassName ?? ""} ${extraClass}`.trim()} dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />
   );
+  const rowClass = [
+    "reader-row",
+    readingMode !== "bilingual" ? `mode-${readingMode}` : "",
+    readingMode !== "bilingual" && (companionOpen || peekActive) ? "companion-open" : "",
+  ].filter(Boolean).join(" ");
 
   return (
-    <article ref={rowRef} className="reader-row" data-block-kind={block.kind} data-block-id={block.blockId}>
+    <article ref={rowRef} className={rowClass} data-block-kind={block.kind} data-block-id={block.blockId}>
       <section className="reader-cell source-pane chapter-scope" {...paneProps}>{content(source)}</section>
       <section className="reader-cell target-pane chapter-scope" {...paneProps} data-indented={block.indented ? "true" : undefined}>
         {failed ? (
@@ -126,7 +141,7 @@ export const ReaderBlock = memo(function ReaderBlock({
           </div>
         ) : (
           <>
-            {content(target)}
+            {content(target, block.translatable && translation?.translatedText ? "reader-translation-reveal" : "")}
             {canReview && (
               <div className={`reader-block-review-slot${reviewing ? " reading" : ""}`}>
                 <button className="button ghost compact" type="button" onClick={() => onReviewBlock?.(block.blockId)}

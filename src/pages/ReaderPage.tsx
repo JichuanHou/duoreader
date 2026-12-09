@@ -3,13 +3,14 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import { useAsyncEffect } from "../app/useAsyncEffect";
 import type {
-  BookEntityAnalysisRecord, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord,
+  BookDossier, BookEntityAnalysisRecord, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord,
   TranslationBatchPhase, TranslationJobRecord, TranslationProgressSnapshot,
   TranslationRunMode, TranslationSegmentRecord,
 } from "../app/types";
 import { ContentsOverlay, type ChapterTranslationState } from "../components/ContentsOverlay";
 import { Icon } from "../components/Icon";
 import { NotePopover, type NoteDraft } from "../components/NotePopover";
+import { ReaderAppearancePopover } from "../components/ReaderAppearancePopover";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
@@ -53,16 +54,24 @@ export function ReaderPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const {
-    settings, libraryRepository, glossaryRepository, bookEntityAnalysisRepository,
+    settings, saveSettings, libraryRepository, glossaryRepository, bookEntityAnalysisRepository,
     progressRepository, translationRepository, translationOrchestrator, epubIngestService,
   } = useAppContext();
   const { baseUrl, apiKey, model, targetLanguage, prompt } = settings;
+  const readingMode = settings.readingMode ?? "bilingual";
   const connection = { baseUrl, apiKey, model, targetLanguage };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const restorePendingRef = useRef(true);
   const openChapterIdRef = useRef<string | undefined>(undefined);
+  const lastScrollTopRef = useRef(0);
+  const visibleBlockIdRef = useRef<string | undefined>(undefined);
+  const stoppedChaptersRef = useRef<Set<string>>(new Set());
+  const autoStartedChaptersRef = useRef<Set<string>>(new Set());
+  const pretranslatedChaptersRef = useRef<Set<string>>(new Set());
+  const dossierPromiseRef = useRef<Promise<BookDossier | undefined> | null>(null);
+  const dossierAbortRef = useRef<AbortController | null>(null);
   const [book, setBook] = useState<BookRecord | null>(null);
   const [chapters, setChapters] = useState<ChapterRecord[]>([]);
   const [currentChapter, setCurrentChapter] = useState<ChapterRecord | null>(null);
@@ -74,6 +83,7 @@ export function ReaderPage() {
   const [promptHash, setPromptHash] = useState("");
   const [bookTerms, setBookTerms] = useState<GlossaryEntry[]>([]);
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
+  const [dossierBusy, setDossierBusy] = useState(false);
   const [scanningChapterIds, markScanning] = useChapterSet();
   const [runningChapterIds, markRunning] = useChapterSet();
   const [stoppingChapterIds, markStopping] = useChapterSet();
@@ -85,7 +95,11 @@ export function ReaderPage() {
   const [contentsOpen, setContentsOpen] = useState(false);
   const [chapterStates, setChapterStates] = useState<Record<string, ChapterTranslationState>>({});
   const [overflowOpen, setOverflowOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY) !== "false");
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const [headerHovered, setHeaderHovered] = useState(false);
+  const [peekActive, setPeekActive] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY) === "true");
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
   const [restoreTarget, setRestoreTarget] = useState<{ chapterId: string; progress: ProgressRecord | null } | null>(null);
@@ -107,14 +121,13 @@ export function ReaderPage() {
   const totalBlocks = currentChapter?.blocks.filter(b => b.translatable && b.sourceText.trim()).length ?? 0;
   const analysisBusy = !!currentChapter && scanningChapterIds.has(currentChapter.chapterId);
   const translationStopping = !!currentChapter && stoppingChapterIds.has(currentChapter.chapterId);
-  const translationBusy = job?.status === "running" || (!!currentChapter && runningChapterIds.has(currentChapter.chapterId)) || translationStopping;
+  const translationBusy = dossierBusy || job?.status === "running" || (!!currentChapter && runningChapterIds.has(currentChapter.chapterId)) || translationStopping;
   const notesRemaining = currentChapter ? (notesRemainingByChapter[currentChapter.chapterId] ?? 0) : 0;
   const canRetranslate = translatedCount > 0 && !translationBusy;
   const chapterTerms = useMemo(() => selectForChapter(bookTerms, currentChapter?.chapterId), [bookTerms, currentChapter?.chapterId]);
   const glossaryConflicts = useMemo(() => detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId), [chapterTerms, currentChapter, segmentsByBlockId]);
   const termContradictions = useMemo(() => detectTermContradictions(chapterTerms), [chapterTerms]);
   const attentionCount = glossaryConflicts.length + termContradictions.length;
-  const staleSettings = describeStaleSettings(segments, model, promptHash);
   const completedBlocks = Math.min(translatedCount, totalBlocks);
   const jobId = currentChapter ? translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }) : "";
   const translationOptions = { ...connection, prompt, promptHash, refine: settings.refineTranslation !== false };
@@ -123,6 +136,11 @@ export function ReaderPage() {
     setError(`Please configure Base URL, API key, and model in Settings before ${action}.`);
     return false;
   };
+  const showHeader = !headerHidden || headerHovered || appearanceOpen || overflowOpen || contentsOpen || sidebarOpen || !!error;
+  const activeStatus = statusReadout({
+    dossierBusy, status: job?.status, phase: job?.phase, stopping: translationStopping,
+    scanning: analysisBusy, notesRemaining, completedBlocks, totalBlocks,
+  });
 
   useEffect(() => { window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, String(sidebarOpen)); }, [sidebarOpen]);
   useAsyncEffect(async signal => {
@@ -211,15 +229,33 @@ export function ReaderPage() {
     return positionReader(container, node, fragment ? 0 : progress!.intraBlockOffset, settle);
   }, [currentChapter, location.hash, restoreTarget]);
 
+  useEffect(() => () => { dossierAbortRef.current?.abort(); }, [bookId]);
+
   useEffect(() => {
     const container = scrollRef.current;
     if (!container || !currentChapter) return;
     const rows = container.querySelectorAll<HTMLElement>(":scope > .reader-grid > .reader-row");
     let saveTimer: number | undefined;
     const onScroll = () => {
+      const vp = viewportOf(container);
+      const top = vp.scrollTop;
+      const delta = top - lastScrollTopRef.current;
+      lastScrollTopRef.current = top;
+      if (top <= 24 || delta < -6) setHeaderHidden(false);
+      else if (top > 48 && delta > 6) setHeaderHidden(true);
+
+      const maxScroll = vp.scrollHeight - vp.clientHeight;
+      if (maxScroll > 200 && top / maxScroll >= 0.7 && nextChapter) {
+        void blockActionsRef.current.maybePretranslateNext(nextChapter);
+      }
+
       if (restorePendingRef.current) return;
       window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => void persistProgress(currentChapter, container, rows, progressRepository), 180);
+      saveTimer = window.setTimeout(() => {
+        const blockId = findTopVisibleRow(container, rows)?.dataset.blockId;
+        if (blockId) visibleBlockIdRef.current = blockId;
+        void persistProgress(currentChapter, container, rows, progressRepository);
+      }, 180);
     };
     const onUnload = () => { if (!restorePendingRef.current) void persistProgress(currentChapter, container, rows, progressRepository); };
     container.addEventListener("scroll", onScroll, { passive: true });
@@ -231,18 +267,43 @@ export function ReaderPage() {
       window.removeEventListener("beforeunload", onUnload);
       window.clearTimeout(saveTimer);
     };
-  }, [currentChapter, progressRepository]);
+  }, [currentChapter, nextChapter, progressRepository]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target;
-      if (contentsOpen || (el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable))) return;
+    const isEditable = (el: EventTarget | null) =>
+      el instanceof HTMLElement && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.tagName === "BUTTON" || el.isContentEditable);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (contentsOpen || isEditable(e.target)) return;
       if (e.key === "ArrowLeft" && previousChapter) navigateChapter(previousChapter.chapterId);
       if (e.key === "ArrowRight" && nextChapter) navigateChapter(nextChapter.chapterId);
+      if (e.code === "Space" && readingMode !== "bilingual") {
+        e.preventDefault();
+        setPeekActive(true);
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [contentsOpen, nextChapter, previousChapter]);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setPeekActive(false);
+    };
+    const onBlur = () => setPeekActive(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [contentsOpen, nextChapter, previousChapter, readingMode]);
+
+  useEffect(() => {
+    if (bootLoading || chapterLoading || !currentChapter || !book || !jobId) return;
+    if (!apiKey || !baseUrl || !model || !totalBlocks || translatedCount >= totalBlocks) return;
+    if (translationBusy || stoppedChaptersRef.current.has(jobId) || autoStartedChaptersRef.current.has(jobId)) return;
+    autoStartedChaptersRef.current.add(jobId);
+    const priorityBlockId = visibleBlockIdRef.current
+      ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
+    void runTranslation("resume", { priorityBlockId });
+  }, [bootLoading, chapterLoading, currentChapter, book, jobId, apiKey, baseUrl, model, totalBlocks, translatedCount, translationBusy, restoreTarget]);
 
   useEffect(() => {
     if (!overflowOpen) return;
@@ -290,7 +351,68 @@ export function ReaderPage() {
     return next;
   });
 
-  async function runTranslation(mode: TranslationRunMode = "resume", options: { blockIds?: string[]; skipConfirm?: boolean } = {}) {
+  async function ensureBookDossier(force = false): Promise<BookDossier | undefined> {
+    if (!book || !apiKey || !baseUrl || !model) return book?.dossier;
+    if (!force && book.dossier?.targetLanguage === targetLanguage) return book.dossier;
+    if (!force && dossierPromiseRef.current) return dossierPromiseRef.current;
+    const excerpt = collectDossierSample(chapters);
+    if (!excerpt) return book.dossier;
+    dossierAbortRef.current?.abort();
+    const controller = new AbortController();
+    dossierAbortRef.current = controller;
+    const task = (async (): Promise<BookDossier | undefined> => {
+      setDossierBusy(true);
+      try {
+        const dossier = await translationAdapter.buildBookDossier({
+          baseUrl, apiKey, model: settings.dossierModel?.trim() || model,
+          sourceLanguage: book.language, targetLanguage,
+          title: book.title, author: book.author, excerpt,
+          signal: controller.signal, timeoutMs: 120_000,
+        });
+        if (!dossier || controller.signal.aborted) return book.dossier;
+        const updated: BookRecord = { ...book, dossier, updatedAt: new Date().toISOString() };
+        await libraryRepository.saveBook(updated);
+        setBook(updated);
+        return dossier;
+      } catch (err) {
+        if (controller.signal.aborted) return book.dossier;
+        if (force) setError(`Rebuilding book dossier failed: ${err instanceof Error ? err.message : String(err)}`);
+        else console.warn("Book dossier generation skipped", err);
+        return book.dossier;
+      } finally {
+        setDossierBusy(false);
+        dossierPromiseRef.current = null;
+      }
+    })();
+    dossierPromiseRef.current = task;
+    return task;
+  }
+
+  async function maybePretranslateNext(next: ChapterRecord) {
+    const nextKey = translationKey({ bookId, chapterId: next.chapterId, targetLanguage });
+    if (!apiKey || !baseUrl || !model || pretranslatedChaptersRef.current.has(nextKey)) return;
+    pretranslatedChaptersRef.current.add(nextKey);
+    try {
+      const existing = await translationRepository.getSegments({ bookId, chapterId: next.chapterId, targetLanguage });
+      const done = new Set(existing.filter(s => s.status === "completed" && !!s.translatedText).map(s => s.blockId));
+      const needsWork = next.blocks.some(b => b.translatable && b.sourceText.trim() && !done.has(b.blockId));
+      if (!needsWork) return;
+      const dossier = book?.dossier?.targetLanguage === targetLanguage ? book.dossier : undefined;
+      const glossaryEntries = await chapterGlossary(next.chapterId);
+      await translationOrchestrator.translateChapter({
+        bookId, chapterId: next.chapterId, blocks: next.blocks,
+        ...translationOptions, dossier, glossaryEntries, mode: "resume", maxBatches: 1,
+      });
+    } catch (err) {
+      pretranslatedChaptersRef.current.delete(nextKey);
+      console.warn("Background pre-translation skipped", err);
+    }
+  }
+
+  async function runTranslation(
+    mode: TranslationRunMode = "resume",
+    options: { blockIds?: string[]; skipConfirm?: boolean; priorityBlockId?: string } = {},
+  ) {
     if (!currentChapter || !hasCredentials("translating")) return;
     if (
       mode === "retranslate" && !options.skipConfirm &&
@@ -298,15 +420,18 @@ export function ReaderPage() {
     ) return;
 
     const chapter = currentChapter;
+    stoppedChaptersRef.current.delete(translationKey({ bookId, chapterId: chapter.chapterId, targetLanguage }));
     setError(null);
     markRunning(chapter.chapterId, true);
     markStopping(chapter.chapterId, false);
+    const dossier = await ensureBookDossier(false);
     if (mode !== "retranslate") await scanChapter(chapter);
     const glossaryEntries = await chapterGlossary(chapter.chapterId);
     try {
       await translationOrchestrator.translateChapter({
         bookId, chapterId: chapter.chapterId, blocks: chapter.blocks,
-        ...translationOptions, glossaryEntries, mode, onlyBlockIds: options.blockIds,
+        ...translationOptions, dossier, glossaryEntries, mode,
+        onlyBlockIds: options.blockIds, priorityBlockId: options.priorityBlockId,
       });
       if (!options.blockIds?.length) await translateNotesFor(chapter, glossaryEntries);
       await reloadChapter(chapter.chapterId);
@@ -355,7 +480,7 @@ export function ReaderPage() {
         ? ordered.slice(Math.max(0, idx - 3), idx).map(b => ({ sourceText: b.sourceText, translatedText: segmentsByBlockId[b.blockId]?.translatedText || undefined }))
         : [];
       const result = await translationAdapter.reviewBlock({
-        ...connection, prompt, glossaryEntries: await chapterGlossary(chapter.chapterId),
+        ...connection, prompt, dossier: book?.dossier, glossaryEntries: await chapterGlossary(chapter.chapterId),
         block: { blockId: block.blockId, kind: block.kind, sourceText: block.sourceText },
         currentTranslation: existing.translatedText, contextBlocks,
         signal: new AbortController().signal, timeoutMs: 120_000,
@@ -385,6 +510,8 @@ export function ReaderPage() {
   async function stopTranslation() {
     if (!jobId || !currentChapter) return;
     const chapter = currentChapter;
+    stoppedChaptersRef.current.add(jobId);
+    dossierAbortRef.current?.abort();
     markStopping(chapter.chapterId, true); markRunning(chapter.chapterId, false);
     const cancelled: TranslationJobRecord = {
       id: jobId, bookId, chapterId: chapter.chapterId, targetLanguage, model, promptHash,
@@ -531,8 +658,8 @@ export function ReaderPage() {
     </button>
   );
 
-  const blockActionsRef = useRef({ handleInternalLink, runTranslation, reviewBlock, revertReview });
-  blockActionsRef.current = { handleInternalLink, runTranslation, reviewBlock, revertReview };
+  const blockActionsRef = useRef({ handleInternalLink, runTranslation, reviewBlock, revertReview, maybePretranslateNext });
+  blockActionsRef.current = { handleInternalLink, runTranslation, reviewBlock, revertReview, maybePretranslateNext };
   const onLinkActivate = useCallback((link: ActivatedLink) => blockActionsRef.current.handleInternalLink(link), []);
   const onRetryBlock = useCallback((id: string) => void blockActionsRef.current.runTranslation("retranslate", { blockIds: [id], skipConfirm: true }), []);
   const onReviewBlock = useCallback((id: string) => void blockActionsRef.current.reviewBlock(id), []);
@@ -546,7 +673,12 @@ export function ReaderPage() {
 
   return (
     <>
-      <header className="reader-header-flat">
+      <div className="reader-header-hover-zone" onMouseEnter={() => setHeaderHovered(true)} />
+      <header
+        className={showHeader ? "reader-header-flat" : "reader-header-flat header-hidden"}
+        onMouseEnter={() => setHeaderHovered(true)}
+        onMouseLeave={() => setHeaderHovered(false)}
+      >
         <div className="reader-bar">
           <div className="reader-bar-left">
             <Link className="icon-button" to="/library" title="Back to library" aria-label="Back to library"><Icon name="chevron-left" size={17} /></Link>
@@ -562,31 +694,23 @@ export function ReaderPage() {
             {chapterArrow(nextChapter, "Next chapter", "chevron-right")}
           </div>
           <div className="reader-bar-right">
-            <span className="fig reader-status-figure" aria-live="polite">
-              {statusReadout({ status: job?.status, phase: job?.phase, stopping: translationStopping, scanning: analysisBusy, notesRemaining, completedBlocks, totalBlocks })}
-            </span>
-            {staleSettings && (
-              <span className="reader-stale-badge" title={`This chapter was translated with ${staleSettings}. Retranslate it to redo it with the settings in effect now.`}>Older settings</span>
-            )}
-            {translationBusy ? (
-              <button className="button secondary compact" type="button" onClick={stopTranslation} disabled={!jobId || translationStopping || job?.status === "cancelled"}>Stop</button>
-            ) : (
-              <button className="button compact" type="button" onClick={() => void runTranslation("resume")} disabled={!currentChapter}>Translate</button>
-            )}
-            <div className="reader-overflow" ref={overflowRef}>
-              <button className="icon-button" type="button" onClick={() => setOverflowOpen(c => !c)}
-                aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More translation actions" title="More translation actions">
-                <Icon name="more-horizontal" size={17} strokeWidth={2} />
+            {activeStatus && <span className="fig reader-status-figure" aria-live="polite">{activeStatus}</span>}
+            <div className="reader-overflow reader-appearance-wrap">
+              <button
+                className={appearanceOpen ? "button secondary compact aa-toggle active" : "button secondary compact aa-toggle"}
+                type="button" onClick={() => setAppearanceOpen(c => !c)}
+                aria-expanded={appearanceOpen} aria-haspopup="dialog" title="Appearance and layout"
+              >
+                Aa
               </button>
-              {overflowOpen && (
-                <div className="reader-overflow-menu" role="menu">
-                  {menuItem("Retranslate chapter", !canRetranslate, () => runTranslation("retranslate"))}
-                  {menuItem("Retry failed", !failedCount || translationBusy, () => runTranslation("retryFailed"), failedCount)}
-                  {menuItem("Rescan terms", analysisBusy, () => currentChapter && scanChapter(currentChapter, true))}
-                </div>
+              {appearanceOpen && (
+                <ReaderAppearancePopover
+                  settings={settings}
+                  onChange={patch => void saveSettings({ ...settings, ...patch })}
+                  onClose={() => setAppearanceOpen(false)}
+                />
               )}
             </div>
-            <span className="reader-bar-separator" aria-hidden="true" />
             <button
               className={sidebarOpen ? "button secondary compact terms-toggle active" : "button secondary compact terms-toggle"}
               type="button" onClick={() => setSidebarOpen(c => !c)} aria-expanded={sidebarOpen}
@@ -594,6 +718,25 @@ export function ReaderPage() {
             >
               Terms{attentionCount ? <span className="fig term-badge">{attentionCount}</span> : null}
             </button>
+            <div className="reader-overflow" ref={overflowRef}>
+              <button className="icon-button" type="button" onClick={() => setOverflowOpen(c => !c)}
+                aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More actions" title="More actions">
+                <Icon name="more-horizontal" size={17} strokeWidth={2} />
+              </button>
+              {overflowOpen && (
+                <div className="reader-overflow-menu" role="menu">
+                  {translationBusy
+                    ? menuItem("Stop translation", !jobId || translationStopping || job?.status === "cancelled", () => void stopTranslation())
+                    : translatedCount < totalBlocks
+                      ? menuItem("Translate chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
+                      : null}
+                  {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
+                  {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
+                  {menuItem("Rescan terms", analysisBusy, () => currentChapter && void scanChapter(currentChapter, true))}
+                  {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -607,19 +750,16 @@ export function ReaderPage() {
             </div>
           )}
           <div className="reader-scroll" ref={scrollRef} onMouseUp={handleSourceSelection} onMouseDown={() => setTermDraft(null)}>
-            <div className="reader-grid">
+            <div className={`reader-grid${readingMode !== "bilingual" ? ` mode-${readingMode}` : ""}`}>
               <style>{currentChapter?.styleText ?? ""}</style>
               <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
-              <div className="reader-column-heads">
-                <h6>{languageLabel(book?.language)} · source</h6>
-                <h6>{targetLanguage} · translation</h6>
-              </div>
               {currentChapter?.blocks.map(block => (
                 <ReaderBlock
                   key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
                   bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
                   bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
-                  translating={translationBusy} onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
+                  translating={translationBusy} readingMode={readingMode} peekActive={peekActive}
+                  onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
                   reviewing={reviewingBlock?.blockId === block.blockId}
                   reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
                   reviewNote={reviewNotes[block.blockId]} onReviewBlock={onReviewBlock}
@@ -667,10 +807,7 @@ export function ReaderPage() {
   );
 }
 
-async function persistProgress(
-  currentChapter: ChapterRecord, container: HTMLDivElement, rows: NodeListOf<HTMLElement>,
-  progressRepository: ReaderProgressRepository,
-) {
+function findTopVisibleRow(container: HTMLDivElement, rows: NodeListOf<HTMLElement>): HTMLElement | null {
   const vp = viewportOf(container);
   const top = vp === document.documentElement ? 0 : vp.getBoundingClientRect().top;
   let low = 0, high = rows.length;
@@ -678,8 +815,17 @@ async function persistProgress(
     const mid = Math.floor((low + high) / 2);
     if (rows[mid].getBoundingClientRect().top <= top + 24) low = mid + 1; else high = mid;
   }
-  const current = rows.item(Math.max(0, low - 1));
+  return rows.item(Math.max(0, low - 1));
+}
+
+async function persistProgress(
+  currentChapter: ChapterRecord, container: HTMLDivElement, rows: NodeListOf<HTMLElement>,
+  progressRepository: ReaderProgressRepository,
+) {
+  const current = findTopVisibleRow(container, rows);
   if (!current) return;
+  const vp = viewportOf(container);
+  const top = vp === document.documentElement ? 0 : vp.getBoundingClientRect().top;
   await progressRepository.saveProgress({
     bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
     blockId: current.dataset.blockId ?? currentChapter.blocks[0]?.blockId ?? "",
@@ -688,28 +834,31 @@ async function persistProgress(
   });
 }
 
-function describeStaleSettings(segments: TranslationSegmentRecord[], model: string, promptHash: string): string | null {
-  const finished = segments.filter(s => s.status === "completed" && !!s.translatedText);
-  if (!finished.length) return null;
-  const staleModel = finished.some(s => s.model && s.model !== model);
-  const stalePrompt = !!promptHash && finished.some(s => s.promptHash && s.promptHash !== promptHash);
-  return staleModel && stalePrompt ? "an older prompt and a different model" : staleModel ? "a different model" : stalePrompt ? "an older prompt" : null;
+function collectDossierSample(chapters: ChapterRecord[]): string {
+  const parts: string[] = [];
+  let chars = 0;
+  for (const chapter of chapters.slice(0, 6)) {
+    const text = chapter.blocks.filter(b => b.translatable && b.sourceText.trim()).map(b => b.sourceText.trim()).join("\n");
+    if (!text) continue;
+    const header = chapter.title ? `## ${chapter.title}\n` : "";
+    const remaining = 12_000 - chars;
+    if (remaining <= 0) break;
+    parts.push((header + text).slice(0, remaining));
+    chars += header.length + text.length;
+  }
+  return parts.join("\n\n").trim();
 }
 
 function statusReadout(i: {
-  status?: TranslationProgressSnapshot["status"]; phase?: TranslationBatchPhase;
+  dossierBusy: boolean; status?: TranslationProgressSnapshot["status"]; phase?: TranslationBatchPhase;
   stopping: boolean; scanning: boolean; notesRemaining: number; completedBlocks: number; totalBlocks: number;
 }): string {
   if (i.stopping) return "Stopping…";
+  if (i.dossierBusy) return "Analyzing book…";
   if (i.status === "running") return `${PHASE_VERB[i.phase ?? "translate"]} ${i.completedBlocks}/${i.totalBlocks}`;
-  if (i.notesRemaining) return `Translating ${i.notesRemaining} note${i.notesRemaining === 1 ? "" : "s"}`;
-  if (i.scanning) return "Scanning terms";
-  return !i.totalBlocks || !i.completedBlocks ? "Idle" : `${i.completedBlocks}/${i.totalBlocks}`;
-}
-
-function languageLabel(code: string | undefined): string {
-  if (!code) return "Source";
-  try { return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code; } catch { return code; }
+  if (i.notesRemaining) return `Notes ${i.notesRemaining}`;
+  if (i.scanning) return "Scanning terms…";
+  return "";
 }
 
 function positionReader(container: HTMLElement, node: HTMLElement, offset: number, settled?: () => void) {
