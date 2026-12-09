@@ -235,72 +235,83 @@ async function parseChapters(
   bookId: string,
   parsedPackage: ParsedPackage,
 ): Promise<ChapterRecord[]> {
+  const groups = groupSpine(bookId, parsedPackage);
+  const sheets = new Map<string, Promise<string>>();
   const chapters: ChapterRecord[] = [];
+  // Overlap archive reads while bounding the number of live chapter DOMs.
+  const concurrency = 4;
+  for (let start = 0; start < groups.length; start += concurrency) {
+    const batch = await Promise.all(groups.slice(start, start + concurrency).map((group, offset) =>
+      parseChapter(zip, bookId, group, start + offset, sheets),
+    ));
+    for (const chapter of batch) if (chapter) chapters.push(chapter);
+  }
+  return chapters;
+}
 
-  for (const [order, group] of groupSpine(bookId, parsedPackage).entries()) {
-    // Built from where the chapter starts in the spine, not from its position
-    // among the chapters, so the id survives a book gaining a plate.
-    const chapterId = chapterIdFromHref(bookId, group.lead.href, group.leadIndex);
-    const seenStyles = new Set<string>();
-    const styleChunks: string[] = [];
-    const blocks: NormalizedBlock[] = [];
-    let body: { className?: string; style?: string; dir?: string; lang?: string } | undefined;
+async function parseChapter(
+  zip: JSZip, bookId: string, group: SpineGroup, order: number, sheets: Map<string, Promise<string>>,
+): Promise<ChapterRecord | undefined> {
+  // Built from where the chapter starts in the spine, not from its position
+  // among the chapters, so the id survives a book gaining a plate.
+  const chapterId = chapterIdFromHref(bookId, group.lead.href, group.leadIndex);
+  const seenStyles = new Set<string>();
+  const styleChunks: string[] = [];
+  const blocks: NormalizedBlock[] = [];
+  let body: { className?: string; style?: string; dir?: string; lang?: string } | undefined;
 
-    for (const item of group.items) {
-      const entry = zip.file(item.href);
-      if (!entry) {
-        continue;
-      }
-
-      const html = await entry.async("text");
-      const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
-      const styleText = await collectChapterStyles(zip, item.href, chapterId, document, seenStyles);
-      if (styleText) {
-        styleChunks.push(styleText);
-      }
-      await sanitizeChapterDocument(document, zip, item.href);
-      // The chapter's own attributes are the ones it opens with; a plate
-      // halfway through does not get to restate them.
-      body ??= {
-        className: document.body?.getAttribute("class") ?? undefined,
-        style: document.body?.getAttribute("style") ?? undefined,
-        dir: document.body?.getAttribute("dir") ?? undefined,
-        lang:
-          document.body?.getAttribute("lang") ??
-          document.body?.getAttribute("xml:lang") ??
-          undefined,
-      };
-      blocks.push(...(await normalizeChapter(document.body, item.href)));
-    }
-
-    if (!body) {
+  for (const item of group.items) {
+    const entry = zip.file(item.href);
+    if (!entry) {
       continue;
     }
 
-    chapters.push({
-      id: chapterStorageId(bookId, chapterId),
-      bookId,
-      chapterId,
-      href: group.lead.href,
-      // Whatever the book calls it, or nothing. A chapter the contents do not
-      // name is reachable by turning the page and absent from the list.
-      title: group.title,
-      order,
-      styleText: styleChunks.join("\n"),
-      bodyClassName: body.className,
-      bodyStyle: body.style,
-      bodyDir: body.dir,
-      bodyLang: resolveChapterLanguage(body.lang, blocks),
-      // Renumbered across the chapter: each document counts its own blocks
-      // from zero, and the ordinal is the block's place in what is read.
-      blocks: blocks.length
-        ? blocks.map((block, index) => ({ ...block, order: index }))
-        : createEmptyChapter(order),
-      parserVersion: PARSER_VERSION,
-    });
+    const html = await entry.async("text");
+    const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
+    const styleText = await collectChapterStyles(zip, item.href, chapterId, document, seenStyles, sheets);
+    if (styleText) {
+      styleChunks.push(styleText);
+    }
+    await sanitizeChapterDocument(document, zip, item.href);
+    // The chapter's own attributes are the ones it opens with; a plate
+    // halfway through does not get to restate them.
+    body ??= {
+      className: document.body?.getAttribute("class") ?? undefined,
+      style: document.body?.getAttribute("style") ?? undefined,
+      dir: document.body?.getAttribute("dir") ?? undefined,
+      lang:
+        document.body?.getAttribute("lang") ??
+        document.body?.getAttribute("xml:lang") ??
+        undefined,
+    };
+    blocks.push(...normalizeChapter(document.body, item.href));
   }
 
-  return chapters;
+  if (!body) {
+    return undefined;
+  }
+
+  return {
+    id: chapterStorageId(bookId, chapterId),
+    bookId,
+    chapterId,
+    href: group.lead.href,
+    // Whatever the book calls it, or nothing. A chapter the contents do not
+    // name is reachable by turning the page and absent from the list.
+    title: group.title,
+    order,
+    styleText: styleChunks.join("\n"),
+    bodyClassName: body.className,
+    bodyStyle: body.style,
+    bodyDir: body.dir,
+    bodyLang: resolveChapterLanguage(body.lang, blocks),
+    // Renumbered across the chapter: each document counts its own blocks
+    // from zero, and the ordinal is the block's place in what is read.
+    blocks: blocks.length
+      ? blocks.map((block, index) => ({ ...block, order: index }))
+      : createEmptyChapter(order),
+    parserVersion: PARSER_VERSION,
+  };
 }
 
 /** Kana. No Chinese or Korean text contains it, which is what makes it decisive. */
@@ -357,6 +368,7 @@ async function collectChapterStyles(
   chapterId: string,
   document: Document,
   seen: Set<string>,
+  sheets: Map<string, Promise<string>>,
 ): Promise<string> {
   const scopeSelector = `.chapter-scope[data-chapter-scope="${chapterId}"] .reader-block-html`;
   const styleChunks: string[] = [];
@@ -387,8 +399,12 @@ async function collectChapterStyles(
       continue;
     }
     seen.add(`link:${resolved}`);
-    const css = await rewriteCssUrls(await entry.async("text"), resolved, zip);
-    styleChunks.push(scopeEpubCssText(css, scopeSelector));
+    let css = sheets.get(resolved);
+    if (!css) {
+      css = entry.async("text").then(source => rewriteCssUrls(source, resolved, zip));
+      sheets.set(resolved, css);
+    }
+    styleChunks.push(scopeEpubCssText(await css, scopeSelector));
   }
 
   return styleChunks.join("\n");
@@ -402,7 +418,7 @@ async function sanitizeChapterDocument(document: Document, zip: JSZip, chapterPa
       continue;
     }
 
-    await sanitizeAttributes(element, zip, chapterPath);
+    if (element.hasAttributes()) await sanitizeAttributes(element, zip, chapterPath);
   }
 }
 
@@ -479,10 +495,10 @@ async function rewriteCssUrls(cssText: string, cssPath: string, zip: JSZip): Pro
   return nextText;
 }
 
-async function normalizeChapter(
+function normalizeChapter(
   body: Element | null,
   chapterPath: string,
-): Promise<NormalizedBlock[]> {
+): NormalizedBlock[] {
   if (!body) {
     return [];
   }
@@ -518,7 +534,7 @@ async function normalizeChapter(
     }
   };
 
-  const visit = async (node: Node): Promise<void> => {
+  const visit = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = normalizeTextContent(node.textContent ?? "");
       if (text) {
@@ -550,7 +566,7 @@ async function normalizeChapter(
       // carries alive by attaching it to the next block we emit.
       pendingAnchorIds.push(...collectOwnAnchorId(element));
       for (const child of Array.from(element.childNodes)) {
-        await visit(child);
+        visit(child);
       }
       return;
     }
@@ -559,7 +575,7 @@ async function normalizeChapter(
   };
 
   for (const child of Array.from(body.childNodes)) {
-    await visit(child);
+    visit(child);
   }
 
   // Empty is a fact about this document, not about the chapter: a chapter is
@@ -599,7 +615,7 @@ function shouldCaptureContainer(element: Element): boolean {
  * attributes so chapter CSS still applies.
  */
 function splitOnBlankLines(element: Element): Element[] {
-  if (NON_SPLITTABLE_TAGS.has(element.tagName.toUpperCase())) {
+  if (element.childElementCount < 2 || NON_SPLITTABLE_TAGS.has(element.tagName.toUpperCase())) {
     return [element];
   }
 
@@ -735,16 +751,13 @@ function elementToBlock(
   const indented = /^\s/.test(text.replaceAll(LINE_BREAK_MARKER, ""));
   const tagName = element.tagName.toLowerCase();
   const kind = isBlockKind(tagName) ? tagName : "generic";
-  const hasMedia = !!element.querySelector("img, svg, figure, image") || tagName === "img" || tagName === "svg";
-  const hasLineBreak = tagName === "br" || !!element.querySelector("br");
   const translatable = kind !== "img" && kind !== "hr" && !!sourceText;
   const sentenceIds = translatable
     ? createSentenceIds(blockId, sourceText)
     : undefined;
 
-  if (!translatable && !hasMedia && !hasLineBreak && kind !== "hr") {
-    return undefined;
-  }
+  if (!translatable && kind !== "hr" && tagName !== "img" && tagName !== "svg" && tagName !== "br" &&
+      !element.querySelector("img, svg, figure, image, br")) return undefined;
 
   const block = { blockId, kind, tagName, sourceHtml, sourceText, translatable, order };
   if (kind === "img") {
@@ -781,7 +794,10 @@ function collectTextWithBreaks(node: Node): string {
     return "";
   }
 
-  const inner = Array.from(element.childNodes).map(collectTextWithBreaks).join("");
+  const onlyChild = element.firstChild;
+  const inner = onlyChild?.nodeType === Node.TEXT_NODE && !onlyChild.nextSibling
+    ? onlyChild.textContent ?? ""
+    : Array.from(element.childNodes).map(collectTextWithBreaks).join("");
   // A block-level element begins and ends a line as surely as a <br> does. Only
   // <br> counted before, so a letter typeset as divs — a date, a salutation, a
   // body, a signature — came through as one run of text joined by spaces, and
@@ -835,15 +851,12 @@ function chapterIdFromHref(bookId: string, href: string, order: number): string 
   return `${order + 1}-${bookId.slice(0, 8)}-${safe || "chapter"}`;
 }
 
-function findAllByLocalName(root: ParentNode | null | undefined, localName: string): Element[] {
-  if (!root) {
-    return [];
-  }
-  return Array.from(root.querySelectorAll("*")).filter((element) => element.localName === localName);
+function findAllByLocalName(root: Document | Element | undefined, localName: string): Element[] {
+  return Array.from(root?.getElementsByTagNameNS("*", localName) ?? []);
 }
 
-function findFirstByLocalName(root: ParentNode | null | undefined, localName: string): Element | undefined {
-  return findAllByLocalName(root, localName)[0];
+function findFirstByLocalName(root: Document | Element, localName: string): Element | undefined {
+  return root.getElementsByTagNameNS("*", localName)[0];
 }
 
 function findFirstChildByLocalName(root: ParentNode | null | undefined, localName: string): Element | undefined {

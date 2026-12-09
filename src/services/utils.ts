@@ -69,47 +69,31 @@ function ellipsisDotIndexes(input: string): Set<number> {
 export function splitSentenceSegments(text: string): string[] {
   const input = text.replace(/\r\n/g, "\n");
   const segments: string[] = [];
-  let current = "";
-
   const ellipsisDots = ellipsisDotIndexes(input);
-  const isBoundaryChar = (char: string): boolean => /[.!?。！？;；]/.test(char);
-  const isBoundaryAt = (index: number): boolean =>
-    index >= 0 && isBoundaryChar(input[index] ?? "") && !ellipsisDots.has(index);
-  const isClosingChar = (char: string): boolean => /["')\]”’》」』】]/.test(char);
+  const stops = /[.!?。！？;；]|\n(?=\n)|["')\]”’》」』】]/g;
+  const punctuation = /[.!?。！？;；]/;
+  let start = 0;
+  let match: RegExpExecArray | null;
+  while ((match = stops.exec(input))) {
+    const index = match.index;
+    const char = match[0];
+    if (ellipsisDots.has(index)) continue;
+    if (char !== "\n" && !punctuation.test(char) &&
+        !(index > 0 && punctuation.test(input[index - 1]) && !ellipsisDots.has(index - 1))) continue;
 
-  for (let index = 0; index < input.length; index += 1) {
-    const char = input[index];
-    current += char;
-
-    const next = input[index + 1] ?? "";
-    const nextTwo = `${next}${input[index + 2] ?? ""}`;
-    const boundaryByPunctuation = isBoundaryAt(index);
-    const boundaryByParagraph = char === "\n" && next === "\n";
-    const boundaryByClosingPunctuation = isClosingChar(char) && isBoundaryAt(index - 1);
-
-    if (!(boundaryByPunctuation || boundaryByParagraph || boundaryByClosingPunctuation)) {
-      continue;
+    let end = index + 1;
+    if (!input.startsWith("\n\n", end)) {
+      while (end < input.length && /\s/.test(input[end])) end++;
     }
-
-    while (index + 1 < input.length && /\s/.test(input[index + 1]) && nextTwo !== "\n\n") {
-      index += 1;
-      current += input[index];
+    const segment = input.slice(start, end);
+    if (segment.trim()) {
+      segments.push(segment);
+      start = end;
     }
-
-    if (current.trim()) {
-      segments.push(current);
-      current = "";
-    }
+    stops.lastIndex = end;
   }
-
-  if (current.trim()) {
-    segments.push(current);
-  }
-
-  if (!segments.length && input.trim()) {
-    return [input];
-  }
-
+  const tail = input.slice(start);
+  if (tail.trim()) segments.push(tail);
   return segments;
 }
 

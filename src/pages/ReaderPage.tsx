@@ -125,7 +125,6 @@ export function ReaderPage() {
   const [chapterLoading, setChapterLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [promptHash, setPromptHash] = useState("");
-  const [activeSentenceId, setActiveSentenceId] = useState<string | undefined>();
   const [bookTerms, setBookTerms] = useState<GlossaryEntry[]>([]);
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   /** Which chapters are being mined for terms. Scoped for the same reason
@@ -208,9 +207,14 @@ export function ReaderPage() {
   const notesRemaining = currentChapter ? (notesRemainingByChapter[currentChapter.chapterId] ?? 0) : 0;
   const canRetranslate = translatedCount > 0 && !translationBusy;
   // Proposals from other chapters are not this chapter's business.
-  const chapterTerms = selectForChapter(bookTerms, currentChapter?.chapterId);
-  const glossaryConflicts = detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId);
-  const termContradictions = detectTermContradictions(chapterTerms);
+  const chapterTerms = useMemo(
+    () => selectForChapter(bookTerms, currentChapter?.chapterId), [bookTerms, currentChapter?.chapterId],
+  );
+  const glossaryConflicts = useMemo(
+    () => detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId),
+    [chapterTerms, currentChapter, segmentsByBlockId],
+  );
+  const termContradictions = useMemo(() => detectTermContradictions(chapterTerms), [chapterTerms]);
   const attentionCount = glossaryConflicts.length + termContradictions.length;
 
   // The meter describes the whole chapter even when a job retries a single block.
@@ -311,7 +315,6 @@ export function ReaderPage() {
     const desiredChapter = chapters.find((chapter) => chapter.chapterId === chapterId) ?? chapters[0];
     openChapterIdRef.current = desiredChapter.chapterId;
     setCurrentChapter(desiredChapter);
-    setActiveSentenceId(undefined);
     // Both are placed against something on the page just left.
     setNoteDraft(null);
     setTermDraft(null);
@@ -427,7 +430,7 @@ export function ReaderPage() {
     }
 
     restorePendingRef.current = true;
-    scrollRef.current.scrollTo({ top: 0 });
+    readingViewport(scrollRef.current).scrollTo({ top: 0 });
   }, [currentChapter]);
 
   useLayoutEffect(() => {
@@ -442,27 +445,14 @@ export function ReaderPage() {
     };
 
     const fragment = decodeFragment(location.hash);
-    if (fragment) {
-      requestAnimationFrame(() => {
-        scrollToFragment(container, fragment);
-        settle();
-      });
-      return;
-    }
-
     const progress = restoreTarget.progress;
-    const node = progress
-      ? container.querySelector<HTMLElement>(`[data-block-id="${cssEscape(progress.blockId)}"]`)
-      : null;
-    if (!progress || !node) {
+    const node = fragment ? findFragment(container, fragment) : progress &&
+      container.querySelector<HTMLElement>(`.reader-row[data-block-id="${cssEscape(progress.blockId)}"]`);
+    if (!node) {
       settle();
       return;
     }
-
-    requestAnimationFrame(() => {
-      container.scrollTo({ top: Math.max(0, offsetWithin(container, node) + progress.intraBlockOffset - 20) });
-      settle();
-    });
+    return positionReader(container, node, fragment ? 0 : progress!.intraBlockOffset, settle);
   }, [currentChapter, location.hash, restoreTarget]);
 
   useEffect(() => {
@@ -471,6 +461,7 @@ export function ReaderPage() {
       return;
     }
 
+    const rows = container.querySelectorAll<HTMLElement>(":scope > .reader-grid > .reader-row");
     let saveTimer: number | undefined;
     const handleScroll = () => {
       if (restorePendingRef.current) {
@@ -480,7 +471,7 @@ export function ReaderPage() {
       window.clearTimeout(saveTimer);
 
       saveTimer = window.setTimeout(() => {
-        void persistProgress(currentChapter, container, progressRepository);
+        void persistProgress(currentChapter, container, rows, progressRepository);
       }, 180);
     };
 
@@ -488,13 +479,15 @@ export function ReaderPage() {
       if (restorePendingRef.current) {
         return;
       }
-      void persistProgress(currentChapter, container, progressRepository);
+      void persistProgress(currentChapter, container, rows, progressRepository);
     };
 
     container.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       container.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("beforeunload", handleBeforeUnload);
       window.clearTimeout(saveTimer);
     };
@@ -961,9 +954,9 @@ export function ReaderPage() {
     }
 
     if (destinationChapter.chapterId === currentChapter.chapterId) {
-      if (fragment) {
-        scrollToFragment(scrollRef.current, fragment);
-      }
+      const container = scrollRef.current;
+      const target = container && fragment && findFragment(container, fragment);
+      if (target) positionReader(container!, target, 0);
       return;
     }
 
@@ -1350,9 +1343,6 @@ export function ReaderPage() {
                 bodyLang={currentChapter.bodyLang ?? book?.language}
                 translation={segmentsByBlockId[block.blockId]}
                 translating={translationBusy}
-                activeSentenceId={activeSentenceId}
-                onSentenceEnter={setActiveSentenceId}
-                onSentenceLeave={() => setActiveSentenceId(undefined)}
                 onLinkActivate={handleInternalLink}
                 onRetryBlock={(blockId) =>
                   void runTranslation("retranslate", { blockIds: [blockId], skipConfirm: true })
@@ -1436,32 +1426,37 @@ export function ReaderPage() {
   );
 }
 
-/**
- * How far a block sits from the top of the scroller.
- *
- * offsetTop is measured from the nearest *positioned* ancestor. Nothing in the
- * reader is positioned, so it answered from the top of the document instead —
- * currently a constant 65px too large, which happened to cancel out because
- * saving and restoring made the same error. This does not rely on that: adding
- * a `position` anywhere above the scroller would have silently broken both.
- */
-function offsetWithin(container: HTMLElement, node: HTMLElement): number {
-  return node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+// The desktop pane scrolls independently. The stacked layout scrolls the document.
+function readingViewport(container: HTMLElement): HTMLElement {
+  return getComputedStyle(container).overflowY === "visible" ? document.documentElement : container;
+}
+
+function viewportTop(viewport: HTMLElement): number {
+  return viewport === document.documentElement ? 0 : viewport.getBoundingClientRect().top;
+}
+
+function offsetWithin(viewport: HTMLElement, node: HTMLElement): number {
+  return node.getBoundingClientRect().top - viewportTop(viewport) + viewport.scrollTop;
 }
 
 async function persistProgress(
   currentChapter: ChapterRecord,
   container: HTMLDivElement,
+  rows: NodeListOf<HTMLElement>,
   progressRepository: ReaderProgressRepository,
 ): Promise<void> {
-  const blockNodes = Array.from(container.querySelectorAll<HTMLElement>("[data-block-id]"));
-  const current = blockNodes.reduce<HTMLElement | null>((result, node) => {
-    if (offsetWithin(container, node) - 24 <= container.scrollTop) {
-      return node;
-    }
-    return result;
-  }, blockNodes[0] ?? null);
-
+  // Rows follow document order in both reader layouts. Find the last top edge
+  // at or above the reading line without measuring every row in the chapter.
+  const top = viewportTop(readingViewport(container));
+  const readingLine = top + 24;
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (rows[mid].getBoundingClientRect().top <= readingLine) low = mid + 1;
+    else high = mid;
+  }
+  const current = rows.item(Math.max(0, low - 1));
   if (!current) {
     return;
   }
@@ -1470,7 +1465,7 @@ async function persistProgress(
     bookId: currentChapter.bookId,
     chapterId: currentChapter.chapterId,
     blockId: current.dataset.blockId ?? currentChapter.blocks[0]?.blockId ?? "",
-    intraBlockOffset: container.scrollTop - offsetWithin(container, current),
+    intraBlockOffset: top - current.getBoundingClientRect().top,
     updatedAt: new Date().toISOString(),
   });
 }
@@ -1595,21 +1590,41 @@ function decodeFragment(rawHash: string): string {
   }
 }
 
-function scrollToFragment(container: HTMLDivElement | null, fragment: string): void {
-  if (!container || !fragment) {
-    return;
-  }
-
+function findFragment(container: HTMLElement, fragment: string): HTMLElement | null {
   const escaped = cssEscape(fragment);
-  const target =
-    container.querySelector<HTMLElement>(`#${escaped}`) ??
-    container.querySelector<HTMLElement>(`a[name="${escaped}"]`);
+  return container.querySelector<HTMLElement>(`#${escaped}`) ?? container.querySelector<HTMLElement>(`a[name="${escaped}"]`);
+}
 
-  if (target) {
-    container.scrollTo({
-      top: Math.max(0, offsetWithin(container, target) - 20),
-    });
+// Offscreen paragraphs gain their measured heights when the browser scrolls
+// to them. Recheck the anchor after layout, stopping immediately on user input.
+function positionReader(container: HTMLElement, node: HTMLElement, offset: number, settled?: () => void) {
+  const viewport = readingViewport(container);
+  const controller = new AbortController();
+  let frame = 0;
+  let stable = 0;
+  let attempts = 0;
+  const finish = () => {
+    cancelAnimationFrame(frame);
+    controller.abort();
+    settled?.();
+  };
+  function align() {
+    if (!node.isConnected) return finish();
+    const desired = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight, offsetWithin(viewport, node) + offset - 20));
+    if (Math.abs(desired - viewport.scrollTop) > 1) {
+      viewport.scrollTop = desired;
+      stable = 0;
+    } else {
+      stable++;
+    }
+    if (stable >= 2 || ++attempts >= 10) finish();
+    else frame = requestAnimationFrame(align);
   }
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    window.addEventListener(type, finish, { passive: true, signal: controller.signal });
+  }
+  frame = requestAnimationFrame(align);
+  return finish;
 }
 
 function cssEscape(value: string): string {

@@ -11,6 +11,8 @@ import {
   type TranslationSegmentRecord,
 } from "../app/types";
 import {
+  dbFirstChapter,
+  dbReplaceChapters,
   dbDelete,
   dbDeleteWhere,
   dbGet,
@@ -39,25 +41,25 @@ export class LibraryRepository {
    * and remove records scoped to chapters the new parser no longer produces. */
   async replaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
     const live = new Set(chapters.map((chapter) => chapter.chapterId));
-    for (const chapter of chapters) {
-      await dbPut("chapters", chapter);
-    }
+    await dbReplaceChapters(bookId, chapters);
 
     const orphaned = (record: { bookId: string; chapterId: string }): boolean =>
       record.bookId === bookId && !live.has(record.chapterId);
 
-    await dbDeleteWhere("chapters", orphaned);
-    await dbDeleteWhere("translationSegments", orphaned);
+    await dbDeleteWhere("translationSegments", orphaned, {
+      index: "translationLookup", query: IDBKeyRange.bound([bookId], [bookId, []]),
+    });
     await dbDeleteWhere("translationJobs", orphaned);
     // Only a proposal carries a chapter; a term ruled on belongs to the book.
     await dbDeleteWhere(
       "glossaryEntries",
       (entry) => entry.bookId === bookId && !!entry.chapterId && !live.has(entry.chapterId),
+      { index: "bookId", query: bookId },
     );
 
     // A scan is remembered so a chapter is mined once. Chapters that no longer
     // exist would keep that record growing for the life of the book.
-    for (const analysis of await dbGetAll("bookEntityAnalyses")) {
+    for (const analysis of await dbGetAllByIndex("bookEntityAnalyses", "bookId", bookId)) {
       if (analysis.bookId !== bookId || !analysis.scannedChapterIds?.length) {
         continue;
       }
@@ -72,6 +74,10 @@ export class LibraryRepository {
     if (progress && !live.has(progress.chapterId)) {
       await dbDelete("progress", bookId);
     }
+  }
+
+  getFirstChapter(bookId: string): Promise<ChapterRecord | undefined> {
+    return dbFirstChapter(bookId);
   }
 
   async getChapters(bookId: string): Promise<ChapterRecord[]> {

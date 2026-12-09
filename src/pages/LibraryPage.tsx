@@ -145,8 +145,7 @@ export function LibraryPage() {
 
   async function openBook(book: BookRecord): Promise<void> {
     const progress = progressByBook[book.id] ?? (await progressRepository.getProgress(book.id));
-    const chapters = await libraryRepository.getChapters(book.id);
-    const chapterId = progress?.chapterId ?? chapters[0]?.chapterId ?? book.toc[0]?.chapterId;
+    const chapterId = progress?.chapterId ?? (await libraryRepository.getFirstChapter(book.id))?.chapterId ?? book.toc[0]?.chapterId;
     if (chapterId) {
       navigate(`/reader/${book.id}/${encodeURIComponent(chapterId)}`);
     }

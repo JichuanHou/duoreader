@@ -235,6 +235,27 @@ button { padding: 90px !important; color: rgb(250, 0, 0) !important; }
     equal(style(interactive, ".target-pane .sentence-token.active").backgroundColor, sourceHighlight, "Matching translation highlight");
   });
 
+  const localHover = document.createElement("div");
+  fixtureArea.append(localHover);
+  createRoot(localHover).render(createElement(ReaderBlock, {
+    block, chapterScopeId: ch.chapterId, translation: translation(ch, block.blockId, "completed"),
+  }));
+  const nextPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  await nextPaint();
+  const token = element(localHover, ".source-pane .sentence-token");
+  token.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await nextPaint();
+  check("Hover highlights both panes without replacing the selected text", () => {
+    assert(token.isConnected && token.classList.contains("active"), "Source token was replaced or missed");
+    equal(element(localHover, ".target-pane .sentence-token.active").dataset.sentenceId!,
+      token.dataset.sentenceId!, "Matching target sentence");
+  });
+  token.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: fixtureArea }));
+  await nextPaint();
+  check("Leaving a paragraph clears both sentence highlights", () => {
+    assert(!localHover.querySelector(".sentence-token.active"), "Highlight remained after leaving");
+  });
+
   const replaceSync = CSSStyleSheet.prototype.replaceSync;
   let fallback: ChapterRecord;
   try {

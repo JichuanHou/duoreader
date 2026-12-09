@@ -173,6 +173,30 @@ async function withStore<K extends keyof StoreMap, T>(
   return result;
 }
 
+/** Replace just this book's chapters, with one commit and no reads of chapter bodies. */
+export async function dbReplaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction("chapters", "readwrite");
+  const store = tx.objectStore("chapters");
+  const oldKeys = store.index("bookId").getAllKeys(bookId);
+  const live = new Set(chapters.map(chapter => chapter.id));
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    oldKeys.onsuccess = () => {
+      for (const key of oldKeys.result) {
+        if (!live.has(String(key))) store.delete(key);
+      }
+      for (const chapter of chapters) store.put(chapter);
+    };
+  });
+}
+
+export function dbFirstChapter(bookId: string): Promise<ChapterRecord | undefined> {
+  const range = IDBKeyRange.bound([bookId, 0], [bookId, Number.MAX_SAFE_INTEGER]);
+  return withStore("chapters", "readonly", store => store.index("bookId_order").get(range));
+}
+
 export async function dbPut<K extends keyof StoreMap>(name: K, value: StoreMap[K]): Promise<void> {
   await withStore(name, "readwrite", store => store.put(value));
 }
@@ -197,13 +221,15 @@ export function dbGetAllByIndex<K extends keyof StoreMap>(
 
 export async function dbDeleteWhere<K extends keyof StoreMap>(
   name: K, predicate: (value: StoreMap[K]) => boolean,
+  filter?: { index: string; query: IDBValidKey | IDBKeyRange },
 ): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(name, "readwrite");
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = tx.onabort = () => reject(tx.error);
-    const request = tx.objectStore(name).openCursor();
+    const store = tx.objectStore(name);
+    const request = filter ? store.index(filter.index).openCursor(filter.query) : store.openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;

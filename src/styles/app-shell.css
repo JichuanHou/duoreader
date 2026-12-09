@@ -232,6 +232,16 @@
   color: var(--text);
 }
 
+/* Keep offscreen paragraphs searchable while deferring their line layout.
+   Measure review controls, illustrations and tables normally. */
+@media screen {
+  .reader-row:is([data-block-kind="p"], [data-block-kind="generic"]) .reader-block-html:not(:has(img, svg, table, video, audio, iframe)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 9rem;
+    overflow-clip-margin: 2em;
+  }
+}
+
 .source-pane .reader-block-html {
   text-align: justify;
   hyphens: auto;

@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { NormalizedBlock, TranslationSegmentRecord } from "../app/types";
 import {
   annotateSourceHtmlWithSentences,
@@ -15,8 +15,8 @@ interface ReaderBlockProps {
   /** Whether a run is in flight, which is what makes a gap "pending". */
   translating?: boolean;
   activeSentenceId?: string;
-  onSentenceEnter: (sentenceId: string) => void;
-  onSentenceLeave: () => void;
+  onSentenceEnter?: (sentenceId: string) => void;
+  onSentenceLeave?: () => void;
   onLinkActivate?: (link: ActivatedLink) => void;
   onRetryBlock?: (blockId: string) => void;
   /** This line is being read again right now. */
@@ -53,6 +53,18 @@ export interface ReviewNote {
   previousText?: string;
 }
 
+// Imported blocks are immutable. Reuse their sentence markup when turning back a page.
+const sourceMarkup = new WeakMap<NormalizedBlock, { __html: string }>();
+
+function getSourceMarkup(block: NormalizedBlock) {
+  let markup = sourceMarkup.get(block);
+  if (!markup) {
+    markup = { __html: annotateSourceHtmlWithSentences(block.sourceHtml, block.sentenceIds) };
+    sourceMarkup.set(block, markup);
+  }
+  return markup;
+}
+
 export function ReaderBlock({
   block,
   chapterScopeId,
@@ -76,8 +88,22 @@ export function ReaderBlock({
   // Dismissing the failure note leaves the source in its place, so a block that
   // will not translate stops interrupting the column.
   const [failureDismissed, setFailureDismissed] = useState(false);
-  const sourceHtml = annotateSourceHtmlWithSentences(block.sourceHtml, block.sentenceIds, activeSentenceId);
-  const translatedHtml = getTranslatedHtml(block, translation, activeSentenceId);
+  const rowRef = useRef<HTMLElement>(null);
+  const [hovered, setHovered] = useState<string>();
+  const active = activeSentenceId ?? hovered;
+  const source = getSourceMarkup(block);
+  const target = useMemo(() => ({
+    __html: getTranslatedHtml(block, translation),
+  }), [block, translation]);
+
+  // Highlight both panes without rebuilding their markup or disturbing the selection.
+  useLayoutEffect(() => {
+    if (!active || !rowRef.current) return;
+    const spans = Array.from(rowRef.current.querySelectorAll<HTMLElement>(".sentence-token[data-sentence-id]"))
+      .filter(span => span.dataset.sentenceId === active);
+    for (const span of spans) span.classList.add("active");
+    return () => { for (const span of spans) span.classList.remove("active"); };
+  }, [active, source, target]);
   const failed = translation?.status === "failed" && !failureDismissed;
   const missing = block.translatable && !translation?.translatedText && translation?.status !== "failed";
   // Only a line that has a translation to read back, and only while a note
@@ -88,7 +114,8 @@ export function ReaderBlock({
     const target = event.target as HTMLElement;
     const sentenceNode = target.closest<HTMLElement>("[data-sentence-id]");
     if (sentenceNode?.dataset.sentenceId) {
-      onSentenceEnter(sentenceNode.dataset.sentenceId);
+      setHovered(sentenceNode.dataset.sentenceId);
+      onSentenceEnter?.(sentenceNode.dataset.sentenceId);
     }
   };
 
@@ -117,19 +144,20 @@ export function ReaderBlock({
 
   const paneProps = {
     "data-chapter-scope": chapterScopeId, dir: bodyDir, lang: bodyLang,
-    onMouseOver: handleMouseOver, onMouseLeave: () => onSentenceLeave(), onClick: handleClick,
+    onMouseOver: handleMouseOver, onClick: handleClick,
+    onMouseLeave: () => { setHovered(undefined); onSentenceLeave?.(); },
   };
-  function content(html: string) {
+  function content(markup: { __html: string }) {
     return (
       <div className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
-        dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={{ __html: html }} />
+        dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />
     );
   }
 
   return (
-    <article className="reader-row" data-block-id={block.blockId}>
+    <article ref={rowRef} className="reader-row" data-block-kind={block.kind} data-block-id={block.blockId}>
       <section className="reader-cell source-pane chapter-scope" {...paneProps}>
-        {content(sourceHtml)}
+        {content(source)}
       </section>
       <section
         className="reader-cell target-pane chapter-scope"
@@ -167,7 +195,7 @@ export function ReaderBlock({
           </div>
         ) : (
           <>
-            {content(translatedHtml)}
+            {content(target)}
             {/* Held to the row's hover, so the column stays a page of prose
                 until the reader has actually stopped on a line. */}
             {canReview ? (
@@ -255,7 +283,6 @@ export function ReaderBlock({
 function getTranslatedHtml(
   block: NormalizedBlock,
   translation: TranslationSegmentRecord | undefined,
-  activeSentenceId?: string,
 ): string {
   if (!block.translatable) {
     return block.sourceHtml;
@@ -268,6 +295,5 @@ function getTranslatedHtml(
     blockKind: block.kind,
     translatedText: translation?.translatedText ?? "",
     sentenceIds: block.sentenceIds,
-    activeSentenceId,
   });
 }
