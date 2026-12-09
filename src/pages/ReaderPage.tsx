@@ -838,6 +838,10 @@ export function ReaderPage() {
       linkText: link.text, chapterOfDocument: doc => chapterByDocument.get(doc),
     });
     if (note) {
+      if (noteDraft?.chapterId === note.chapter.chapterId && noteDraft?.blockId === note.block.blockId) {
+        setNoteDraft(null);
+        return;
+      }
       setNoteDraft({
         marker: note.marker, sourceText: noteBodyText(note.block.sourceText, note.marker, note.backLinkTexts),
         translatedText: await lookUpNoteTranslation(note.chapter.chapterId, note.block.blockId, note.marker, note.backLinkTexts),

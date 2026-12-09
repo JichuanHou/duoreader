@@ -38,11 +38,17 @@ export function NotePopover({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onDismiss(); };
     const onScroll = (e: Event) => { if (!popoverRef.current?.contains(e.target as Node)) onDismiss(); };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!popoverRef.current?.contains(target) && !target?.closest("a[href]")) onDismiss();
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("mousedown", onMouseDown);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("mousedown", onMouseDown);
     };
   }, [onDismiss]);
 
