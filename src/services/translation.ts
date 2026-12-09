@@ -10,13 +10,13 @@ import { nowIso, sha256Hex, translationKey } from "./utils";
 
 interface TranslateBatchArgs extends ModelConnection {
   targetLanguage: string; prompt: string; glossaryEntries: GlossaryEntry[]; blocks: TranslationBlockInput[];
-  contextBlocks?: TranslationContextBlock[]; signal: AbortSignal; timeoutMs?: number; refine?: boolean;
+  contextBlocks?: TranslationContextBlock[]; chapterTerms?: Map<string, string>; signal: AbortSignal; timeoutMs?: number; refine?: boolean;
   onDelta?: (value: string) => void; onPhase?: (phase: TranslationBatchPhase) => void;
 }
 
 interface TranslateChapterArgs extends TranslationKey, ModelConnection {
   blocks: NormalizedBlock[]; prompt: string; promptHash?: string; requestTimeoutMs?: number;
-  glossaryEntries?: GlossaryEntry[]; refine?: boolean; mode?: TranslationRunMode; onlyBlockIds?: string[];
+  glossaryEntries?: GlossaryEntry[]; refine?: boolean; refineModel?: string; mode?: TranslationRunMode; onlyBlockIds?: string[];
 }
 
 export interface TranslationContextBlock { sourceText: string; translatedText?: string }
@@ -55,7 +55,7 @@ export class TranslationAdapter {
     for (let attempt = 1; ; attempt += 1) {
       const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
       try {
-        draft = parseModelJson(text, args.blocks);
+        draft = parseModelJson(text, args.blocks, args.chapterTerms);
         break;
       } catch (error) {
         const message = error instanceof Error ? error.message : "The model's reply could not be read.";
@@ -64,9 +64,12 @@ export class TranslationAdapter {
         }
       }
     }
-    const translated = args.refine ? draft.filter((i) => i.translatedText.trim()) : [];
-    if (!translated.length) return draft;
+    return args.refine ? this.refineBatch(args, draft) : draft;
+  }
 
+  async refineBatch(args: TranslateBatchArgs, draft: TranslationBatchResult[]): Promise<TranslationBatchResult[]> {
+    const translated = draft.filter((i) => i.translatedText.trim());
+    if (!translated.length) return draft;
     try {
       args.onPhase?.("reflect");
       const suggestions = await this.requestReflection(args, translated);
@@ -283,7 +286,6 @@ export class TranslationOrchestrator {
         this.emit(jobId, { clearedBlockIds, job: toSnapshot(baseJob) });
       }
 
-      let nextIndex = 0;
       let completedBatches = 0;
       let completedBlocks = 0;
       let failedBlocks = 0;
@@ -293,47 +295,79 @@ export class TranslationOrchestrator {
         activeBatchIndex: Math.min(batches.length, completedBatches + 1), status, lastError, updatedAt: nowIso(),
       });
 
-      const runWorker = async () => {
-        while (!controller.signal.aborted) {
-          const index = nextIndex++;
-          if (index >= batches.length) return;
-          const batch = batches[index];
-          try {
-            const results = await this.adapter.translateBatch({
-              ...args, timeoutMs: args.requestTimeoutMs, glossaryEntries: args.glossaryEntries ?? [],
-              blocks: batch, contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
-              signal: controller.signal,
-              onPhase: (next) => {
-                if (controller.signal.aborted || next === activePhase) return;
-                activePhase = next;
-                this.emit(jobId, { job: toSnapshot(currentState(), { phase: next }) });
-              },
-            });
-            if (controller.signal.aborted) return;
+      const chapterTerms = new Map<string, string>();
+      const draftsToRefine: { batch: TranslationBlockInput[]; draft: TranslationBatchResult[] }[] = [];
+      for (const batch of batches) {
+        if (controller.signal.aborted) break;
+        try {
+          const draft = await this.adapter.translateBatch({
+            ...args, refine: false, timeoutMs: args.requestTimeoutMs, glossaryEntries: args.glossaryEntries ?? [],
+            chapterTerms,
+            blocks: batch, contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) break;
+          const segmentMap = new Map(draft.map((r) => [r.blockId, r.translatedText]));
+          const batchSegments = batch.map((b) => makeSegment(b.blockId, segmentMap.get(b.blockId) ?? "", "The model returned no translation for this block."));
+          await this.repository.saveSegments(batchSegments);
+          for (const s of batchSegments) if (s.translatedText.trim()) renderedText.set(s.blockId, s.translatedText);
 
-            const segmentMap = new Map(results.map((r) => [r.blockId, r.translatedText]));
-            const batchSegments = batch.map((b) => makeSegment(b.blockId, segmentMap.get(b.blockId) ?? "", "The model returned no translation for this block."));
-            await this.repository.saveSegments(batchSegments);
-            for (const s of batchSegments) if (s.translatedText.trim()) renderedText.set(s.blockId, s.translatedText);
-
-            const batchCompleted = batchSegments.filter((s) => s.status === "completed").length;
-            completedBatches += 1;
-            completedBlocks += batchCompleted;
-            failedBlocks += batchSegments.length - batchCompleted;
-            await publish(currentState(), batchSegments);
-          } catch (error) {
-            if (controller.signal.aborted) return;
-            const message = error instanceof Error ? error.message : "Unknown translation error.";
-            const failedSegments = batch.map((b) => makeSegment(b.blockId, "", message));
-            await this.repository.saveSegments(failedSegments);
-            completedBatches += 1;
-            failedBlocks += failedSegments.length;
-            await publish(currentState("running", message), failedSegments);
+          const batchCompleted = batchSegments.filter((s) => s.status === "completed").length;
+          completedBatches += 1;
+          completedBlocks += batchCompleted;
+          failedBlocks += batchSegments.length - batchCompleted;
+          if (args.refine && batchCompleted > 0) {
+            for (const sub of splitRefineWindows(batch, draft)) draftsToRefine.push(sub);
           }
+          await publish(currentState(), batchSegments);
+        } catch (error) {
+          if (controller.signal.aborted) break;
+          const message = error instanceof Error ? error.message : "Unknown translation error.";
+          const failedSegments = batch.map((b) => makeSegment(b.blockId, "", message));
+          await this.repository.saveSegments(failedSegments);
+          completedBatches += 1;
+          failedBlocks += failedSegments.length;
+          await publish(currentState("running", message), failedSegments);
         }
-      };
+      }
 
-      await Promise.all(Array.from({ length: Math.min(4, batches.length) }, runWorker));
+      if (!controller.signal.aborted && draftsToRefine.length) {
+        let nextRefine = 0;
+        const refineWorker = async () => {
+          while (!controller.signal.aborted) {
+            const entry = draftsToRefine[nextRefine++];
+            if (!entry) return;
+            try {
+              const refined = await this.adapter.refineBatch({
+                ...args, model: args.refineModel?.trim() || args.model, timeoutMs: args.requestTimeoutMs, glossaryEntries: args.glossaryEntries ?? [],
+                chapterTerms,
+                blocks: entry.batch,
+                contextBlocks: buildBidirectionalContext(entry.batch, orderedBlocks, blockPositions, renderedText),
+                signal: controller.signal,
+                onPhase: (next) => {
+                  if (controller.signal.aborted || next === activePhase) return;
+                  activePhase = next;
+                  this.emit(jobId, { job: toSnapshot(currentState(), { phase: next }) });
+                },
+              }, entry.draft);
+              if (controller.signal.aborted) return;
+              const draftMap = new Map(entry.draft.map((d) => [d.blockId, d.translatedText]));
+              const changed = refined
+                .filter((r) => r.translatedText.trim() && r.translatedText !== draftMap.get(r.blockId))
+                .map((r) => makeSegment(r.blockId, r.translatedText));
+              if (changed.length) {
+                await this.repository.saveSegments(changed);
+                for (const s of changed) renderedText.set(s.blockId, s.translatedText);
+                await publish(currentState(), changed);
+              }
+            } catch (error) {
+              if (controller.signal.aborted) return;
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, draftsToRefine.length) }, refineWorker));
+      }
+
       if (controller.signal.aborted) {
         await publish(cancelledJob(currentState()));
         return;
@@ -389,9 +423,54 @@ function buildBatchContext(
   return context;
 }
 
+function buildBidirectionalContext(
+  batch: TranslationBlockInput[], orderedBlocks: NormalizedBlock[], positions: Map<string, number>, renderedText: Map<string, string>,
+): TranslationContextBlock[] {
+  const prev = buildBatchContext(batch, orderedBlocks, positions, renderedText);
+  const last = positions.get(batch[batch.length - 1]?.blockId ?? "");
+  if (last === undefined) return prev;
+  const next: TranslationContextBlock[] = [];
+  let chars = 0;
+  for (const block of orderedBlocks.slice(last + 1, last + 3)) {
+    chars += block.sourceText.length;
+    if (next.length && chars > MAX_CONTEXT_CHARS / 2) break;
+    next.push({ sourceText: block.sourceText, translatedText: renderedText.get(block.blockId) });
+  }
+  return [...prev, ...next];
+}
+
+function splitRefineWindows(
+  batch: TranslationBlockInput[], draft: TranslationBatchResult[],
+): { batch: TranslationBlockInput[]; draft: TranslationBatchResult[] }[] {
+  const MAX_REFINE_BLOCKS = 12;
+  const MAX_REFINE_CHARS = 2400;
+  const draftMap = new Map(draft.map((d) => [d.blockId, d]));
+  const windows: { batch: TranslationBlockInput[]; draft: TranslationBatchResult[] }[] = [];
+  let cur: TranslationBlockInput[] = [];
+  let chars = 0;
+  for (const b of batch) {
+    if (cur.length && (cur.length >= MAX_REFINE_BLOCKS || chars + b.sourceText.length > MAX_REFINE_CHARS)) {
+      windows.push({ batch: cur, draft: cur.map((x) => draftMap.get(x.blockId) ?? { blockId: x.blockId, translatedText: "" }) });
+      cur = [];
+      chars = 0;
+    }
+    cur.push(b);
+    chars += b.sourceText.length;
+  }
+  if (cur.length) windows.push({ batch: cur, draft: cur.map((x) => draftMap.get(x.blockId) ?? { blockId: x.blockId, translatedText: "" }) });
+  return windows;
+}
+
+function buildChapterTermsPrompt(chapterTerms?: Map<string, string>): string {
+  if (!chapterTerms?.size) return "";
+  const lines = Array.from(chapterTerms.entries()).slice(0, 20).map(([s, t]) => `- ${s} => ${t}`);
+  return ["Terms already established in earlier batches of this chapter (keep exact consistency):", ...lines].join("\n");
+}
+
 const buildStandardPreamble = (args: TranslateBatchArgs, texts: string[]) => [
   `Target language: ${args.targetLanguage}.`,
   buildGlossaryPrompt(filterRelevantGlossary(args.glossaryEntries, texts)),
+  buildChapterTermsPrompt(args.chapterTerms),
 ];
 
 const chatRequest = (system: string[], instruction: string, items: object[], context?: TranslationContextBlock[]): ChatRequest => ({
@@ -402,30 +481,27 @@ const chatRequest = (system: string[], instruction: string, items: object[], con
 function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
   return chatRequest(
     [args.prompt, ...buildStandardPreamble(args, args.blocks.map((b) => b.sourceText))],
-    "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
+    "Translate every entry in 'items' and return a JSON object with an 'items' array (each with blockId and translatedText) and an optional 'terms' array of key proper names or special terms you translated in this batch (each with source and target) so later batches stay consistent. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
     args.blocks, args.contextBlocks,
   );
 }
 
-const REFLECTION_INSTRUCTIONS = `You are a bilingual editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
+const REFLECTION_INSTRUCTIONS = `You are a senior literary translation editor reading a draft translation against its source. You do not rewrite it. You say what a reviser should change, and nothing more.
 
-Each item gives you a source text and the draft translation of it. Report only defects you can point at:
-- meaning the draft adds, drops, weakens, or sharpens — anything the source does not say, and anything it says that the draft does not
-- a term rendered against the glossary, or differently from how the same term was rendered a line earlier
-- register that has drifted: speech made bookish, a hedge made firm, a mild word made emphatic, a trailing-off finished
-- length and shape that have been filled out — a subject, a connective, or a closing verb supplied where the source left it out
-- wording a reader of the target language would trip over, where fixing it costs nothing in fidelity
+Each item gives you a source text and the draft translation of it. Fidelity outranks fluency wherever they pull apart. Report only defects you can point at:
+- meaning the draft adds, drops, weakens, or sharpens (including dropped hearsay/hedges or supplied unfinished endings)
+- a term rendered against the glossary, or inconsistently with surrounding blocks in the context or batch
+- era or register drift (bookish/archaic flourishes in casual banter, modern slang in historical prose, mild words made emphatic)
+- source-language syntax calques or translationese (dangling post-quote verbs, literal idioms carrying wrong cultural overtones, kanji copied verbatim when natural target phrasing differs, tangled or repetitive clauses)
 - line breaks inside the block that no longer match the source
 
-Quote the words at issue and say what to do about them. One suggestion per defect, each one actable on its own.
-
-Say nothing about matters of taste. A rendering that is faithful and reads naturally needs no suggestion: give that block an empty list, or leave it out. Never suggest adding explanation, annotation, a gloss, or an alternative reading — the draft is read beside the source by someone who wants the source.`;
+Quote the words at issue and give one concrete, actable fix per defect. Say nothing about matters of taste. A faithful, natural rendering needs no suggestion: omit that block. Never suggest adding explanation, annotation, or glosses.`;
 
 const REFLECTION_OUTPUT = `Output:
 - Return valid JSON only, shaped {"items":[{"blockId":"...","suggestions":["..."]}]}.
 - Use each blockId exactly as given.
 - Include only the blocks you have something to say about.
-- No commentary and no markdown fences. This output shape replaces any other described above.`;
+- No commentary and no markdown fences.`;
 
 function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatchResult[]): ChatRequest {
   const sources = new Map(args.blocks.map((b) => [b.blockId, b.sourceText]));
@@ -433,23 +509,20 @@ function buildReflectionRequest(args: TranslateBatchArgs, draft: TranslationBatc
   const system = [
     REFLECTION_INSTRUCTIONS,
     ...buildStandardPreamble(args, items.map((i) => i.sourceText)),
-    "The draft was written to the instructions below. Judge it against them; they are not your own task.",
-    args.prompt, REFLECTION_OUTPUT,
+    REFLECTION_OUTPUT,
   ];
   return chatRequest(
     system,
-    "Review every entry in 'items'. Any 'context' entries are the blocks immediately before this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
+    "Review every entry in 'items'. Any 'context' entries are adjacent blocks before or after this batch, given so you can check continuity and consistent wording/names across seams: never review them and never include them in the output.",
     items, args.contextBlocks,
   );
 }
 
-const IMPROVEMENT_INSTRUCTIONS = `You are producing the final version of a draft translation you already have. Each item gives you the source, the draft, and an editor's suggestions about it.
+const IMPROVEMENT_INSTRUCTIONS = `You are a master literary translator producing the final published version of a draft translation. Each item gives you the source, the draft, and an editor's suggestions.
 
-Apply the suggestions that are right. Where one would take the translation further from the source, or asks for something the source does not say, ignore it and keep the draft as it stands: the editor read quickly and can be wrong, and the rules above outrank anything suggested here.
+Fidelity and restraint outrank showy fluency: never add meaning the source omits or inflate its temperature. Apply the suggestions that fix genuine defects in meaning, idiom, syntax, register, or terminology. Ignore any suggestion that drifts further from the source.
 
-Change only what a suggestion touches. A sentence no suggestion mentions comes back word for word as the draft has it. This is a revision, not a retranslation, and a fresh rendering of a line nobody complained about is a regression.
-
-Return the full final text of every block you are given, not only the parts you changed.`;
+Change only what a suggestion touches. Leave unmentioned sentences word for word as the draft has them. Return the full final text of every block given.`;
 
 function buildImprovementRequest(
   args: TranslateBatchArgs, draft: TranslationBatchResult[], suggestions: BlockSuggestions[],
@@ -464,8 +537,8 @@ function buildImprovementRequest(
   return {
     blocks,
     chat: chatRequest(
-      [args.prompt, ...buildStandardPreamble(args, items.map((i) => i.sourceText)), IMPROVEMENT_INSTRUCTIONS],
-      "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never revise them and never include them in the output.",
+      [IMPROVEMENT_INSTRUCTIONS, ...buildStandardPreamble(args, items.map((i) => i.sourceText))],
+      "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are adjacent blocks given for reference only: never revise them and never include them in the output.",
       items, args.contextBlocks,
     ),
   };
@@ -493,9 +566,21 @@ function parseSuggestionJson(rawText: string, reviewedBlocks: TranslationBatchRe
     .filter((item) => reviewedIds.has(item.blockId) && item.suggestions.length > 0);
 }
 
-function parseModelJson(rawText: string, requestedBlocks: TranslationBlockInput[]): TranslationBatchResult[] {
+function parseModelJson(
+  rawText: string, requestedBlocks: TranslationBlockInput[], chapterTerms?: Map<string, string>,
+): TranslationBatchResult[] {
+  const parsed = extractStructuredPayload(rawText) as TranslationBatchResult[] | { items?: TranslationBatchResult[]; terms?: { source?: string; target?: string }[] };
+  if (chapterTerms && !Array.isArray(parsed) && Array.isArray(parsed.terms)) {
+    for (const t of parsed.terms) {
+      const s = typeof t?.source === "string" ? t.source.trim() : "";
+      const v = typeof t?.target === "string" ? t.target.trim() : "";
+      if (s && v && !chapterTerms.has(s)) chapterTerms.set(s, v);
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : parsed.items;
+  if (!Array.isArray(items)) throw new Error("Model response did not contain an items array.");
   const requestedIds = new Set(requestedBlocks.map((b) => b.blockId));
-  return readReplyItems<TranslationBatchResult>(rawText, "Model")
+  return items
     .filter((i) => requestedIds.has(i.blockId))
     .map((i) => ({ blockId: i.blockId, translatedText: i.translatedText ?? "" }));
 }

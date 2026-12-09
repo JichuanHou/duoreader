@@ -52,7 +52,7 @@ export interface BookEntityAnalysisRecord {
 export interface AppSettings {
   id: "global";
   fontFamily: string; fontSize: number; lineHeight: number; pagePadding: number; theme: ThemeId;
-  targetLanguage: string; baseUrl: string; apiKey: string; model: string; prompt: string;
+  targetLanguage: string; baseUrl: string; apiKey: string; model: string; refineModel?: string; prompt: string;
   refineTranslation?: boolean; updatedAt: string;
 }
 
@@ -111,5 +111,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   id: "global",
   fontFamily: '"Lora", Georgia, serif', fontSize: 18, lineHeight: 1.75, pagePadding: 24, theme: "paper",
   targetLanguage: "Chinese (Simplified)", baseUrl: "https://api.openai.com/v1", apiKey: "",
-  model: "gpt-4.1-mini", prompt: DEFAULT_PROMPT, refineTranslation: true, updatedAt: new Date(0).toISOString(),
+  model: "gpt-4.1-mini", refineModel: "", prompt: DEFAULT_PROMPT, refineTranslation: true, updatedAt: new Date(0).toISOString(),
 };

@@ -117,7 +117,7 @@ export function ReaderPage() {
   const staleSettings = describeStaleSettings(segments, model, promptHash);
   const completedBlocks = Math.min(translatedCount, totalBlocks);
   const jobId = currentChapter ? translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }) : "";
-  const translationOptions = { ...connection, prompt, promptHash, refine: settings.refineTranslation !== false };
+  const translationOptions = { ...connection, refineModel: settings.refineModel?.trim() || undefined, prompt, promptHash, refine: settings.refineTranslation !== false };
   const hasCredentials = (action: string) => {
     if (apiKey && baseUrl && model) return true;
     setError(`Please configure Base URL, API key, and model in Settings before ${action}.`);
@@ -355,7 +355,7 @@ export function ReaderPage() {
         ? ordered.slice(Math.max(0, idx - 3), idx).map(b => ({ sourceText: b.sourceText, translatedText: segmentsByBlockId[b.blockId]?.translatedText || undefined }))
         : [];
       const result = await translationAdapter.reviewBlock({
-        ...connection, prompt, glossaryEntries: await chapterGlossary(chapter.chapterId),
+        ...connection, model: settings.refineModel?.trim() || model, prompt, glossaryEntries: await chapterGlossary(chapter.chapterId),
         block: { blockId: block.blockId, kind: block.kind, sourceText: block.sourceText },
         currentTranslation: existing.translatedText, contextBlocks,
         signal: new AbortController().signal, timeoutMs: 120_000,
