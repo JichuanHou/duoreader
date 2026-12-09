@@ -1,3 +1,5 @@
+import { RuleHeading } from "../components/RuleHeading";
+import { useAsyncEffect } from "../app/useAsyncEffect";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { BookRecord, ProgressRecord } from "../app/types";
@@ -43,17 +45,11 @@ export function LibraryPage() {
   // The opening depends on the language in effect: how much of a chapter is
   // translated is a fact about one language at a time, and no longer about the
   // model or prompt that happened to produce it.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const next = await buildResume(books, progressByBook);
-      if (!cancelled) {
-        setResume(next);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  useAsyncEffect(async signal => {
+    const next = await buildResume(books, progressByBook);
+    if (!signal.aborted) {
+      setResume(next);
+    }
   }, [books, progressByBook, settings.targetLanguage]);
 
   async function loadBooks(): Promise<void> {
@@ -262,10 +258,7 @@ export function LibraryPage() {
       ) : null}
 
       <section className="library-index">
-        <div className="rule-heading">
-          <h6>All books</h6>
-          <span className="rule" />
-        </div>
+        <RuleHeading>All books</RuleHeading>
 
         {books.length ? (
           <div className="table-scroll">

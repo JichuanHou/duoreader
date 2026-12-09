@@ -1,3 +1,4 @@
+import { responseText, extractStructuredPayload, postChat, type ModelConnection } from "./modelApi";
 import type {
   GlossaryEntry,
   NormalizedBlock,
@@ -5,6 +6,7 @@ import type {
   TranslationBatchResult,
   TranslationBatchUpdate,
   TranslationBlockInput,
+  TranslationKey,
   TranslationJobRecord,
   TranslationProgressSnapshot,
   TranslationRunMode,
@@ -14,10 +16,7 @@ import { TranslationRepository } from "../storage/repositories";
 import { buildGlossaryPrompt, filterRelevantGlossary } from "./glossary";
 import { nowIso, sha256Hex, translationKey } from "./utils";
 
-interface TranslateBatchArgs {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
+interface TranslateBatchArgs extends ModelConnection {
   targetLanguage: string;
   prompt: string;
   glossaryEntries: GlossaryEntry[];
@@ -31,20 +30,8 @@ interface TranslateBatchArgs {
   onPhase?: (phase: TranslationBatchPhase) => void;
 }
 
-interface TestConnectionArgs {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-}
-
-interface TranslateChapterArgs {
-  bookId: string;
-  chapterId: string;
+interface TranslateChapterArgs extends TranslationKey, ModelConnection {
   blocks: NormalizedBlock[];
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  targetLanguage: string;
   prompt: string;
   promptHash?: string;
   requestTimeoutMs?: number;
@@ -80,18 +67,9 @@ interface BlockSuggestions {
 }
 
 /** A reader pointing at one line and asking for it to be looked at again. */
-export interface ReviewBlockArgs {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  targetLanguage: string;
-  prompt: string;
-  glossaryEntries: GlossaryEntry[];
+export interface ReviewBlockArgs extends Omit<TranslateBatchArgs, "blocks" | "refine" | "onDelta" | "onPhase"> {
   block: TranslationBlockInput;
   currentTranslation: string;
-  contextBlocks?: TranslationContextBlock[];
-  signal: AbortSignal;
-  timeoutMs?: number;
 }
 
 export interface ReviewBlockResult {
@@ -107,7 +85,7 @@ const CONTEXT_BLOCK_COUNT = 3;
 const MAX_CONTEXT_CHARS = 800;
 
 export class TranslationAdapter {
-  async testConnection(args: TestConnectionArgs): Promise<{ ok: true; message: string }> {
+  async testConnection(args: ModelConnection): Promise<{ ok: true; message: string }> {
     const trimmedBaseUrl = args.baseUrl.trim().replace(/\/$/, "");
     const apiKey = args.apiKey.trim();
     const model = args.model.trim();
@@ -116,24 +94,9 @@ export class TranslationAdapter {
       throw new Error("Base URL, API key, and model are required.");
     }
 
-    const response = await fetch(`${trimmedBaseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        temperature: 0,
-        max_tokens: 8,
-        messages: [
-          {
-            role: "user",
-            content: "Reply with OK only.",
-          },
-        ],
-      }),
+    const response = await postChat(trimmedBaseUrl, apiKey, {
+      model, stream: false, temperature: 0, max_tokens: 8,
+      messages: [{ role: "user", content: "Reply with OK only." }],
     });
 
     if (!response.ok) {
@@ -218,31 +181,18 @@ export class TranslationAdapter {
    * waiting for an answer; their translation is left untouched on the way out.
    */
   async reviewBlock(args: ReviewBlockArgs): Promise<ReviewBlockResult> {
-    const batchArgs: TranslateBatchArgs = {
-      baseUrl: args.baseUrl,
-      apiKey: args.apiKey,
-      model: args.model,
-      targetLanguage: args.targetLanguage,
-      prompt: args.prompt,
-      glossaryEntries: args.glossaryEntries,
-      blocks: [args.block],
-      contextBlocks: args.contextBlocks,
-      signal: args.signal,
-      timeoutMs: args.timeoutMs,
-    };
+    const batchArgs = { ...args, blocks: [args.block] };
     const draft: TranslationBatchResult[] = [
       { blockId: args.block.blockId, translatedText: args.currentTranslation },
     ];
 
-    const critique = await this.complete(buildReflectionRequest(batchArgs, draft), batchArgs);
-    const found = parseSuggestionJson(critique, draft);
+    const found = await this.requestReflection(batchArgs, draft);
     if (!found.length) {
       return { suggestions: [], translatedText: args.currentTranslation, changed: false };
     }
 
-    const request = buildImprovementRequest(batchArgs, draft, found);
-    const revised = await this.complete(request.chat, batchArgs);
-    const merged = applyImprovements(draft, parseModelJson(revised, request.blocks));
+    const improved = await this.requestImprovement(batchArgs, draft, found);
+    const merged = applyImprovements(draft, improved);
     const translatedText = merged[0]?.translatedText ?? args.currentTranslation;
 
     return {
@@ -252,25 +202,7 @@ export class TranslationAdapter {
     };
   }
 
-  /**
-   * A reply that will not parse is asked for again.
-   *
-   * The server answered 200 and the model simply wandered — echoing the input
-   * fields back, or stopping mid-object — so the retry ladder for busy servers
-   * does not cover it, and one wander used to fail a whole batch: six blocks
-   * red in a chapter of forty-two, for one request out of seven. Sampling is
-   * what produced it and sampling is what fixes it, so the same request is
-   * simply sent again, with no backoff — nothing is busy — and its own budget,
-   * because a request that already spent attempts waiting out a 429 should not
-   * arrive here with fewer chances of being read.
-   *
-   * Retries cost nothing unless something is wrong: at the rate one chapter
-   * showed, they add about one request to a chapter and remove roughly
-   * nineteen failures in twenty. What they cannot fix is a batch whose content
-   * derails the model every time, and that is why the count is on the error —
-   * a failure that says it spent three attempts is a different animal from one
-   * that never got a second.
-   */
+  // An unreadable reply gets a fresh sample immediately. Its retry budget is independent of HTTP retries.
   private async requestDraft(args: TranslateBatchArgs): Promise<TranslationBatchResult[]> {
     for (let attempt = 1; ; attempt += 1) {
       const text = await this.complete(buildTranslationRequest(args), args, args.onDelta);
@@ -324,13 +256,10 @@ export class TranslationAdapter {
       // A cancellation is not a fault to work around. The bare catch that used
       // to stand here answered the reader pressing Stop by sending the batch a
       // second time.
-      if (args.signal.aborted) {
-        throw error;
-      }
       // A definite answer from the server is not a streaming problem, and
       // asking again without the stream only spends a second request on the
       // same refusal — after this has already backed off and retried it.
-      if (error instanceof HttpResponseError) {
+      if (args.signal.aborted || error instanceof HttpResponseError) {
         throw error;
       }
       // What is left means nothing readable came back over the stream —
@@ -376,13 +305,7 @@ export class TranslationAdapter {
           continue;
         }
 
-        const parsed = JSON.parse(payload) as {
-          choices?: Array<{
-            delta?: { content?: string | Array<{ type?: string; text?: string }> };
-          }>;
-        };
-        const content = parsed.choices?.[0]?.delta?.content;
-        const chunk = contentToText(content);
+        const chunk = responseText(JSON.parse(payload), "delta");
         if (chunk) {
           streamedText = accumulate(chunk);
           onDelta?.(streamedText);
@@ -399,15 +322,7 @@ export class TranslationAdapter {
 
   private async requestNonStreaming(request: ChatRequest, args: TranslateBatchArgs): Promise<string> {
     const response = await this.sendChatCompletionRequest(request, args, false);
-    const payload = (await response.json()) as {
-      choices?: Array<{
-        message?: {
-          content?: string | Array<{ type?: string; text?: string }>;
-        };
-      }>;
-    };
-    const content = payload.choices?.[0]?.message?.content;
-    const text = contentToText(content);
+    const text = responseText(await response.json());
     if (!text.trim()) {
       throw new Error("Non-streaming translation returned empty content.");
     }
@@ -464,17 +379,9 @@ export class TranslationAdapter {
     const timeoutController = new AbortController();
     const timeoutId = window.setTimeout(() => timeoutController.abort(), timeoutMs);
 
-    let response: Response;
     try {
-      response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${args.apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: combineAbortSignals(args.signal, timeoutController.signal),
-      });
+      const signal = combineAbortSignals(args.signal, timeoutController.signal);
+      return await postChat(args.baseUrl.replace(/\/$/, ""), args.apiKey, requestBody, signal);
     } catch (error) {
       if (timeoutController.signal.aborted && !args.signal.aborted) {
         throw new Error(`Translation request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
@@ -483,8 +390,6 @@ export class TranslationAdapter {
     } finally {
       window.clearTimeout(timeoutId);
     }
-
-    return response;
   }
 }
 
@@ -603,16 +508,15 @@ export class TranslationOrchestrator {
 
   async translateChapter(args: TranslateChapterArgs): Promise<void> {
     const promptHash = args.promptHash?.trim() ? args.promptHash : (await sha256Hex(args.prompt)).slice(0, 16);
-    const jobId = translationKey({
-      bookId: args.bookId,
-      chapterId: args.chapterId,
-      targetLanguage: args.targetLanguage,
-    });
+    const { bookId, chapterId, targetLanguage, model } = args;
+    const key = { bookId, chapterId, targetLanguage };
+    const stamp = { ...key, model, promptHash };
+    const jobId = translationKey(key);
 
     const controller = new AbortController();
     const scopedBlockIds = args.onlyBlockIds?.length ? new Set(args.onlyBlockIds) : undefined;
-    const allTranslatableBlocks = args.blocks
-      .filter((block) => block.translatable && block.sourceText.trim())
+    const orderedBlocks = args.blocks.filter((block) => block.translatable && block.sourceText.trim());
+    const allTranslatableBlocks = orderedBlocks
       .filter((block) => !scopedBlockIds || scopedBlockIds.has(block.blockId))
       .map<TranslationBlockInput>((block) => ({
         blockId: block.blockId,
@@ -620,16 +524,11 @@ export class TranslationOrchestrator {
         sourceText: block.sourceText,
       }));
 
-    const existingSegments = await this.repository.getSegments({
-      bookId: args.bookId,
-      chapterId: args.chapterId,
-      targetLanguage: args.targetLanguage,
-    });
+    const existingSegments = await this.repository.getSegments(key);
     const existingMap = new Map(existingSegments.map((segment) => [segment.blockId, segment]));
 
     // Chapter order, unscoped: what precedes a batch is a fact about the
     // chapter, not about which blocks this run happens to be redoing.
-    const orderedBlocks = args.blocks.filter((block) => block.translatable && block.sourceText.trim());
     const blockPositions = new Map(orderedBlocks.map((block, index) => [block.blockId, index]));
     const renderedText = new Map<string, string>();
     for (const segment of existingSegments) {
@@ -657,11 +556,7 @@ export class TranslationOrchestrator {
     const batches = buildBatches(blocksToTranslate);
     const baseJob: TranslationJobRecord = {
       id: jobId,
-      bookId: args.bookId,
-      chapterId: args.chapterId,
-      targetLanguage: args.targetLanguage,
-      model: args.model,
-      promptHash,
+      ...stamp,
       totalBatches: batches.length,
       completedBatches: 0,
       totalBlocks: blocksToTranslate.length,
@@ -676,51 +571,34 @@ export class TranslationOrchestrator {
       controller,
       getCurrentJob: () => latestJob,
     });
-    await this.repository.saveJob(baseJob);
-    this.emit(jobId, { job: toSnapshot(baseJob) });
-
-    if (!blocksToTranslate.length) {
-      this.activeJobs.delete(jobId);
-      return;
-    }
-
-    // A retranslate discards what it is about to redo, and does it before the
-    // first request rather than block by block as answers arrive. It costs the
-    // reader the old text for the length of the run — which is the trade they
-    // asked for, since nobody reads a chapter while replacing all of it — and
-    // it buys a figure that means something: with the old translations gone,
-    // the count of blocks that have one climbs from nothing, instead of
-    // sitting at 42/42 from the first moment to the last.
-    //
-    // Scoped to the blocks this run will redo, so redoing one block over a
-    // term conflict empties that block and leaves the chapter alone.
-    if (mode === "retranslate") {
-      const clearedBlockIds = blocksToTranslate.map((block) => block.blockId);
-      await this.repository.deleteSegments({
-        bookId: args.bookId,
-        chapterId: args.chapterId,
-        targetLanguage: args.targetLanguage,
-        blockIds: clearedBlockIds,
-      });
-      this.emit(jobId, { clearedBlockIds, job: toSnapshot(baseJob) });
-    }
-
-    let completedBlocks = 0;
-    let failedBlocks = 0;
-
+    const publish = async (job: TranslationJobRecord, segments?: TranslationSegmentRecord[]) => {
+      latestJob = job;
+      await this.repository.saveJob(job);
+      this.emit(jobId, { job: toSnapshot(job), ...(segments && { segments }) });
+    };
     try {
+      await publish(baseJob);
+      if (!blocksToTranslate.length) return;
+
+      // Clear only the blocks being redone so stored text and subscriber progress agree.
+      if (mode === "retranslate") {
+        const clearedBlockIds = blocksToTranslate.map(block => block.blockId);
+        await this.repository.deleteSegments({ ...key, blockIds: clearedBlockIds });
+        this.emit(jobId, { clearedBlockIds, job: toSnapshot(baseJob) });
+      }
+
+      let completedBlocks = 0;
+      let failedBlocks = 0;
       for (const [index, batch] of batches.entries()) {
-        const currentJob = {
+        const currentJob: TranslationJobRecord = {
           ...baseJob,
           completedBatches: index,
           completedBlocks,
           failedBlocks,
           activeBatchIndex: index + 1,
-          status: "running" as const,
+          status: "running",
         };
-        latestJob = currentJob;
-        await this.repository.saveJob(currentJob);
-        this.emit(jobId, { job: toSnapshot(currentJob) });
+        await publish(currentJob);
 
         // Which of the batch's passes is in flight. The block counters do not
         // move until the last of them lands, so this is all the reader has to
@@ -729,16 +607,11 @@ export class TranslationOrchestrator {
 
         try {
           const results = await this.adapter.translateBatch({
-            baseUrl: args.baseUrl,
-            apiKey: args.apiKey,
-            model: args.model,
-            targetLanguage: args.targetLanguage,
-            prompt: args.prompt,
+            ...args,
             timeoutMs: args.requestTimeoutMs,
             glossaryEntries: args.glossaryEntries ?? [],
             blocks: batch,
             contextBlocks: buildBatchContext(batch, orderedBlocks, blockPositions, renderedText),
-            refine: args.refine,
             signal: controller.signal,
             onPhase: (next) => {
               phase = next;
@@ -758,11 +631,7 @@ export class TranslationOrchestrator {
             const translatedText = segmentMap.get(block.blockId) ?? "";
             return {
               id: `${jobId}::${block.blockId}`,
-              bookId: args.bookId,
-              chapterId: args.chapterId,
-              targetLanguage: args.targetLanguage,
-              model: args.model,
-              promptHash,
+              ...stamp,
               blockId: block.blockId,
               translatedText,
               // A block the model left out is one block to retry. Marking it
@@ -783,21 +652,7 @@ export class TranslationOrchestrator {
           const batchCompleted = batchSegments.filter((segment) => segment.status === "completed").length;
           completedBlocks += batchCompleted;
           failedBlocks += batchSegments.length - batchCompleted;
-          const completedJob = {
-            ...baseJob,
-            completedBatches: index + 1,
-            completedBlocks,
-            failedBlocks,
-            activeBatchIndex: index + 1,
-            status: "running" as const,
-            lastError: undefined,
-          };
-          latestJob = completedJob;
-          await this.repository.saveJob(completedJob);
-          this.emit(jobId, {
-            segments: batchSegments,
-            job: toSnapshot(completedJob),
-          });
+          await publish({ ...currentJob, completedBatches: index + 1, completedBlocks, failedBlocks, lastError: undefined }, batchSegments);
         } catch (error) {
           if (controller.signal.aborted) {
             const cancelledJob = {
@@ -805,20 +660,14 @@ export class TranslationOrchestrator {
               status: "cancelled" as const,
               lastError: "Translation cancelled.",
             };
-            latestJob = cancelledJob;
-            await this.repository.saveJob(cancelledJob);
-            this.emit(jobId, { job: toSnapshot(cancelledJob) });
+            await publish(cancelledJob);
             return;
           }
 
           const message = error instanceof Error ? error.message : "Unknown translation error.";
           const failedSegments = batch.map<TranslationSegmentRecord>((block) => ({
             id: `${jobId}::${block.blockId}`,
-            bookId: args.bookId,
-            chapterId: args.chapterId,
-            targetLanguage: args.targetLanguage,
-            model: args.model,
-            promptHash,
+            ...stamp,
             blockId: block.blockId,
             translatedText: "",
             status: "failed",
@@ -827,37 +676,17 @@ export class TranslationOrchestrator {
           }));
           await this.repository.saveSegments(failedSegments);
           failedBlocks += failedSegments.length;
-          const failedJob = {
-            ...baseJob,
-            completedBatches: index + 1,
-            completedBlocks,
-            failedBlocks,
-            activeBatchIndex: index + 1,
-            status: "partial" as const,
-            lastError: message,
-          };
-          latestJob = failedJob;
-          await this.repository.saveJob(failedJob);
-          this.emit(jobId, {
-            segments: failedSegments,
-            job: toSnapshot(failedJob),
-          });
+          await publish({
+            ...currentJob, completedBatches: index + 1, completedBlocks, failedBlocks,
+            status: "partial", lastError: message,
+          }, failedSegments);
         }
       }
 
-      const finalStatus: TranslationJobRecord["status"] = failedBlocks > 0 ? "partial" : "completed";
-      const finalJob = {
-        ...baseJob,
-        completedBatches: batches.length,
-        completedBlocks,
-        failedBlocks,
-        activeBatchIndex: batches.length,
-        status: finalStatus,
-        lastError: failedBlocks > 0 ? "Some blocks failed to translate." : undefined,
-      };
-      latestJob = finalJob;
-      await this.repository.saveJob(finalJob);
-      this.emit(jobId, { job: toSnapshot(finalJob) });
+      await publish({
+        ...latestJob, status: failedBlocks ? "partial" : "completed",
+        lastError: failedBlocks ? "Some blocks failed to translate." : undefined,
+      });
     } finally {
       this.activeJobs.delete(jobId);
     }
@@ -964,10 +793,7 @@ function buildBatchContext(
   return context;
 }
 
-/**
- * The standing part of every system message: the reader's own prompt is left
- * out here and added by whichever pass is entitled to it.
- */
+/** Each pass places the reader’s prompt separately to preserve instruction priority. */
 function buildStandardPreamble(args: TranslateBatchArgs, texts: string[]): string[] {
   return [
     `Target language: ${args.targetLanguage}.`,
@@ -975,18 +801,22 @@ function buildStandardPreamble(args: TranslateBatchArgs, texts: string[]): strin
   ];
 }
 
-function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
+function chatRequest(
+  system: string[], instruction: string, items: object[], context?: TranslationContextBlock[],
+): ChatRequest {
   return {
-    system: [args.prompt, ...buildStandardPreamble(args, args.blocks.map((block) => block.sourceText))]
-      .filter(Boolean)
-      .join("\n\n"),
-    user: JSON.stringify({
-      instruction:
-        "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
-      ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
-      items: args.blocks,
-    }),
+    system: system.filter(Boolean).join("\n\n"),
+    user: JSON.stringify({ instruction, ...(context?.length && { context }), items }),
   };
+}
+
+function buildTranslationRequest(args: TranslateBatchArgs): ChatRequest {
+  const system = [args.prompt, ...buildStandardPreamble(args, args.blocks.map(block => block.sourceText))];
+  return chatRequest(
+    system,
+    "Translate every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText. Reproduce the newline characters of each sourceText in the matching translatedText so line breaks inside a block are preserved. Any 'context' entries are the blocks immediately before this batch, given for reference only: never translate them and never include them in the output.",
+    args.blocks, args.contextBlocks,
+  );
 }
 
 /**
@@ -1026,23 +856,18 @@ function buildReflectionRequest(
     draftTranslation: item.translatedText,
   }));
 
-  return {
-    system: [
-      REFLECTION_INSTRUCTIONS,
-      ...buildStandardPreamble(args, items.map((item) => item.sourceText)),
-      "The draft was written to the instructions below. Judge it against them; they are not your own task.",
-      args.prompt,
-      REFLECTION_OUTPUT,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    user: JSON.stringify({
-      instruction:
-        "Review every entry in 'items'. Any 'context' entries are the blocks immediately before this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
-      ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
-      items,
-    }),
-  };
+  const system = [
+    REFLECTION_INSTRUCTIONS,
+    ...buildStandardPreamble(args, items.map(item => item.sourceText)),
+    "The draft was written to the instructions below. Judge it against them; they are not your own task.",
+    args.prompt,
+    REFLECTION_OUTPUT,
+  ];
+  return chatRequest(
+    system,
+    "Review every entry in 'items'. Any 'context' entries are the blocks immediately before this batch, given so you can tell whether the draft refers back correctly and stays consistent with wording already chosen: never review them and never include them in the output.",
+    items, args.contextBlocks,
+  );
 }
 
 /**
@@ -1077,24 +902,13 @@ function buildImprovementRequest(
     suggestions: notes.get(block.blockId) ?? [],
   }));
 
-  return {
-    blocks,
-    chat: {
-      system: [
-        args.prompt,
-        ...buildStandardPreamble(args, items.map((item) => item.sourceText)),
-        IMPROVEMENT_INSTRUCTIONS,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-      user: JSON.stringify({
-        instruction:
-          "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never revise them and never include them in the output.",
-        ...(args.contextBlocks?.length ? { context: args.contextBlocks } : {}),
-        items,
-      }),
-    },
-  };
+  const system = [args.prompt, ...buildStandardPreamble(args, items.map(item => item.sourceText)), IMPROVEMENT_INSTRUCTIONS];
+  const chat = chatRequest(
+    system,
+    "Revise every entry in 'items' and return a JSON object with a single 'items' array. Every item must include blockId and translatedText, holding the complete final translation of that block. Reproduce the newline characters of each sourceText in the matching translatedText. Any 'context' entries are the blocks immediately before this batch, given for reference only: never revise them and never include them in the output.",
+    items, args.contextBlocks,
+  );
+  return { blocks, chat };
 }
 
 /**
@@ -1121,18 +935,18 @@ function applyImprovements(
   }));
 }
 
+function readReplyItems<T>(text: string, kind: "Model" | "Reflection"): T[] {
+  const parsed = extractStructuredPayload(text) as T[] | { items?: T[] };
+  const items = Array.isArray(parsed) ? parsed : parsed.items;
+  if (!Array.isArray(items)) throw new Error(`${kind} response did not contain an items array.`);
+  return items;
+}
+
 function parseSuggestionJson(
   rawText: string,
   reviewedBlocks: TranslationBatchResult[],
 ): BlockSuggestions[] {
-  const parsed = extractStructuredPayload(rawText) as
-    | { items?: Array<{ blockId?: string; suggestions?: unknown }> }
-    | Array<{ blockId?: string; suggestions?: unknown }>;
-  const items = Array.isArray(parsed) ? parsed : parsed.items;
-  if (!items || !Array.isArray(items)) {
-    throw new Error("Reflection response did not contain an items array.");
-  }
-
+  const items = readReplyItems<{ blockId?: string; suggestions?: unknown }>(rawText, "Reflection");
   const reviewedIds = new Set(reviewedBlocks.map((block) => block.blockId));
   return items
     .map((item) => ({
@@ -1159,13 +973,7 @@ function parseModelJson(
   rawText: string,
   requestedBlocks: TranslationBlockInput[],
 ): TranslationBatchResult[] {
-  const parsed = extractStructuredPayload(rawText) as
-    | { items?: TranslationBatchResult[] }
-    | TranslationBatchResult[];
-  const items = Array.isArray(parsed) ? parsed : parsed.items;
-  if (!items || !Array.isArray(items)) {
-    throw new Error("Model response did not contain an items array.");
-  }
+  const items = readReplyItems<TranslationBatchResult>(rawText, "Model");
 
   // A block missing from an otherwise readable reply is not raised here. It
   // used to be, and it threw away every translation that did come back and
@@ -1180,39 +988,7 @@ function parseModelJson(
     }));
 }
 
-function contentToText(
-  content: string | Array<{ type?: string; text?: string }> | undefined,
-): string {
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part.text === "string" ? part.text : ""))
-      .join("");
-  }
-
-  return "";
-}
-
-/**
- * Chunks arrive as deltas from most servers and as the whole text so far from
- * a few. Which one a stream is doing is a fact about that stream, so it is
- * settled once — on the second chunk, the first that can tell them apart —
- * and held to for the rest of it.
- *
- * Deciding per chunk, as this did, cost content. A delta that happened to
- * repeat the tail of what was already there was read as a resend and dropped,
- * and in a JSON reply the commonest short chunks are exactly the repeaters:
- * a quote, a quote-comma-quote, a quote-brace. Losing one character of that
- * reply loses the whole batch, which is a lot to pay for a guess.
- *
- * No provider is known to send cumulative chunks — the branch has been here
- * since the first commit with nothing recorded behind it — but concatenating
- * one that does would produce a reply duplicated on every chunk, so the
- * capability stays.
- */
+// Infer cumulative versus incremental delivery once, on the second chunk. Repeated punctuation in later deltas is valid JSON.
 function createStreamAccumulator(): (chunk: string) => string {
   let text = "";
   let cumulative: boolean | undefined;
@@ -1232,84 +1008,7 @@ function createStreamAccumulator(): (chunk: string) => string {
   };
 }
 
-function extractStructuredPayload(rawText: string): unknown {
-  const normalized = rawText
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  try {
-    return JSON.parse(normalized);
-  } catch {
-    const candidates = collectJsonCandidates(normalized);
-    for (const candidate of candidates) {
-      try {
-        return JSON.parse(candidate);
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  throw new Error("Model returned text that could not be parsed as JSON.");
-}
-
-function collectJsonCandidates(value: string): string[] {
-  const candidates: string[] = [];
-  const stack: string[] = [];
-  let startIndex = -1;
-  let inString = false;
-  let escaping = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const char = value[index];
-
-    if (inString) {
-      if (escaping) {
-        escaping = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaping = true;
-        continue;
-      }
-      if (char === '"') {
-        inString = false;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-
-    if (char === "{" || char === "[") {
-      if (!stack.length) {
-        startIndex = index;
-      }
-      stack.push(char);
-      continue;
-    }
-
-    if (char === "}" || char === "]") {
-      const expected = char === "}" ? "{" : "[";
-      if (stack[stack.length - 1] === expected) {
-        stack.pop();
-        if (!stack.length && startIndex >= 0) {
-          candidates.push(value.slice(startIndex, index + 1));
-          startIndex = -1;
-        }
-      }
-    }
-  }
-
-  return candidates.sort((left, right) => right.length - left.length);
-}
-
-function toSnapshot(
+export function toSnapshot(
   job: TranslationJobRecord,
   live?: { streamText?: string; phase?: TranslationBatchPhase },
 ): TranslationProgressSnapshot {

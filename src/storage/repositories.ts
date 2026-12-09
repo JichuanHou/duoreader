@@ -6,6 +6,7 @@ import {
   type ChapterRecord,
   type GlossaryEntry,
   type ProgressRecord,
+  type TranslationKey,
   type TranslationJobRecord,
   type TranslationSegmentRecord,
 } from "../app/types";
@@ -34,20 +35,8 @@ export class LibraryRepository {
     await dbPut("books", { ...book, updatedAt: nowIso() });
   }
 
-  /**
-   * The book's chapters, as the parser now reads them, and nothing else.
-   *
-   * Writing chapters used to be a put per chapter, which is only a replacement
-   * while the ids stay the same: re-ingesting under a parser that groups the
-   * spine differently leaves every superseded chapter on disk, along with the
-   * translations, jobs and proposals filed under it — reachable by nothing,
-   * removable by nothing short of deleting the book, and counted against the
-   * origin's storage quota for as long as it exists.
-   *
-   * Sweeping by what survives rather than emptying the book outright keeps a
-   * later bump that changes no chapter cheap: it deletes what is genuinely
-   * orphaned and leaves a still-valid translation where it is.
-   */
+  /** Re-ingest can regroup the spine. Keep translations and progress for surviving chapter IDs
+   * and remove records scoped to chapters the new parser no longer produces. */
   async replaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
     const live = new Set(chapters.map((chapter) => chapter.chapterId));
     for (const chapter of chapters) {
@@ -88,10 +77,6 @@ export class LibraryRepository {
   async getChapters(bookId: string): Promise<ChapterRecord[]> {
     const chapters = await dbGetAllByIndex("chapters", "bookId_order", IDBKeyRange.bound([bookId, 0], [bookId, Number.MAX_SAFE_INTEGER]));
     return chapters.sort((left, right) => left.order - right.order);
-  }
-
-  async getChapter(bookId: string, chapterId: string): Promise<ChapterRecord | undefined> {
-    return dbGet("chapters", `${bookId}::${chapterId}`);
   }
 
   async deleteBook(bookId: string): Promise<void> {
@@ -135,21 +120,13 @@ export class SettingsRepository {
 }
 
 export class TranslationRepository {
-  async getSegments(input: {
-    bookId: string;
-    chapterId: string;
-    targetLanguage: string;
-  }): Promise<TranslationSegmentRecord[]> {
+  async getSegments(input: TranslationKey): Promise<TranslationSegmentRecord[]> {
     const key = [input.bookId, input.chapterId, input.targetLanguage];
     const records = await dbGetAllByIndex("translationSegments", "translationLookup", IDBKeyRange.only(key));
     return records.sort((left, right) => left.blockId.localeCompare(right.blockId));
   }
 
-  async getJob(input: {
-    bookId: string;
-    chapterId: string;
-    targetLanguage: string;
-  }): Promise<TranslationJobRecord | undefined> {
+  async getJob(input: TranslationKey): Promise<TranslationJobRecord | undefined> {
     return dbGet("translationJobs", translationKey(input));
   }
 
@@ -164,12 +141,7 @@ export class TranslationRepository {
   }
 
   /** Without blockIds, the chapter's translation in that language, entire. */
-  async deleteSegments(input: {
-    bookId: string;
-    chapterId: string;
-    targetLanguage: string;
-    blockIds?: string[];
-  }): Promise<void> {
+  async deleteSegments(input: TranslationKey & { blockIds?: string[] }): Promise<void> {
     const wanted = input.blockIds?.length ? new Set(input.blockIds) : undefined;
     const records = await this.getSegments(input);
     for (const record of records) {

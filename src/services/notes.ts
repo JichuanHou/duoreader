@@ -1,13 +1,7 @@
 import type { ChapterRecord, NormalizedBlock } from "../app/types";
 import { resolvePath } from "./utils";
 
-/**
- * A note the reader has clicked through to, and where it lives.
- *
- * The chapter is carried because a note is almost never in the chapter being
- * read: books keep their notes in a file of their own, which the contents do
- * not name, so it is some other chapter's block entirely.
- */
+/** A note can belong to a different chapter from the one containing its reference. */
 export interface NoteTarget {
   chapter: ChapterRecord;
   block: NormalizedBlock;
@@ -21,16 +15,7 @@ export interface NoteTarget {
   backLinkTexts: string[];
 }
 
-/**
- * What a note reference looks like where it is printed: a bracketed or bare
- * numeral, a circled digit, a dagger, an asterisk. Deliberately narrow.
- *
- * This is the test that separates a note from a table of contents. Books
- * converted by Calibre link their contents both ways — the contents page names
- * the chapter and the chapter names it back — which is exactly the shape a note
- * and its return link have. What differs is what the link says: a note is
- * marked, a chapter is titled.
- */
+// Restrict markers to short symbols or numerals. Calibre contents links can also be reciprocal.
 const NOTE_MARKER = /^[[(（【〔]?\s*[\d０-９①-⑳⒈-⒛*＊※注†‡.-]{1,4}\s*[\])）】〕]?$/u;
 
 export function looksLikeNoteMarker(text: string): boolean {
@@ -38,20 +23,7 @@ export function looksLikeNoteMarker(text: string): boolean {
   return !!trimmed && NOTE_MARKER.test(trimmed);
 }
 
-/**
- * The note a link leads to, or nothing if the link is not a note reference.
- *
- * Two things have to hold. The link has to be marked rather than titled, and
- * the block it lands on has to link back to the document the reference was
- * printed in — a note points at its own reference, which is what makes the
- * round trip work in books that have it and what makes the pair identifiable
- * in books that never say "noteref" at all. Neither test alone is enough:
- * across the shelf the mutual link caught 636 notes and also 16 contents
- * entries, and the two together caught the 636 and none of the 16.
- *
- * epub:type="noteref" would settle it outright and appears in none of the
- * books this was measured against, so it is not what this leans on.
- */
+/** Require both a printed note marker and a link back to the reference document. */
 export function findNote(args: {
   /** The href as written in the book. */
   href: string;
@@ -76,25 +48,16 @@ export function findNote(args: {
   }
 
   const anchorId = decodeURIComponent(fragment);
-  const block = chapter.blocks.find(
-    (candidate) =>
-      documentOfBlock(candidate) === targetDocument &&
-      // The id has to appear literally before it is worth parsing for: a
-      // chapter gathering a notes file is hundreds of blocks, and every note
-      // in the chapter being read would otherwise parse all of them.
-      candidate.sourceHtml.includes(anchorId) &&
-      containsAnchor(candidate.sourceHtml, anchorId),
-  );
-  if (!block) {
-    return null;
-  }
+  for (const block of chapter.blocks) {
+    if (documentOfBlock(block) !== targetDocument || !block.sourceHtml.includes(anchorId)) continue;
+    const parsed = new DOMParser().parseFromString(block.sourceHtml, "text/html");
+    const anchor = parsed.getElementById(anchorId) ?? parsed.querySelector(`[name="${cssQuote(anchorId)}"]`);
+    if (!anchor) continue;
 
-  const backLinkTexts = backLinksIn(block.sourceHtml, targetDocument, args.sourceDocument);
-  if (!backLinkTexts.length) {
-    return null;
+    const backLinkTexts = backLinksIn(parsed, targetDocument, args.sourceDocument);
+    return backLinkTexts.length ? { chapter, block, marker: args.linkText.trim(), backLinkTexts } : null;
   }
-
-  return { chapter, block, marker: args.linkText.trim(), backLinkTexts };
+  return null;
 }
 
 /** Which of the book's documents a block was read from, per its id. */
@@ -103,18 +66,7 @@ export function documentOfBlock(block: NormalizedBlock): string {
   return separator > 0 ? block.blockId.slice(0, separator) : "";
 }
 
-function containsAnchor(sourceHtml: string, id: string): boolean {
-  const parsed = new DOMParser().parseFromString(sourceHtml, "text/html");
-  return !!parsed.getElementById(id) || !!parsed.querySelector(`[name="${cssQuote(id)}"]`);
-}
-
-/**
- * The note's links back to the document its reference is printed in, by their
- * text. Empty means the block is not a note: pointing at its own reference is
- * what identifies one.
- */
-function backLinksIn(sourceHtml: string, noteDocument: string, sourceDocument: string): string[] {
-  const parsed = new DOMParser().parseFromString(sourceHtml, "text/html");
+function backLinksIn(parsed: Document, noteDocument: string, sourceDocument: string): string[] {
   return Array.from(parsed.querySelectorAll("a[href]"))
     .filter((anchor) => {
       const [pathPart] = (anchor.getAttribute("href") ?? "").split("#", 2);
@@ -128,15 +80,7 @@ function backLinksIn(sourceHtml: string, noteDocument: string, sourceDocument: s
     .filter(Boolean);
 }
 
-/**
- * The note as it reads, without the parts that are only there to be clicked:
- * the marker, which titles the popover instead, and the return link, which
- * this arrangement has no use for. Left in, one book's notes each ended
- * "BACK TO NOTE REFERENCE 1" inside a card that had never left the reference.
- *
- * Applied to the translation too. The model is given the note as the book
- * prints it and renders every word of it, return link included.
- */
+/** Strip navigation text from newly requested notes and previously stored translations. */
 export function noteBodyText(text: string, marker: string, backLinkTexts: string[] = []): string {
   let body = text.trim();
   if (body.startsWith(marker)) {
@@ -154,14 +98,7 @@ function cssQuote(value: string): string {
   return value.replace(/["\\]/g, "\\$&");
 }
 
-/**
- * Every note the chapter refers to, once each.
- *
- * Notes are the part of a book that stays untranslated: they live in a file
- * the contents do not name, so a reader never opens it and never presses
- * Translate on it. Gathering them from the chapter that refers to them is what
- * lets translating the chapter carry its notes along.
- */
+/** Collect each referenced note once, including notes kept in a separate spine document. */
 export function collectChapterNotes(args: {
   chapter: ChapterRecord;
   chapterOfDocument: (document: string) => ChapterRecord | undefined;

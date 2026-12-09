@@ -81,12 +81,6 @@ export interface ChapterRecord {
   parserVersion?: number;
 }
 
-export interface SentenceToken {
-  id: string;
-  text: string;
-  order: number;
-}
-
 export type GlossaryScope = "global" | "book";
 
 /**
@@ -233,13 +227,20 @@ export type TranslationJobStatus =
   | "cancelled"
   | "failed";
 
-export interface TranslationJobRecord {
-  id: string;
+export interface TranslationKey {
   bookId: string;
   chapterId: string;
   targetLanguage: string;
+}
+
+interface StoredTranslation extends TranslationKey {
+  id: string;
   model: string;
   promptHash: string;
+  updatedAt: string;
+}
+
+interface TranslationProgress {
   totalBatches: number;
   completedBatches: number;
   totalBlocks: number;
@@ -248,21 +249,15 @@ export interface TranslationJobRecord {
   status: TranslationJobStatus;
   activeBatchIndex: number;
   lastError?: string;
-  updatedAt: string;
 }
 
-export interface TranslationSegmentRecord {
-  id: string;
-  bookId: string;
-  chapterId: string;
-  targetLanguage: string;
-  model: string;
-  promptHash: string;
+export type TranslationJobRecord = StoredTranslation & TranslationProgress;
+
+export interface TranslationSegmentRecord extends StoredTranslation {
   blockId: string;
   translatedText: string;
   status: TranslationSegmentStatus;
   error?: string;
-  updatedAt: string;
 }
 
 export interface TranslationBlockInput {
@@ -276,15 +271,7 @@ export interface TranslationBatchResult {
   translatedText: string;
 }
 
-export interface TranslationProgressSnapshot {
-  totalBatches: number;
-  completedBatches: number;
-  totalBlocks: number;
-  completedBlocks: number;
-  failedBlocks: number;
-  activeBatchIndex: number;
-  status: TranslationJobStatus;
-  lastError?: string;
+export interface TranslationProgressSnapshot extends TranslationProgress {
   streamText?: string;
   /** Only while running, and only for the batch in flight. */
   phase?: TranslationBatchPhase;

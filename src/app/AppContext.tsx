@@ -11,18 +11,21 @@ import {
   TranslationRepository,
 } from "../storage/repositories";
 
-export interface AppContextValue {
+export const services = {
+  libraryRepository: new LibraryRepository(),
+  glossaryRepository: new GlossaryRepository(),
+  bookEntityAnalysisRepository: new BookEntityAnalysisRepository(),
+  progressRepository: new ReaderProgressRepository(),
+  settingsRepository: new SettingsRepository(),
+  translationRepository: new TranslationRepository(),
+  epubIngestService: new EpubIngestService(),
+  translationOrchestrator: new TranslationOrchestrator(),
+};
+
+export type AppContextValue = typeof services & {
   settings: AppSettings;
   saveSettings: (settings: AppSettings) => Promise<void>;
-  libraryRepository: LibraryRepository;
-  glossaryRepository: GlossaryRepository;
-  bookEntityAnalysisRepository: BookEntityAnalysisRepository;
-  progressRepository: ReaderProgressRepository;
-  settingsRepository: SettingsRepository;
-  translationRepository: TranslationRepository;
-  epubIngestService: EpubIngestService;
-  translationOrchestrator: TranslationOrchestrator;
-}
+};
 
 export const appContext = createContext<AppContextValue | null>(null);
 

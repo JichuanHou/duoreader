@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import type { BookRecord, ChapterRecord, NormalizedBlock, TocItem } from "../app/types";
-import { chapterStorageId, createSentenceTokens, escapeHtml, resolvePath, sha256Hex } from "./utils";
+import { chapterStorageId, createSentenceIds, escapeHtml, resolvePath, stripFragment, sha256Hex } from "./utils";
 import { scopeEpubCssText } from "./epubStyles";
 
 interface ManifestItem {
@@ -15,59 +15,23 @@ interface ParsedPackage {
   author: string;
   language?: string;
   coverDataUrl?: string;
-  manifest: Map<string, ManifestItem>;
   spine: ManifestItem[];
   tocItems: TocItem[];
-  opfPath: string;
 }
 
 const TEXTUAL_MEDIA_TYPES = new Set(["application/xhtml+xml", "text/html"]);
 const CONTAINER_PATH = "META-INF/container.xml";
-const BLOCK_TAGS = new Set([
-  "P",
-  "BLOCKQUOTE",
-  "PRE",
-  "IMG",
-  "HR",
-  "TABLE",
-  "LI",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "H5",
-  "H6",
-  "FIGURE",
-  "SVG",
+const BLOCK_KINDS = new Set([
+  "p", "blockquote", "pre", "img", "hr", "table", "li", "h1", "h2", "h3", "h4", "h5", "h6", "figure",
 ]);
-const CONTAINER_TAGS = new Set([
-  "BODY",
-  "SECTION",
-  "ARTICLE",
-  "DIV",
-  "MAIN",
-  "NAV",
-  "UL",
-  "OL",
-  "ASIDE",
-  "HEADER",
-  "FOOTER",
-]);
+function isBlockKind(tag: string): tag is NormalizedBlock["kind"] {
+  return BLOCK_KINDS.has(tag);
+}
+const BLOCK_TAGS = new Set([...Array.from(BLOCK_KINDS, tag => tag.toUpperCase()), "SVG"]);
+const CONTAINER_TAGS = new Set(["BODY", "SECTION", "ARTICLE", "DIV", "MAIN", "NAV", "UL", "OL", "ASIDE", "HEADER", "FOOTER"]);
 const DISCARD_TAGS = new Set([
-  "SCRIPT",
-  "NOSCRIPT",
-  "IFRAME",
-  "OBJECT",
-  "EMBED",
-  "FORM",
-  "INPUT",
-  "BUTTON",
-  "TEXTAREA",
-  "SELECT",
-  "META",
-  "BASE",
-  "LINK",
-  "STYLE",
+  "SCRIPT", "NOSCRIPT", "IFRAME", "OBJECT", "EMBED", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT",
+  "META", "BASE", "LINK", "STYLE",
 ]);
 const STRUCTURAL_TAGS = new Set([...BLOCK_TAGS, ...CONTAINER_TAGS]);
 const NON_SPLITTABLE_TAGS = new Set(["PRE", "TABLE"]);
@@ -161,31 +125,16 @@ async function parsePackage(zip: JSZip, bookId: string): Promise<ParsedPackage> 
     });
 
   const coverDataUrl = await extractCover(zip, opfDoc, manifest);
-  const spine = findAllByLocalName(opfDoc, "itemref").filter(
-    (item) => item.parentElement?.localName === "spine",
-  );
   const spineItems: ManifestItem[] = [];
-  spine.forEach((item) => {
-    const idref = item.getAttribute("idref");
-    if (!idref) {
-      return;
-    }
-    const manifestItem = manifest.get(idref);
-    if (manifestItem && TEXTUAL_MEDIA_TYPES.has(manifestItem.mediaType)) {
-      spineItems.push(manifestItem);
-    }
-  });
+  for (const ref of findAllByLocalName(opfDoc, "itemref")) {
+    if (ref.parentElement?.localName !== "spine") continue;
+    const item = manifest.get(ref.getAttribute("idref") ?? "");
+    if (item && TEXTUAL_MEDIA_TYPES.has(item.mediaType)) spineItems.push(item);
+  }
 
-  const tocItems = await parseToc(zip, manifest, opfPath, spineItems, bookId);
+  const tocItems = await parseToc(zip, manifest, spineItems, bookId);
   return {
-    title,
-    author,
-    language,
-    coverDataUrl,
-    manifest,
-    spine: spineItems,
-    tocItems,
-    opfPath,
+    title, author, language, coverDataUrl, spine: spineItems, tocItems,
   };
 }
 
@@ -201,126 +150,46 @@ async function extractCover(
       ?.getAttribute("content") ??
     Array.from(manifest.values()).find((item) => item.properties.includes("cover-image"))?.id;
 
-  if (!coverId) {
-    return undefined;
-  }
-
-  const manifestItem = manifest.get(coverId);
-  if (!manifestItem) {
-    return undefined;
-  }
-
-  return zipAssetToDataUrl(zip, manifestItem.href, manifestItem.mediaType);
+  const cover = coverId ? manifest.get(coverId) : undefined;
+  return cover && zipAssetToDataUrl(zip, cover.href, cover.mediaType);
 }
 
 async function parseToc(
   zip: JSZip,
   manifest: Map<string, ManifestItem>,
-  opfPath: string,
   spineItems: ManifestItem[],
   bookId: string,
 ): Promise<TocItem[]> {
-  const navItem =
-    Array.from(manifest.values()).find((item) => item.properties.includes("nav")) ??
-    Array.from(manifest.values()).find((item) => item.mediaType.includes("ncx"));
+  const items = Array.from(manifest.values());
+  const navItem = items.find(item => item.properties.includes("nav")) ?? items.find(item => item.mediaType.includes("ncx"));
+  const entry = navItem && zip.file(navItem.href);
+  if (!navItem || !entry) return [];
 
-  // Every spine document, addressable by the href a TOC entry would name it
-  // by. Only a document the book's own TOC points at becomes a chapter, so
-  // this is a lookup and never an answer: a book with no TOC has no contents,
-  // and inventing "Chapter 1..59" for it would fill the list with the names of
-  // files rather than the names of anything the book has.
-  const spineMap = new Map<string, TocItem>();
-  spineItems.forEach((item, index) => {
-    const chapterId = chapterIdFromHref(bookId, item.href, index);
-    spineMap.set(stripFragment(item.href), {
-      id: `${chapterId}-toc`,
-      label: "",
-      chapterId,
-      order: index,
-    });
-  });
-
-  if (!navItem) {
-    return [];
-  }
-
-  // Manifest hrefs were resolved against the OPF when the manifest was built,
-  // so navItem.href is already the path inside the archive. Resolving it a
-  // second time asked for OEBPS/OEBPS/nav.xhtml, which no zip holds, and the
-  // guard below then handed back the fallback — a book whose contents were
-  // sitting there, unopened, listed as Chapter 1..59. It went unnoticed
-  // because resolving twice is harmless when the OPF sits at the archive
-  // root: only books that keep it in a subdirectory lost their contents.
-  const entry = zip.file(navItem.href);
-  if (!entry) {
-    return [];
-  }
-
-  if (navItem.mediaType.includes("ncx")) {
-    return parseNcx(await entry.async("text"), navItem.href, spineMap);
-  }
-
-  return parseNavDocument(await entry.async("text"), navItem.href, spineMap);
-}
-
-function parseNcx(xml: string, ncxPath: string, spineMap: Map<string, TocItem>): TocItem[] {
-  const document = new DOMParser().parseFromString(xml, "application/xml");
+  const spine = new Map(spineItems.map((item, index) => [
+    stripFragment(item.href), chapterIdFromHref(bookId, item.href, index),
+  ]));
+  const ncx = navItem.mediaType.includes("ncx");
+  const doc = new DOMParser().parseFromString(await entry.async("text"), ncx ? "application/xml" : "application/xhtml+xml");
+  const links = ncx ? findAllByLocalName(doc, "navPoint") : tocAnchors(doc);
   const claimed = new Set<string>();
   const result: TocItem[] = [];
-  findAllByLocalName(document, "navPoint").forEach((point) => {
-    const src = findFirstChildByLocalName(point, "content")?.getAttribute("src");
-    if (!src) {
-      return;
-    }
-    // An NCX src is written relative to the NCX, while the keys here are full
-    // archive paths, so the two only met when the NCX sat at the root.
-    const href = stripFragment(resolvePath(ncxPath, src));
-    const spineItem = spineMap.get(href);
-    const label = findFirstByLocalName(point, "text")?.textContent?.trim();
-    // A second entry into a document already claimed is a heading within a
-    // chapter, not a chapter of its own: the two would name the same file and
-    // the later one would take the earlier one's text away from it.
-    if (!spineItem || !label || claimed.has(href)) {
-      return;
-    }
-    claimed.add(href);
-    result.push({ ...spineItem, label, order: result.length });
-  });
+  for (const link of links) {
+    const href = ncx ? findFirstChildByLocalName(link, "content")?.getAttribute("src") : link.getAttribute("href");
+    const label = (ncx ? findFirstByLocalName(link, "text") : link)?.textContent?.trim();
+    if (!href || !label) continue;
+    const path = stripFragment(resolvePath(navItem.href, href));
+    const chapterId = spine.get(path);
+    // A second link into the same document is a heading within the chapter.
+    if (!chapterId || claimed.has(path)) continue;
+    claimed.add(path);
+    result.push({ id: `${chapterId}-toc`, chapterId, label, order: result.length });
+  }
   return result;
 }
 
-function parseNavDocument(
-  html: string,
-  navPath: string,
-  spineMap: Map<string, TocItem>,
-): TocItem[] {
-  const document = new DOMParser().parseFromString(html, "application/xhtml+xml");
-  // The toc nav in preference to any other, because a book carrying a
-  // page-list offers a few hundred anchors labelled with page numbers and
-  // those are not its contents. Any nav at all only as a last resort.
-  const nav =
-    document.querySelector('nav[epub\\:type="toc"]') ??
-    document.querySelector('nav[role="doc-toc"]') ??
-    document.querySelector("nav");
-  const anchors = nav?.querySelectorAll("a") ?? [];
-  const claimed = new Set<string>();
-  const result: TocItem[] = [];
-  anchors.forEach((anchor) => {
-    const href = anchor.getAttribute("href");
-    if (!href) {
-      return;
-    }
-    const resolved = stripFragment(resolvePath(navPath, href));
-    const spineItem = spineMap.get(resolved);
-    const label = anchor.textContent?.trim();
-    // See parseNcx: a repeat entry into one document is a heading inside it.
-    if (!spineItem || !label || claimed.has(resolved)) {
-      return;
-    }
-    claimed.add(resolved);
-    result.push({ ...spineItem, label, order: result.length });
-  });
-  return result;
+function tocAnchors(doc: Document): Element[] {
+  const nav = doc.querySelector('nav[epub\\:type="toc"]') ?? doc.querySelector('nav[role="doc-toc"]') ?? doc.querySelector("nav");
+  return Array.from(nav?.querySelectorAll("a") ?? []);
 }
 
 /** The documents one chapter is made of, and the name the book gives it. */
@@ -331,32 +200,9 @@ interface SpineGroup {
   items: ManifestItem[];
 }
 
-/**
- * The spine, cut into chapters where the book's own TOC says a chapter begins.
- *
- * A full-page plate cannot sit inside a spine document, so a chapter printed
- * with one is filed as text, plate, text — three documents where the book has
- * one chapter, and the TOC names only the first. Read one document per chapter
- * that became "Chapter 12", an illustration, listed among the contents as
- * though it were a story; this book filed 59 documents for 22 chapters, and 37
- * of the rows in its contents were names no part of the book uses.
- *
- * Cutting only at the TOC also settles what to do with an afterword the TOC
- * omits: it belongs to the chapter it is printed after, because that is all the
- * book says about it. Naming it ourselves would be inventing contents.
- *
- * Only between two names, though. A document sitting between them is bounded by
- * the book's own account of itself — this chapter starts here, the next one
- * there, so what lies between belongs to the first. Past the last name the book
- * has stopped describing itself, and absorbing there is guessing rather than
- * reading: When Nietzsche Wept names its title page and nothing else, and a
- * chapter that ran to the last name would have been the entire novel, filed as
- * one chapter of 34 documents. Held to what the names bound, it keeps 34.
- *
- * A book with no TOC keeps a chapter per document, so that turning the page
- * still works; those chapters carry no title and the contents list is empty,
- * which is the truth about such a book.
- */
+/** Start a chapter at each TOC entry. Between entries, plates and continuation files
+ * belong to the preceding chapter. Before the first entry, group the front matter.
+ * Beyond the last entry, or with no TOC, keep one chapter per spine document. */
 function groupSpine(bookId: string, parsedPackage: ParsedPackage): SpineGroup[] {
   const titleByChapterId = new Map(
     parsedPackage.tocItems.map((item) => [item.chapterId, item.label]),
@@ -574,14 +420,6 @@ async function sanitizeAttributes(element: Element, zip: JSZip, chapterPath: str
       continue;
     }
 
-    if (name === "src") {
-      const resolved = await resolveAssetUrl(value, chapterPath, zip);
-      if (resolved) {
-        element.setAttribute(name, resolved);
-      }
-      continue;
-    }
-
     if (name === "srcset") {
       element.setAttribute(name, await rewriteSrcSet(value, chapterPath, zip));
       continue;
@@ -592,18 +430,13 @@ async function sanitizeAttributes(element: Element, zip: JSZip, chapterPath: str
       continue;
     }
 
-    if ((name === "href" || name === "xlink:href") && shouldRewriteHref(element, name)) {
+    if (name === "src" || name === "xlink:href" || (name === "href" && ["IMAGE", "USE"].includes(element.tagName.toUpperCase()))) {
       const resolved = await resolveAssetUrl(value, chapterPath, zip);
       if (resolved) {
         element.setAttribute(name, resolved);
       }
     }
   }
-}
-
-function shouldRewriteHref(element: Element, attributeName: string): boolean {
-  const tagName = element.tagName.toUpperCase();
-  return attributeName === "xlink:href" || tagName === "IMAGE" || tagName === "USE";
 }
 
 async function rewriteSrcSet(value: string, chapterPath: string, zip: JSZip): Promise<string> {
@@ -655,7 +488,6 @@ async function normalizeChapter(
   }
 
   const blocks: NormalizedBlock[] = [];
-  let order = 0;
   let pendingAnchorIds: string[] = [];
   let lastWasSpacer = true;
 
@@ -673,12 +505,11 @@ async function normalizeChapter(
     );
     pendingAnchorIds = [];
     lastWasSpacer = isSpacer;
-    order += 1;
   };
 
   const captureLeaf = (element: Element): void => {
     for (const part of splitOnBlankLines(element)) {
-      const block = elementToBlock(part, chapterPath, order);
+      const block = elementToBlock(part, chapterPath, blocks.length);
       if (block) {
         pushBlock(block, isSpacerElement(part));
       } else {
@@ -691,8 +522,8 @@ async function normalizeChapter(
     if (node.nodeType === Node.TEXT_NODE) {
       const text = normalizeTextContent(node.textContent ?? "");
       if (text) {
+        const order = blocks.length;
         const blockId = `${chapterPath}::${order}`;
-        const sentences = createSentenceTokens(blockId, text);
         pushBlock({
           blockId,
           kind: "p",
@@ -701,7 +532,7 @@ async function normalizeChapter(
           sourceText: text,
           translatable: true,
           order,
-          sentenceIds: sentences.map((sentence) => sentence.id),
+          sentenceIds: createSentenceIds(blockId, text),
         });
       }
       return;
@@ -714,12 +545,7 @@ async function normalizeChapter(
     const element = node as Element;
     const tagName = element.tagName.toUpperCase();
 
-    if (BLOCK_TAGS.has(tagName) || shouldCaptureContainer(element)) {
-      captureLeaf(element);
-      return;
-    }
-
-    if (CONTAINER_TAGS.has(tagName)) {
+    if (CONTAINER_TAGS.has(tagName) && !shouldCaptureContainer(element)) {
       // The container itself never becomes a block, so keep any link target it
       // carries alive by attaching it to the next block we emit.
       pendingAnchorIds.push(...collectOwnAnchorId(element));
@@ -904,115 +730,33 @@ function elementToBlock(
 ): NormalizedBlock | undefined {
   const blockId = `${chapterPath}::${order}`;
   const sourceHtml = element.outerHTML;
-  const sourceText = extractBlockText(element);
-  const indented = hasOpeningIndent(element);
+  const text = collectTextWithBreaks(element);
+  const sourceText = text.replace(/\s+/g, " ").replace(/(?:\s*\u0000\s*)+/g, "\n").trim();
+  const indented = /^\s/.test(text.replaceAll(LINE_BREAK_MARKER, ""));
   const tagName = element.tagName.toLowerCase();
-  const kind = resolveBlockKind(tagName);
+  const kind = isBlockKind(tagName) ? tagName : "generic";
   const hasMedia = !!element.querySelector("img, svg, figure, image") || tagName === "img" || tagName === "svg";
   const hasLineBreak = tagName === "br" || !!element.querySelector("br");
   const translatable = kind !== "img" && kind !== "hr" && !!sourceText;
   const sentenceIds = translatable
-    ? createSentenceTokens(blockId, sourceText).map((sentence) => sentence.id)
+    ? createSentenceIds(blockId, sourceText)
     : undefined;
 
   if (!translatable && !hasMedia && !hasLineBreak && kind !== "hr") {
     return undefined;
   }
 
+  const block = { blockId, kind, tagName, sourceHtml, sourceText, translatable, order };
   if (kind === "img") {
-    const image = tagName === "img" ? element : element.querySelector("img");
-    const src = image?.getAttribute("src") ?? "";
-    const alt = image?.getAttribute("alt") ?? sourceText;
-    return {
-      blockId,
-      kind,
-      tagName,
-      sourceHtml,
-      sourceText: alt,
-      translatable: false,
-      order,
-      meta: {
-        src,
-        alt,
-      },
-    };
+    const src = element.getAttribute("src") ?? "";
+    const alt = element.getAttribute("alt") ?? sourceText;
+    return { ...block, sourceText: alt, meta: { src, alt } };
   }
-
-  return {
-    blockId,
-    kind,
-    tagName,
-    sourceHtml,
-    sourceText,
-    translatable,
-    indented,
-    order,
-    sentenceIds,
-  };
-}
-
-function resolveBlockKind(tagName: string): NormalizedBlock["kind"] {
-  if (tagName === "figure") {
-    return "figure";
-  }
-  if (tagName === "div" || tagName === "section" || tagName === "article" || tagName === "aside" || tagName === "svg") {
-    return "generic";
-  }
-  if (
-    tagName === "h1" ||
-    tagName === "h2" ||
-    tagName === "h3" ||
-    tagName === "h4" ||
-    tagName === "h5" ||
-    tagName === "h6" ||
-    tagName === "p" ||
-    tagName === "li" ||
-    tagName === "blockquote" ||
-    tagName === "pre" ||
-    tagName === "img" ||
-    tagName === "hr" ||
-    tagName === "table"
-  ) {
-    return tagName;
-  }
-  return "generic";
+  return { ...block, indented, sentenceIds };
 }
 
 function normalizeTextContent(text: string): string {
   return text.replace(/\s+/g, " ").trim();
-}
-
-/**
- * Reads a block's text with `<br>` turned into real newlines, so verse,
- * dedications, and address blocks keep their line structure through
- * translation. Whitespace from source formatting still collapses.
- */
-function extractBlockText(element: Element): string {
-  return collectTextWithBreaks(element)
-    .replace(/\s+/g, " ")
-    .replace(/(?:\s*\u0000\s*)+/g, "\n")
-    .trim();
-}
-
-/**
- * Whether the source printed this paragraph with an opening indent.
- *
- * Recorded as a fact about the paragraph rather than carried as a character.
- * The indent here is a real 　 in the text, not a CSS rule, and extractBlockText
- * trims it, so the model never sees it and the translation never has one. What
- * it does reach is the rendering: the translation is laid into a copy of this
- * markup, and a whitespace-only text node is skipped there and left in place —
- * so the indent survived exactly where the book happened to split it into its
- * own node, which is where a page anchor sits between the space and the first
- * word, and nowhere else. One paragraph in six, by accident of the file.
- *
- * A flag instead of the character also lets each language indent the way it
- * indents. Japanese opens with one full-width space and Chinese with two; the
- * translation column can be given the width its own convention asks for rather
- * than the width the source used.
- */
-function hasOpeningIndent(element: Element): boolean {
-  return /^\s/.test(collectTextWithBreaks(element).replaceAll(LINE_BREAK_MARKER, ""));
 }
 
 function collectTextWithBreaks(node: Node): string {
@@ -1072,40 +816,15 @@ async function zipAssetToDataUrl(
 }
 
 function guessMimeFromPath(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".png")) {
-    return "image/png";
-  }
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
-    return "image/jpeg";
-  }
-  if (lower.endsWith(".gif")) {
-    return "image/gif";
-  }
-  if (lower.endsWith(".webp")) {
-    return "image/webp";
-  }
-  if (lower.endsWith(".svg")) {
-    return "image/svg+xml";
-  }
-  if (lower.endsWith(".woff2")) {
-    return "font/woff2";
-  }
-  if (lower.endsWith(".woff")) {
-    return "font/woff";
-  }
-  if (lower.endsWith(".ttf")) {
-    return "font/ttf";
-  }
-  if (lower.endsWith(".otf")) {
-    return "font/otf";
-  }
-  return "application/octet-stream";
+  const suffix = /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase();
+  return MIME_TYPES.get(suffix ?? "") ?? "application/octet-stream";
 }
 
-function stripFragment(href: string): string {
-  return href.split("#")[0];
-}
+const MIME_TYPES = new Map([
+  ["png", "image/png"], ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"], ["gif", "image/gif"],
+  ["webp", "image/webp"], ["svg", "image/svg+xml"], ["woff2", "font/woff2"], ["woff", "font/woff"],
+  ["ttf", "font/ttf"], ["otf", "font/otf"],
+]);
 
 function chapterIdFromHref(bookId: string, href: string, order: number): string {
   const safe = href

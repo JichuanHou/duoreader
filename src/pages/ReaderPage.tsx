@@ -1,3 +1,4 @@
+import { useAsyncEffect } from "../app/useAsyncEffect";
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -40,8 +41,8 @@ import {
 } from "../services/notes";
 import { PARSER_VERSION } from "../services/epub";
 import { buildReaderTypographyOverrides } from "../services/readerStyles";
-import { TranslationAdapter, type TranslationContextBlock } from "../services/translation";
-import { resolvePath, sha256Hex, translationKey } from "../services/utils";
+import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
+import { resolvePath, stripFragment, sha256Hex, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 
 const bookEntityAnalyzer = new BookEntityAnalyzer();
@@ -49,17 +50,7 @@ const translationAdapter = new TranslationAdapter();
 /** Preceding lines handed to a single-line review, matching a batch's own context. */
 const REVIEW_CONTEXT_BLOCKS = 3;
 
-/**
- * The lines immediately before one block, with their translations.
- *
- * A batch gets its context from what precedes the batch, so only its opening
- * line is ever near it; a line in the middle of a chapter-sized batch is read
- * with nothing around it. Here the reader has named the line, so the context
- * can be gathered around that line instead — which is what lets the reviewer
- * say what is wrong rather than merely that something reads oddly. Given the
- * same line and no context it reported stiff phrasing; given these three it
- * named the actual fault, a kindness rendered as something done against her.
- */
+/** A line review needs context immediately before that line, even in the middle of a batch. */
 function buildLineContext(
   chapter: ChapterRecord,
   blockId: string,
@@ -79,6 +70,20 @@ function buildLineContext(
 
 const SIDEBAR_PREFERENCE_KEY = "duoreader:reader-sidebar-open";
 
+function useChapterSet() {
+  const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+  function mark(chapterId: string, present: boolean) {
+    setIds(current => {
+      if (current.has(chapterId) === present) return current;
+      const next = new Set(current);
+      if (present) next.add(chapterId);
+      else next.delete(chapterId);
+      return next;
+    });
+  }
+  return [ids, mark] as const;
+}
+
 export function ReaderPage() {
   const { bookId = "", chapterId = "" } = useParams();
   const location = useLocation();
@@ -93,9 +98,15 @@ export function ReaderPage() {
     translationOrchestrator,
     epubIngestService,
   } = useAppContext();
+  const { baseUrl, apiKey, model, targetLanguage, prompt } = settings;
+  const connection = { baseUrl, apiKey, model, targetLanguage };
+  function hasCredentials(action: string): boolean {
+    if (apiKey && baseUrl && model) return true;
+    setError(`Please configure Base URL, API key, and model in Settings before ${action}.`);
+    return false;
+  }
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const overflowRef = useRef<HTMLDivElement | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
   // Saving is held off until the chapter has been positioned, so the momentary
   // top-of-chapter a fresh render starts at cannot overwrite where you were.
   const restorePendingRef = useRef(true);
@@ -119,7 +130,7 @@ export function ReaderPage() {
   const [bookAnalysis, setBookAnalysis] = useState<BookEntityAnalysisRecord | null>(null);
   /** Which chapters are being mined for terms. Scoped for the same reason
    * runs are: a scan outlives the page that started it. */
-  const [scanningChapterIds, setScanningChapterIds] = useState<ReadonlySet<string>>(new Set());
+  const [scanningChapterIds, markScanning] = useChapterSet();
   const [termDraft, setTermDraft] = useState<TermDraft | null>(null);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [noteTranslating, setNoteTranslating] = useState(false);
@@ -140,8 +151,8 @@ export function ReaderPage() {
    * was translating — the button said Stop on a chapter that was not running,
    * and every untranslated line in it said "Translating this block".
    */
-  const [runningChapterIds, setRunningChapterIds] = useState<ReadonlySet<string>>(new Set());
-  const [stoppingChapterIds, setStoppingChapterIds] = useState<ReadonlySet<string>>(new Set());
+  const [runningChapterIds, markRunning] = useChapterSet();
+  const [stoppingChapterIds, markStopping] = useChapterSet();
   /** The line currently being looked at again, and what the last look said. */
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(
     null,
@@ -174,10 +185,8 @@ export function ReaderPage() {
     for (const chapter of chapters) {
       byDocument.set(stripFragment(chapter.href), chapter);
       for (const block of chapter.blocks) {
-        const separator = block.blockId.indexOf("::");
-        if (separator > 0) {
-          byDocument.set(block.blockId.slice(0, separator), chapter);
-        }
+        const path = documentOfBlock(block);
+        if (path) byDocument.set(path, chapter);
       }
     }
     return byDocument;
@@ -188,7 +197,7 @@ export function ReaderPage() {
   ).length;
   // Matches the orchestrator's own filter. A translatable block with no text
   // is never sent, so counting it would put 100% out of reach.
-  const totalTranslatableBlocks =
+  const totalBlocks =
     currentChapter?.blocks.filter((block) => block.translatable && block.sourceText.trim()).length ?? 0;
   const analysisBusy = !!currentChapter && scanningChapterIds.has(currentChapter.chapterId);
   const translationStopping = !!currentChapter && stoppingChapterIds.has(currentChapter.chapterId);
@@ -204,26 +213,7 @@ export function ReaderPage() {
   const termContradictions = detectTermContradictions(chapterTerms);
   const attentionCount = glossaryConflicts.length + termContradictions.length;
 
-  /*
-   * The rule under the header, and the one figure beside the action, both
-   * describe the chapter — never the run.
-   *
-   * A job's totalBlocks is the size of the work list it was given, so a resume
-   * over a nearly-finished chapter reports 19 rather than the chapter's 165.
-   * Reading completed from storage and total from the job mixed the two scales
-   * and produced "165/19". Both now come from the chapter: every block that
-   * can be translated, and every one that currently has a translation. Blocks
-   * arriving mid-run land in segmentsByBlockId, so this still climbs live.
-   */
-  const totalBlocks = totalTranslatableBlocks;
-  /**
-   * Whether the text on screen was made under settings since changed. The
-   * prompt and the model no longer decide which translation a chapter has, so
-   * this is what is left to say the text came from an older recipe — without
-   * it, editing the prompt would silently change nothing visible. Only
-   * finished translations are asked: a failure's stamp describes a request
-   * that produced no text.
-   */
+  // The meter describes the whole chapter even when a job retries a single block.
   const staleSettings = describeStaleSettings(
     Object.values(segmentsByBlockId),
     settings.model,
@@ -240,89 +230,77 @@ export function ReaderPage() {
     writeSidebarPreference(sidebarOpen);
   }, [sidebarOpen]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void sha256Hex(settings.prompt).then((value) => {
-      if (!cancelled) {
-        setPromptHash(value.slice(0, 16));
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+  useAsyncEffect(async signal => {
+    const value = await sha256Hex(settings.prompt);
+    if (signal.aborted) return;
+    setPromptHash(value.slice(0, 16));
   }, [settings.prompt]);
 
-  useEffect(() => {
-    let cancelled = false;
+  useAsyncEffect(async signal => {
     setBootLoading(true);
-    void (async () => {
-      try {
-        const [nextBook, nextChapters] = await Promise.all([
-          libraryRepository.getBook(bookId),
-          libraryRepository.getChapters(bookId),
-        ]);
+    try {
+      const [nextBook, nextChapters] = await Promise.all([
+        libraryRepository.getBook(bookId),
+        libraryRepository.getChapters(bookId),
+      ]);
 
-        if (cancelled) {
-          return;
-        }
-
-        if (!nextBook || !nextChapters.length) {
-          setError("Book not found.");
-          setBook(null);
-          setChapters([]);
-          setCurrentChapter(null);
-          return;
-        }
-
-        // Not "has no styleText": that is a fact about the book, not about how
-        // it was parsed. 8.5日文 ships a stylesheet.css of zero bytes, so every
-        // one of its chapters parsed to an empty style and every open of it
-        // re-parsed all 59 documents from the blob — twenty seconds, before a
-        // word appeared, for as long as the book was on the shelf. What that
-        // condition was for is a record written before the field existed, and
-        // the version below already says so.
-        const requiresRefresh = nextChapters.some(
-          (chapter) =>
-            (chapter.parserVersion ?? 0) < PARSER_VERSION ||
-            chapter.blocks.some((block) => !block.tagName),
-        );
-
-        if (requiresRefresh) {
-          const reparsed = await epubIngestService.ingest(
-            new File([nextBook.fileBlob], nextBook.fileName, { type: "application/epub+zip" }),
-          );
-          const refreshedBook = {
-            ...nextBook,
-            ...reparsed.book,
-            createdAt: nextBook.createdAt,
-            updatedAt: new Date().toISOString(),
-          };
-          await libraryRepository.saveBook(refreshedBook);
-          // Replace rather than write over: this parser can group the spine
-          // into different chapters than the stored ones, and what it no
-          // longer produces has to go rather than linger unreachable.
-          await libraryRepository.replaceChapters(bookId, reparsed.chapters);
-          setBook(refreshedBook);
-          setChapters(reparsed.chapters);
-        } else {
-          setBook(nextBook);
-          setChapters(nextChapters);
-        }
-        setError(null);
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : "Failed to load reader.");
-        }
-      } finally {
-        if (!cancelled) {
-          setBootLoading(false);
-        }
+      if (signal.aborted) {
+        return;
       }
-    })();
 
-    return () => {
-      cancelled = true;
-    };
+      if (!nextBook || !nextChapters.length) {
+        setError("Book not found.");
+        setBook(null);
+        setChapters([]);
+        setCurrentChapter(null);
+        return;
+      }
+
+      // Not "has no styleText": that is a fact about the book, not about how
+      // it was parsed. 8.5日文 ships a stylesheet.css of zero bytes, so every
+      // one of its chapters parsed to an empty style and every open of it
+      // re-parsed all 59 documents from the blob — twenty seconds, before a
+      // word appeared, for as long as the book was on the shelf. What that
+      // condition was for is a record written before the field existed, and
+      // the version below already says so.
+      const requiresRefresh = nextChapters.some(
+        (chapter) =>
+          (chapter.parserVersion ?? 0) < PARSER_VERSION ||
+          chapter.blocks.some((block) => !block.tagName),
+      );
+
+      if (requiresRefresh) {
+        const reparsed = await epubIngestService.ingest(
+          new File([nextBook.fileBlob], nextBook.fileName, { type: "application/epub+zip" }),
+        );
+        const refreshedBook = {
+          ...nextBook,
+          ...reparsed.book,
+          createdAt: nextBook.createdAt,
+          updatedAt: new Date().toISOString(),
+        };
+        await libraryRepository.saveBook(refreshedBook);
+        // Replace rather than write over: this parser can group the spine
+        // into different chapters than the stored ones, and what it no
+        // longer produces has to go rather than linger unreachable.
+        await libraryRepository.replaceChapters(bookId, reparsed.chapters);
+        if (signal.aborted) return;
+        setBook(refreshedBook);
+        setChapters(reparsed.chapters);
+      } else {
+        setBook(nextBook);
+        setChapters(nextChapters);
+      }
+      setError(null);
+    } catch (loadError) {
+      if (!signal.aborted) {
+        setError(loadError instanceof Error ? loadError.message : "Failed to load reader.");
+      }
+    } finally {
+      if (!signal.aborted) {
+        setBootLoading(false);
+      }
+    }
   }, [bookId, epubIngestService, libraryRepository]);
 
   useEffect(() => {
@@ -343,76 +321,54 @@ export function ReaderPage() {
     }
   }, [bookId, chapterId, chapters, navigate]);
 
-  useEffect(() => {
-    let cancelled = false;
+  useAsyncEffect(async signal => {
     if (!bookId) {
       setBookTerms([]);
       setBookAnalysis(null);
       return;
     }
-    void loadTerms().then((loaded) => {
-      if (!cancelled) {
-        setBookTerms(loaded.bookTerms);
-        setBookAnalysis(loaded.analysis);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+    const loaded = await loadTerms();
+    if (signal.aborted) return;
+    setBookTerms(loaded.bookTerms);
+    setBookAnalysis(loaded.analysis);
   }, [bookEntityAnalysisRepository, bookId, glossaryRepository, settings.targetLanguage]);
 
-  useEffect(() => {
+  useAsyncEffect(async signal => {
     if (!currentChapter) {
       setSegmentsByBlockId({});
       setJob(null);
       return;
     }
 
-    let cancelled = false;
     setChapterLoading(true);
-    void (async () => {
-      try {
-        const [progress, segments, translationJob] = await Promise.all([
-          progressRepository.getProgress(bookId),
-          translationRepository.getSegments({
-            bookId,
-            chapterId: currentChapter.chapterId,
-            targetLanguage: settings.targetLanguage,
-          }),
-          translationRepository.getJob({
-            bookId,
-            chapterId: currentChapter.chapterId,
-            targetLanguage: settings.targetLanguage,
-          }),
-        ]);
+    try {
+      const [progress, translation] = await Promise.all([
+        progressRepository.getProgress(bookId),
+        readChapterTranslation(currentChapter.chapterId),
+      ]);
 
-        if (cancelled) {
-          return;
-        }
-
-        // Set together with the segments so the jump happens in the commit that
-        // paints them: a block's height changes once its translation is there.
-        setRestoreTarget({
-          chapterId: currentChapter.chapterId,
-          progress: progress?.chapterId === currentChapter.chapterId ? progress : null,
-        });
-        setSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
-        setJob(translationJob ? toSnapshot(translationJob) : null);
-        setError(null);
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : "Failed to load chapter.");
-        }
-      } finally {
-        if (!cancelled) {
-          setChapterLoading(false);
-        }
+      if (signal.aborted) {
+        return;
       }
-    })();
 
-    return () => {
-      cancelled = true;
-    };
+      // Set together with the segments so the jump happens in the commit that
+      // paints them: a block's height changes once its translation is there.
+      setRestoreTarget({
+        chapterId: currentChapter.chapterId,
+        progress: progress?.chapterId === currentChapter.chapterId ? progress : null,
+      });
+      setSegmentsByBlockId(translation.segments);
+      setJob(translation.job);
+      setError(null);
+    } catch (loadError) {
+      if (!signal.aborted) {
+        setError(loadError instanceof Error ? loadError.message : "Failed to load chapter.");
+      }
+    } finally {
+      if (!signal.aborted) {
+        setChapterLoading(false);
+      }
+    }
   }, [
     bookId,
     currentChapter,
@@ -430,45 +386,38 @@ export function ReaderPage() {
    * describes the run it was given, so a chapter whose last run was a single
    * retried block would report itself 1/1 and read as fully translated.
    */
-  useEffect(() => {
+  useAsyncEffect(async signal => {
     if (!contentsOpen || !chapters.length) {
       return;
     }
 
-    let cancelled = false;
-    void (async () => {
-      const entries = await Promise.all(
-        chapters.map(async (chapter) => {
-          const segments = await translationRepository.getSegments({
-            bookId,
-            chapterId: chapter.chapterId,
-            targetLanguage: settings.targetLanguage,
-          });
-          const total = chapter.blocks.filter(
-            (block) => block.translatable && block.sourceText.trim(),
-          ).length;
-          const completed = segments.filter(
-            (segment) => segment.status === "completed" && !!segment.translatedText,
-          ).length;
-          return [
-            chapter.chapterId,
-            {
-              completedBlocks: completed,
-              totalBlocks: total,
-              complete: total > 0 && completed >= total,
-            },
-          ] as const;
-        }),
-      );
+    const entries = await Promise.all(
+      chapters.map(async (chapter) => {
+        const segments = await translationRepository.getSegments({
+          bookId,
+          chapterId: chapter.chapterId,
+          targetLanguage: settings.targetLanguage,
+        });
+        const total = chapter.blocks.filter(
+          (block) => block.translatable && block.sourceText.trim(),
+        ).length;
+        const completed = segments.filter(
+          (segment) => segment.status === "completed" && !!segment.translatedText,
+        ).length;
+        return [
+          chapter.chapterId,
+          {
+            completedBlocks: completed,
+            totalBlocks: total,
+            complete: total > 0 && completed >= total,
+          },
+        ] as const;
+      }),
+    );
 
-      if (!cancelled) {
-        setChapterStates(Object.fromEntries(entries));
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    if (!signal.aborted) {
+      setChapterStates(Object.fromEntries(entries));
+    }
   }, [bookId, chapters, contentsOpen, settings.targetLanguage, translationRepository]);
 
   /** A new chapter starts at the top until we know where it should sit. */
@@ -522,16 +471,15 @@ export function ReaderPage() {
       return;
     }
 
+    let saveTimer: number | undefined;
     const handleScroll = () => {
       if (restorePendingRef.current) {
         return;
       }
 
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-      }
+      window.clearTimeout(saveTimer);
 
-      saveTimerRef.current = window.setTimeout(() => {
+      saveTimer = window.setTimeout(() => {
         void persistProgress(currentChapter, container, progressRepository);
       }, 180);
     };
@@ -548,9 +496,7 @@ export function ReaderPage() {
     return () => {
       container.removeEventListener("scroll", handleScroll);
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-      }
+      window.clearTimeout(saveTimer);
     };
   }, [currentChapter, progressRepository]);
 
@@ -646,6 +592,19 @@ export function ReaderPage() {
     });
   }
 
+  const translationOptions = { ...connection, prompt, promptHash, refine: settings.refineTranslation !== false };
+
+  function chapterGlossary(chapterId: string) {
+    return glossaryRepository.listResolvedEntries(bookId, targetLanguage)
+      .then(entries => selectForChapter(entries, chapterId));
+  }
+
+  async function readChapterTranslation(chapterId: string) {
+    const key = { bookId, chapterId, targetLanguage };
+    const [segments, job] = await Promise.all([translationRepository.getSegments(key), translationRepository.getJob(key)]);
+    return { segments: Object.fromEntries(segments.map(segment => [segment.blockId, segment])), job: job ? toSnapshot(job) : null };
+  }
+
   async function runTranslation(
     mode: TranslationRunMode = "resume",
     options: { blockIds?: string[]; skipConfirm?: boolean } = {},
@@ -653,10 +612,7 @@ export function ReaderPage() {
     if (!currentChapter) {
       return;
     }
-    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      setError("Please configure Base URL, API key, and model in Settings before translating.");
-      return;
-    }
+    if (!hasCredentials("translating")) return;
     if (
       mode === "retranslate" &&
       !options.skipConfirm &&
@@ -680,25 +636,14 @@ export function ReaderPage() {
       await scanChapter(chapter);
     }
 
-    const glossaryEntries = selectForChapter(
-      await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
-      chapter.chapterId,
-    );
+    const glossaryEntries = await chapterGlossary(chapter.chapterId);
     try {
       await translationOrchestrator.translateChapter({
         bookId,
         chapterId: chapter.chapterId,
         blocks: chapter.blocks,
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        targetLanguage: settings.targetLanguage,
-        prompt: settings.prompt,
-        promptHash,
-        requestTimeoutMs: 120_000,
+        ...translationOptions,
         glossaryEntries,
-        // Absent in settings saved before the review existed, and read as on.
-        refine: settings.refineTranslation !== false,
         mode,
         onlyBlockIds: options.blockIds,
       });
@@ -721,38 +666,6 @@ export function ReaderPage() {
     }
   }
 
-  /** Adds or removes one chapter from a set held in state. */
-  function toggleIn(
-    set: (updater: (current: ReadonlySet<string>) => ReadonlySet<string>) => void,
-    chapterId: string,
-    present: boolean,
-  ): void {
-    set((current) => {
-      if (current.has(chapterId) === present) {
-        return current;
-      }
-      const next = new Set(current);
-      if (present) {
-        next.add(chapterId);
-      } else {
-        next.delete(chapterId);
-      }
-      return next;
-    });
-  }
-
-  function markRunning(chapterId: string, running: boolean): void {
-    toggleIn(setRunningChapterIds, chapterId, running);
-  }
-
-  function markStopping(chapterId: string, stopping: boolean): void {
-    toggleIn(setStoppingChapterIds, chapterId, stopping);
-  }
-
-  function markScanning(chapterId: string, scanning: boolean): void {
-    toggleIn(setScanningChapterIds, chapterId, scanning);
-  }
-
   function setNotesRemaining(chapterId: string, remaining: number): void {
     setNotesRemainingByChapter((current) => {
       if ((current[chapterId] ?? 0) === remaining) {
@@ -768,16 +681,8 @@ export function ReaderPage() {
     });
   }
 
-  /**
-   * Every note the chapter refers to, in one pass, skipping the ones already
-   * done. Always a resume even when the chapter is being retranslated: a note
-   * is a fixed citation rather than prose being reconsidered, and redoing
-   * hundreds of them is not what asking for this chapter again meant.
-   *
-   * Failures are swallowed. Notes are an extra the chapter did not ask for,
-   * and a chapter that translated cleanly must not be reported as failed
-   * because a citation at the back of the book could not be fetched.
-   */
+  // Notes always resume, including on a full retranslation. A failed citation
+  // must not mark the chapter's own translation as failed.
   async function translateNotesFor(
     chapter: ChapterRecord,
     glossaryEntries: GlossaryEntry[],
@@ -798,33 +703,9 @@ export function ReaderPage() {
     setNotesRemaining(chapter.chapterId, notes.length);
     try {
       for (const group of byChapter.values()) {
-        const noteChapter = group[0].chapter;
-        // Sent as they read, without markers or return links — see translateNote.
-        const cleaned = new Map(
-          group.map((note) => [
-            note.block.blockId,
-            noteBodyText(note.block.sourceText, note.marker, note.backLinkTexts),
-          ]),
-        );
-        await translationOrchestrator.translateChapter({
-          bookId,
-          chapterId: noteChapter.chapterId,
-          blocks: noteChapter.blocks.map((block) => {
-            const sourceText = cleaned.get(block.blockId);
-            return sourceText === undefined ? block : { ...block, sourceText };
-          }),
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
-          model: settings.model,
-          targetLanguage: settings.targetLanguage,
-          prompt: settings.prompt,
-          promptHash,
-          requestTimeoutMs: 120_000,
-          glossaryEntries,
-          refine: settings.refineTranslation !== false,
-          mode: "resume",
-          onlyBlockIds: group.map((note) => note.block.blockId),
-        });
+        await translateNoteBlocks(group[0].chapter, group.map(({ block, marker, backLinkTexts }) => ({
+          blockId: block.blockId, marker, backLinkTexts,
+        })), glossaryEntries);
       }
     } catch (notesError) {
       console.warn("Chapter notes could not be translated", notesError);
@@ -833,24 +714,13 @@ export function ReaderPage() {
     }
   }
 
-  /**
-   * Reads one line back against its source, on the reader's say-so.
-   *
-   * A whole-batch review is triage: it reports the few worst lines and passes
-   * over the rest, however the batch is sized. Pointing at a line is what puts
-   * it in front of the reviewer on its own, which is the only arrangement that
-   * reliably gets it looked at — and it costs one or two requests, spent where
-   * the reader already suspects something.
-   */
+  /** Review the selected line in context and keep the original for Undo. */
   async function reviewBlock(blockId: string): Promise<void> {
     if (!currentChapter || reviewingBlock) {
       return;
     }
     const chapter = currentChapter;
-    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      setError("Please configure Base URL, API key, and model in Settings before reviewing a line.");
-      return;
-    }
+    if (!hasCredentials("reviewing a line")) return;
 
     const block = currentChapter.blocks.find((item) => item.blockId === blockId);
     const existing = segmentsByBlockId[blockId];
@@ -861,16 +731,10 @@ export function ReaderPage() {
     setError(null);
     setReviewingBlock({ chapterId: chapter.chapterId, blockId });
     try {
-      const glossaryEntries = selectForChapter(
-        await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
-        currentChapter.chapterId,
-      );
+      const glossaryEntries = await chapterGlossary(currentChapter.chapterId);
       const result = await translationAdapter.reviewBlock({
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        targetLanguage: settings.targetLanguage,
-        prompt: settings.prompt,
+        ...connection,
+        prompt,
         glossaryEntries,
         block: { blockId: block.blockId, kind: block.kind, sourceText: block.sourceText },
         currentTranslation: existing.translatedText,
@@ -953,7 +817,7 @@ export function ReaderPage() {
       promptHash,
       totalBatches: job?.totalBatches ?? 0,
       completedBatches: job?.completedBatches ?? 0,
-      totalBlocks: job?.totalBlocks ?? totalTranslatableBlocks,
+      totalBlocks: job?.totalBlocks ?? totalBlocks,
       completedBlocks: job?.completedBlocks ?? 0,
       failedBlocks: job?.failedBlocks ?? failedCount,
       activeBatchIndex: job?.activeBatchIndex ?? 0,
@@ -1032,48 +896,35 @@ export function ReaderPage() {
     return translated ? noteBodyText(translated, marker, backLinkTexts) : undefined;
   }
 
+  async function translateNoteBlocks(
+    chapter: ChapterRecord,
+    notes: Pick<NoteDraft, "blockId" | "marker" | "backLinkTexts">[],
+    glossaryEntries: GlossaryEntry[],
+  ) {
+    const byId = new Map(notes.map(note => [note.blockId, note]));
+    await translationOrchestrator.translateChapter({
+      ...translationOptions,
+      bookId, chapterId: chapter.chapterId, glossaryEntries, mode: "resume",
+      onlyBlockIds: notes.map(note => note.blockId),
+      blocks: chapter.blocks.map(block => {
+        const note = byId.get(block.blockId);
+        if (!note) return block;
+        return { ...block, sourceText: noteBodyText(block.sourceText, note.marker, note.backLinkTexts) };
+      }),
+    });
+  }
+
   /** Translates the one note being looked at, rather than the file it lives in. */
   async function translateNote(draft: NoteDraft): Promise<void> {
     const chapter = chapters.find((candidate) => candidate.chapterId === draft.chapterId);
     if (!chapter || noteTranslating) {
       return;
     }
-    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      setError("Please configure Base URL, API key, and model in Settings before translating.");
-      return;
-    }
+    if (!hasCredentials("translating")) return;
 
     setNoteTranslating(true);
     try {
-      await translationOrchestrator.translateChapter({
-        bookId,
-        chapterId: chapter.chapterId,
-        // The note is sent as it reads, without its marker or its way back:
-        // those are the page's furniture, and translating them puts a
-        // rendered "back to note reference 1" inside a card with no back.
-        blocks: chapter.blocks.map((block) =>
-          block.blockId === draft.blockId
-            ? {
-                ...block,
-                sourceText: noteBodyText(block.sourceText, draft.marker, draft.backLinkTexts),
-              }
-            : block,
-        ),
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        targetLanguage: settings.targetLanguage,
-        prompt: settings.prompt,
-        promptHash,
-        requestTimeoutMs: 120_000,
-        glossaryEntries: selectForChapter(
-          await glossaryRepository.listResolvedEntries(bookId, settings.targetLanguage),
-          chapter.chapterId,
-        ),
-        refine: settings.refineTranslation !== false,
-        mode: "resume",
-        onlyBlockIds: [draft.blockId],
-      });
+      await translateNoteBlocks(chapter, [draft], await chapterGlossary(chapter.chapterId));
       const translatedText = await lookUpNoteTranslation(
         draft.chapterId,
         draft.blockId,
@@ -1216,20 +1067,14 @@ export function ReaderPage() {
    */
   /** Named rather than implied, so a scan stays with the chapter it began on. */
   async function scanChapter(chapter: ChapterRecord, force = false): Promise<void> {
-    if (!settings.apiKey || !settings.baseUrl || !settings.model) {
-      setError("Please configure Base URL, API key, and model in Settings before scanning.");
-      return;
-    }
+    if (!hasCredentials("scanning")) return;
 
     markScanning(chapter.chapterId, true);
     try {
       const analysis = await bookEntityAnalyzer.analyzeChapter({
         bookId,
         chapter,
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        model: settings.model,
-        targetLanguage: settings.targetLanguage,
+        ...connection,
         force,
       });
       const loaded = await loadTerms();
@@ -1290,25 +1135,32 @@ export function ReaderPage() {
     if (openChapterIdRef.current !== targetChapterId) {
       return;
     }
-    const [segments, translationJob] = await Promise.all([
-      translationRepository.getSegments({
-        bookId,
-        chapterId: targetChapterId,
-        targetLanguage: settings.targetLanguage,
-      }),
-      translationRepository.getJob({
-        bookId,
-        chapterId: targetChapterId,
-        targetLanguage: settings.targetLanguage,
-      }),
-    ]);
+    const translation = await readChapterTranslation(targetChapterId);
     // Read again after the await: the reader may have turned the page while
     // this was in flight, and these two set what is on screen.
     if (openChapterIdRef.current !== targetChapterId) {
       return;
     }
-    setSegmentsByBlockId(Object.fromEntries(segments.map((segment) => [segment.blockId, segment])));
-    setJob(translationJob ? toSnapshot(translationJob) : null);
+    setSegmentsByBlockId(translation.segments);
+    setJob(translation.job);
+  }
+
+  function menuItem(label: string, disabled: boolean, run: () => void, count = 0) {
+    return (
+      <button className="reader-overflow-item" type="button" role="menuitem" disabled={disabled}
+        onClick={() => { setOverflowOpen(false); run(); }}>
+        {label}{count ? <span className="fig muted">{count}</span> : null}
+      </button>
+    );
+  }
+
+  function chapterArrow(chapter: ChapterRecord | undefined, label: string, icon: "chevron-left" | "chevron-right") {
+    return (
+      <button className="icon-button" type="button" disabled={!chapter} aria-label={label}
+        title={label} onClick={() => chapter && navigateChapter(chapter.chapterId)}>
+        <Icon name={icon} />
+      </button>
+    );
   }
 
   if (bootLoading) {
@@ -1347,16 +1199,7 @@ export function ReaderPage() {
                 </div>
 
                 <div className="reader-bar-centre">
-                  <button
-                    className="icon-button"
-                    type="button"
-                    onClick={() => previousChapter && navigateChapter(previousChapter.chapterId)}
-                    disabled={!previousChapter}
-                    aria-label="Previous chapter"
-                    title="Previous chapter"
-                  >
-                    <Icon name="chevron-left" />
-                  </button>
+                  {chapterArrow(previousChapter, "Previous chapter", "chevron-left")}
                   {/* The chapter is named once, and its name is the way in. */}
                   <button
                     className="button secondary reader-chapter-button"
@@ -1375,16 +1218,7 @@ export function ReaderPage() {
                       </span>
                     ) : null}
                   </button>
-                  <button
-                    className="icon-button"
-                    type="button"
-                    onClick={() => nextChapter && navigateChapter(nextChapter.chapterId)}
-                    disabled={!nextChapter}
-                    aria-label="Next chapter"
-                    title="Next chapter"
-                  >
-                    <Icon name="chevron-right" />
-                  </button>
+                  {chapterArrow(nextChapter, "Next chapter", "chevron-right")}
                 </div>
 
                 <div className="reader-bar-right">
@@ -1413,7 +1247,7 @@ export function ReaderPage() {
                     <button
                       className="button secondary compact"
                       type="button"
-                      onClick={() => void stopTranslation()}
+                      onClick={stopTranslation}
                       disabled={!jobId || translationStopping || job?.status === "cancelled"}
                     >
                       Stop
@@ -1443,45 +1277,9 @@ export function ReaderPage() {
                     </button>
                     {overflowOpen ? (
                       <div className="reader-overflow-menu" role="menu">
-                        <button
-                          className="reader-overflow-item"
-                          type="button"
-                          role="menuitem"
-                          disabled={!canRetranslate}
-                          onClick={() => {
-                            setOverflowOpen(false);
-                            void runTranslation("retranslate");
-                          }}
-                        >
-                          Retranslate chapter
-                        </button>
-                        <button
-                          className="reader-overflow-item"
-                          type="button"
-                          role="menuitem"
-                          disabled={!failedCount || translationBusy}
-                          onClick={() => {
-                            setOverflowOpen(false);
-                            void runTranslation("retryFailed");
-                          }}
-                        >
-                          Retry failed
-                          {failedCount ? <span className="fig muted">{failedCount}</span> : null}
-                        </button>
-                        <button
-                          className="reader-overflow-item"
-                          type="button"
-                          role="menuitem"
-                          disabled={analysisBusy}
-                          onClick={() => {
-                            setOverflowOpen(false);
-                            if (currentChapter) {
-                              void scanChapter(currentChapter, true);
-                            }
-                          }}
-                        >
-                          Rescan terms
-                        </button>
+                        {menuItem("Retranslate chapter", !canRetranslate, () => runTranslation("retranslate"))}
+                        {menuItem("Retry failed", !failedCount || translationBusy, () => runTranslation("retryFailed"), failedCount)}
+                        {menuItem("Rescan terms", analysisBusy, () => currentChapter && scanChapter(currentChapter, true))}
                       </div>
                     ) : null}
                   </div>
@@ -1555,7 +1353,7 @@ export function ReaderPage() {
                 activeSentenceId={activeSentenceId}
                 onSentenceEnter={setActiveSentenceId}
                 onSentenceLeave={() => setActiveSentenceId(undefined)}
-                onLinkActivate={(link) => void handleInternalLink(link)}
+                onLinkActivate={handleInternalLink}
                 onRetryBlock={(blockId) =>
                   void runTranslation("retranslate", { blockIds: [blockId], skipConfirm: true })
                 }
@@ -1564,14 +1362,14 @@ export function ReaderPage() {
                    business — the reader may start one here as well. */
                 reviewBusy={reviewingBlock?.chapterId === currentChapter.chapterId}
                 reviewNote={reviewNotes[block.blockId]}
-                onReviewBlock={(blockId) => void reviewBlock(blockId)}
+                onReviewBlock={reviewBlock}
                 onDismissReview={(blockId) =>
                   setReviewNotes((current) => {
                     const { [blockId]: _removed, ...rest } = current;
                     return rest;
                   })
                 }
-                onRevertReview={(blockId) => void revertReview(blockId)}
+                onRevertReview={revertReview}
               />
             ))}
 
@@ -1596,13 +1394,11 @@ export function ReaderPage() {
               ? fixingTerm.sourceTerm
               : undefined
           }
-          onRetarget={(entry, targetTerm) => void retargetTerm(entry, targetTerm)}
-          onSetStatus={(entry, status) => void setTermStatus(entry, status)}
-          onFixConflict={(conflict) => void fixConflict(conflict)}
-          onUseAlternate={(entry) => void useAlternateTerm(entry)}
-          onResolveContradiction={(contradiction, targetTerm) =>
-            void resolveContradiction(contradiction, targetTerm)
-          }
+          onRetarget={retargetTerm}
+          onSetStatus={setTermStatus}
+          onFixConflict={fixConflict}
+          onUseAlternate={useAlternateTerm}
+          onResolveContradiction={resolveContradiction}
           onScan={() => currentChapter && void scanChapter(currentChapter, true)}
         />
       </aside>
@@ -1611,7 +1407,7 @@ export function ReaderPage() {
         <NotePopover
           draft={noteDraft}
           translating={noteTranslating}
-          onTranslate={(draft) => void translateNote(draft)}
+          onTranslate={translateNote}
           onDismiss={() => setNoteDraft(null)}
         />
       ) : null}
@@ -1619,7 +1415,7 @@ export function ReaderPage() {
       {termDraft ? (
         <TermPopover
           draft={termDraft}
-          onConfirm={(sourceTerm, targetTerm) => void pinTerm(sourceTerm, targetTerm)}
+          onConfirm={pinTerm}
           onDismiss={() => setTermDraft(null)}
         />
       ) : null}
@@ -1677,19 +1473,6 @@ async function persistProgress(
     intraBlockOffset: container.scrollTop - offsetWithin(container, current),
     updatedAt: new Date().toISOString(),
   });
-}
-
-function toSnapshot(job: TranslationJobRecord): TranslationProgressSnapshot {
-  return {
-    totalBatches: job.totalBatches,
-    completedBatches: job.completedBatches,
-    totalBlocks: job.totalBlocks,
-    completedBlocks: job.completedBlocks,
-    failedBlocks: job.failedBlocks,
-    activeBatchIndex: job.activeBatchIndex,
-    status: job.status,
-    lastError: job.lastError,
-  };
 }
 
 /**
@@ -1810,10 +1593,6 @@ function decodeFragment(rawHash: string): string {
   } catch {
     return value;
   }
-}
-
-function stripFragment(href: string): string {
-  return href.split("#", 1)[0];
 }
 
 function scrollToFragment(container: HTMLDivElement | null, fragment: string): void {

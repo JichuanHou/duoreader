@@ -128,35 +128,11 @@ async function lookupTerm(
     };
     const hit = payload.search?.[0];
     const label = hit?.label?.trim();
-    if (!hit?.id || !label) {
-      cache.set(cacheKey, null);
-      return undefined;
-    }
-
-    // Search is fuzzy: "Skaa" comes back as the surname "Skaarup".
-    if ((hit.match?.text ?? "").trim().toLowerCase() !== term.toLowerCase()) {
-      cache.set(cacheKey, null);
-      return undefined;
-    }
-
-    // An alias hit still returns the entity's canonical name, so "Nietzsche"
-    // would come back as 弗里德里希·尼采 and then be demanded everywhere the
-    // short form appears — stilted, and a permanent false conflict.
-    if (hit.match?.type !== "label") {
-      cache.set(cacheKey, null);
-      return undefined;
-    }
-
-    // An entity with no label in this language echoes the source term back.
-    if (label.toLowerCase() === term.toLowerCase()) {
-      cache.set(cacheKey, null);
-      return undefined;
-    }
-
-    // The item is the name itself, not a bearer of it, so its rendering says
-    // nothing about the character in this book.
-    const description = hit.description?.trim() ?? "";
-    if (isNameItem(description)) {
+    // Require an exact canonical label. Fuzzy matches, aliases and names as dictionary
+    // entries can all point to a different entity from the person in the book.
+    if (!hit?.id || !label || label.toLowerCase() === term.toLowerCase() ||
+        hit.match?.type !== "label" || (hit.match.text ?? "").trim().toLowerCase() !== term.toLowerCase() ||
+        isNameItem(hit.description ?? "")) {
       cache.set(cacheKey, null);
       return undefined;
     }

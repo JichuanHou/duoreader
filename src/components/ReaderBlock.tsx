@@ -92,10 +92,6 @@ export function ReaderBlock({
     }
   };
 
-  const handleMouseLeave = () => {
-    onSentenceLeave();
-  };
-
   const handleClick = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     const anchor = target.closest<HTMLAnchorElement>("a[href]");
@@ -103,7 +99,7 @@ export function ReaderBlock({
       return;
     }
     const href = anchor.getAttribute("href")?.trim();
-    if (!href || !shouldHandleInternalLink(href)) {
+    if (!href || /^[a-z]+:/i.test(href)) {
       return;
     }
 
@@ -119,35 +115,28 @@ export function ReaderBlock({
     });
   };
 
+  const paneProps = {
+    "data-chapter-scope": chapterScopeId, dir: bodyDir, lang: bodyLang,
+    onMouseOver: handleMouseOver, onMouseLeave: () => onSentenceLeave(), onClick: handleClick,
+  };
+  function content(html: string) {
+    return (
+      <div className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
+        dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={{ __html: html }} />
+    );
+  }
+
   return (
     <article className="reader-row" data-block-id={block.blockId}>
-      <section
-        className="reader-cell source-pane chapter-scope"
-        data-chapter-scope={chapterScopeId}
-        dir={bodyDir}
-        lang={bodyLang}
-        onMouseOver={handleMouseOver}
-        onMouseLeave={handleMouseLeave}
-        onClick={handleClick}
-      >
-        <div
-          className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
-          dir={bodyDir}
-          lang={bodyLang}
-          dangerouslySetInnerHTML={{ __html: sourceHtml }}
-        />
+      <section className="reader-cell source-pane chapter-scope" {...paneProps}>
+        {content(sourceHtml)}
       </section>
       <section
         className="reader-cell target-pane chapter-scope"
-        data-chapter-scope={chapterScopeId}
+        {...paneProps}
         /* The source opens this paragraph indented; the translation follows,
            at the width its own language indents by rather than the source's. */
         data-indented={block.indented ? "true" : undefined}
-        dir={bodyDir}
-        lang={bodyLang}
-        onMouseOver={handleMouseOver}
-        onMouseLeave={handleMouseLeave}
-        onClick={handleClick}
       >
         {failed ? (
           <div className="reader-block-failure">
@@ -178,12 +167,7 @@ export function ReaderBlock({
           </div>
         ) : (
           <>
-            <div
-              className={`reader-block-html ${bodyClassName ?? ""}`.trim()}
-              dir={bodyDir}
-              lang={bodyLang}
-              dangerouslySetInnerHTML={{ __html: translatedHtml }}
-            />
+            {content(translatedHtml)}
             {/* Held to the row's hover, so the column stays a page of prose
                 until the reader has actually stopped on a line. */}
             {canReview ? (
@@ -286,25 +270,4 @@ function getTranslatedHtml(
     sentenceIds: block.sentenceIds,
     activeSentenceId,
   });
-}
-
-function shouldHandleInternalLink(href: string): boolean {
-  if (!href || href.startsWith("#")) {
-    return true;
-  }
-
-  const lower = href.toLowerCase();
-  if (
-    lower.startsWith("http:") ||
-    lower.startsWith("https:") ||
-    lower.startsWith("mailto:") ||
-    lower.startsWith("tel:") ||
-    lower.startsWith("data:") ||
-    lower.startsWith("blob:") ||
-    lower.startsWith("javascript:")
-  ) {
-    return false;
-  }
-
-  return !/^[a-z]+:/i.test(href);
 }

@@ -24,19 +24,7 @@ ${scope} {
   font-size: var(--pane-font-size, var(--reader-font-size, 18px)) !important;
   line-height: var(--pane-line-height, var(--reader-line-height, 1.72)) !important;
 }
-${scope} > p,
-${scope} > li,
-${scope} > div,
-${scope} > section,
-${scope} > article,
-${scope} > aside,
-${scope} > blockquote,
-${scope} > pre,
-${scope} > table,
-${scope} > figure {
-  font-size: inherit !important;
-  line-height: inherit !important;
-}
+${scope} > :is(p, li, div, section, article, aside, blockquote, pre, table, figure),
 ${scope} > * :not(img):not(svg):not(video):not(audio) {
   font-size: inherit !important;
   line-height: inherit !important;

@@ -1,3 +1,4 @@
+import { responseText, extractStructuredPayload, postChat, type ModelConnection } from "./modelApi";
 import type {
   BookEntityAnalysisRecord,
   BookEntityCategory,
@@ -9,12 +10,9 @@ import { createTermEntry } from "./glossary";
 import { lookupAuthoritativeTerms } from "./wikidata";
 import { nowIso } from "./utils";
 
-interface AnalyzeChapterArgs {
+interface AnalyzeChapterArgs extends ModelConnection {
   bookId: string;
   chapter: ChapterRecord;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
   targetLanguage: string;
   signal?: AbortSignal;
   /** Scans again even if this chapter was already done. */
@@ -57,10 +55,9 @@ export class BookEntityAnalyzer {
    */
   async analyzeChapter(args: AnalyzeChapterArgs): Promise<BookEntityAnalysisRecord | null> {
     const id = analysisId(args.bookId, args.targetLanguage, args.model);
-    const existing = await this.repository.getAnalysis({
-      bookId: args.bookId,
-      targetLanguage: args.targetLanguage,
-    });
+    const existing = await this.repository.getAnalysis(args);
+    const { bookId, targetLanguage, model } = args;
+    const base = existing ?? { id, bookId, targetLanguage, model, termCount: 0 };
     const scanned = existing?.scannedChapterIds ?? [];
     if (!args.force && scanned.includes(args.chapter.chapterId)) {
       return existing ?? null;
@@ -83,26 +80,22 @@ export class BookEntityAnalyzer {
 
     let entities: BookEntityRecord[];
     try {
-      entities = await requestEntityChunk({
-        baseUrl: args.baseUrl,
-        apiKey: args.apiKey,
-        model: args.model,
-        targetLanguage: args.targetLanguage,
-        signal: args.signal,
-        chunk: excerpt(text, MAX_CHAPTER_CHARS),
-      });
+      entities = await requestEntityChunk({ ...args, chunk: excerpt(text, MAX_CHAPTER_CHARS) });
     } catch (error) {
       // Recorded rather than thrown. A scan must not hold up the translation
       // it runs before, and the caller swallowing the throw was what made a
       // permanently broken scan look like a book with no names in it.
-      return this.recordFailure({
-        id,
-        existing,
-        bookId: args.bookId,
-        targetLanguage: args.targetLanguage,
-        model: args.model,
-        message: error instanceof Error ? error.message : "Unknown error.",
-      });
+      const consecutiveFailures = (existing?.consecutiveFailures ?? 0) + 1;
+      const detail = error instanceof Error ? error.message : "Unknown error.";
+      const message = /[.!?。！？]$/.test(detail) ? detail : `${detail}.`;
+      const record: BookEntityAnalysisRecord = {
+        ...base, status: "failed", consecutiveFailures, updatedAt: nowIso(),
+        lastError: consecutiveFailures >= MAX_SCAN_FAILURES
+          ? `Term scan failed ${consecutiveFailures} times: ${message} Scanning is paused for this book — use Rescan this chapter to try again.`
+          : `Term scan failed: ${message}`,
+      };
+      await this.repository.saveAnalysis(record);
+      return record;
     }
     const written = await this.saveProposals(
       args.bookId,
@@ -112,48 +105,12 @@ export class BookEntityAnalyzer {
     );
 
     const record: BookEntityAnalysisRecord = {
-      ...(existing ?? {
-        id,
-        bookId: args.bookId,
-        targetLanguage: args.targetLanguage,
-        model: args.model,
-      }),
+      ...base,
       status: "completed",
       termCount: (existing?.termCount ?? 0) + written,
       scannedChapterIds: Array.from(new Set([...scanned, args.chapter.chapterId])),
       consecutiveFailures: 0,
       lastError: undefined,
-      updatedAt: nowIso(),
-    };
-    await this.repository.saveAnalysis(record);
-    return record;
-  }
-
-  private async recordFailure(input: {
-    id: string;
-    existing: BookEntityAnalysisRecord | undefined;
-    bookId: string;
-    targetLanguage: string;
-    model: string;
-    message: string;
-  }): Promise<BookEntityAnalysisRecord> {
-    const consecutiveFailures = (input.existing?.consecutiveFailures ?? 0) + 1;
-    const paused = consecutiveFailures >= MAX_SCAN_FAILURES;
-    // Messages arrive both with and without one; two sentences must not run on.
-    const message = /[.!?。！？]$/.test(input.message) ? input.message : `${input.message}.`;
-    const record: BookEntityAnalysisRecord = {
-      ...(input.existing ?? {
-        id: input.id,
-        bookId: input.bookId,
-        targetLanguage: input.targetLanguage,
-        model: input.model,
-        termCount: 0,
-      }),
-      status: "failed",
-      consecutiveFailures,
-      lastError: paused
-        ? `Term scan failed ${consecutiveFailures} times: ${message} Scanning is paused for this book — use Rescan this chapter to try again.`
-        : `Term scan failed: ${message}`,
       updatedAt: nowIso(),
     };
     await this.repository.saveAnalysis(record);
@@ -208,68 +165,50 @@ export class BookEntityAnalyzer {
   }
 }
 
-interface RequestEntityChunkArgs {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
+interface RequestEntityChunkArgs extends ModelConnection {
   targetLanguage: string;
   signal?: AbortSignal;
   chunk: string;
 }
 
 async function requestEntityChunk(args: RequestEntityChunkArgs): Promise<BookEntityRecord[]> {
-  const response = await fetch(`${args.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST",
-    signal: args.signal,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${args.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: args.model,
-      stream: false,
-      temperature: 0.1,
-      messages: [
-        {
-          role: "system",
-          content: [
-            "You are building a translation term map for a novel: the words this book must render the same way every time.",
-            `Target language: ${args.targetLanguage}.`,
-            `Return valid JSON only using this shape: {"names":[{"sourceTerm":"...","targetTerm":"...","category":"person|place|organization|artifact|concept","summary":"...","aliases":["..."]}],"vocabulary":[{"sourceTerm":"...","targetTerm":"...","summary":"..."}]}.`,
-            `"names" holds recurring or translation-critical named entities and world terms. At most ${MAX_NAMES_PER_CHAPTER}.`,
-            `Where the book habitually refers to someone by name plus a title or honorific — 月之木先輩, 八奈見さん — give that whole form its own entry, rendered whole, rather than listing it as an alias of the bare name. An alias is a shorter way of writing the same rendering; a title is translated too, and folding it into the name leaves nothing deciding how it reads.`,
-            `"vocabulary" holds ordinary words the book leans on that a translator could plausibly render several ways and must not vary: slang, internet usage, in-group shorthand, coinages, and forms of address. At most ${MAX_VOCABULARY_PER_CHAPTER}.`,
-            `Leave a word out of "vocabulary" if its translation is obvious and stable — the list is for words that would otherwise drift.`,
-            `Each summary must be short (8 to 20 words) and factual: who or what for a name, what it means for a vocabulary word.`,
-            `Prefer stable literary translations in the target language.`,
-          ].join("\n"),
-        },
-        {
-          role: "user",
-          content: JSON.stringify({
-            instruction:
-              "Extract the terms this excerpt must translate consistently: the named entities, and separately the ordinary words whose rendering could otherwise drift.",
-            excerpt: args.chunk,
-          }),
-        },
-      ],
-    }),
-  });
+  const response = await postChat(args.baseUrl.replace(/\/$/, ""), args.apiKey, {
+    model: args.model,
+    stream: false,
+    temperature: 0.1,
+    messages: [
+      {
+        role: "system",
+        content: [
+          "You are building a translation term map for a novel: the words this book must render the same way every time.",
+          `Target language: ${args.targetLanguage}.`,
+          `Return valid JSON only using this shape: {"names":[{"sourceTerm":"...","targetTerm":"...","category":"person|place|organization|artifact|concept","summary":"...","aliases":["..."]}],"vocabulary":[{"sourceTerm":"...","targetTerm":"...","summary":"..."}]}.`,
+          `"names" holds recurring or translation-critical named entities and world terms. At most ${MAX_NAMES_PER_CHAPTER}.`,
+          `Where the book habitually refers to someone by name plus a title or honorific — 月之木先輩, 八奈見さん — give that whole form its own entry, rendered whole, rather than listing it as an alias of the bare name. An alias is a shorter way of writing the same rendering; a title is translated too, and folding it into the name leaves nothing deciding how it reads.`,
+          `"vocabulary" holds ordinary words the book leans on that a translator could plausibly render several ways and must not vary: slang, internet usage, in-group shorthand, coinages, and forms of address. At most ${MAX_VOCABULARY_PER_CHAPTER}.`,
+          `Leave a word out of "vocabulary" if its translation is obvious and stable — the list is for words that would otherwise drift.`,
+          `Each summary must be short (8 to 20 words) and factual: who or what for a name, what it means for a vocabulary word.`,
+          `Prefer stable literary translations in the target language.`,
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          instruction:
+            "Extract the terms this excerpt must translate consistently: the named entities, and separately the ordinary words whose rendering could otherwise drift.",
+          excerpt: args.chunk,
+        }),
+      },
+    ],
+  }, args.signal);
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(`Entity analysis failed (${response.status}): ${body || response.statusText}`);
   }
 
-  const payload = (await response.json()) as {
-    choices?: Array<{
-      message?: {
-        content?: string | Array<{ type?: string; text?: string }>;
-      };
-    }>;
-  };
-  const rawText = contentToText(payload.choices?.[0]?.message?.content);
-  const parsed = extractStructuredPayload(rawText) as {
+  const rawText = responseText(await response.json());
+  const parsed = extractStructuredPayload(rawText, "Entity analysis response could not be parsed as JSON.") as {
     names?: RawEntityCandidate[];
     vocabulary?: RawEntityCandidate[];
     /** What the single-list shape used to be called, still accepted. */
@@ -320,125 +259,15 @@ function excerpt(text: string, maxChars: number): string {
   return text.slice(0, end).trim();
 }
 
+const CATEGORY_ALIASES = new Map<string, BookEntityCategory>([
+  ["person", "person"], ["character", "person"], ["place", "place"], ["location", "place"],
+  ["organization", "organization"], ["group", "organization"], ["faction", "organization"],
+  ["artifact", "artifact"], ["item", "artifact"], ["concept", "concept"], ["term", "concept"],
+  ["vocabulary", "vocabulary"], ["slang", "vocabulary"], ["idiom", "vocabulary"], ["expression", "vocabulary"],
+]);
+
 function normalizeCategory(value: string | undefined): BookEntityCategory {
-  switch ((value ?? "").trim().toLowerCase()) {
-    case "person":
-    case "character":
-      return "person";
-    case "place":
-    case "location":
-      return "place";
-    case "organization":
-    case "group":
-    case "faction":
-      return "organization";
-    case "artifact":
-    case "item":
-      return "artifact";
-    case "concept":
-    case "term":
-      return "concept";
-    case "vocabulary":
-    case "slang":
-    case "idiom":
-    case "expression":
-      return "vocabulary";
-    default:
-      return "other";
-  }
-}
-
-function contentToText(
-  content: string | Array<{ type?: string; text?: string }> | undefined,
-): string {
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part.text === "string" ? part.text : ""))
-      .join("");
-  }
-
-  return "";
-}
-
-function extractStructuredPayload(rawText: string): unknown {
-  const normalized = rawText
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  try {
-    return JSON.parse(normalized);
-  } catch {
-    const candidates = collectJsonCandidates(normalized);
-    for (const candidate of candidates) {
-      try {
-        return JSON.parse(candidate);
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  throw new Error("Entity analysis response could not be parsed as JSON.");
-}
-
-function collectJsonCandidates(value: string): string[] {
-  const candidates: string[] = [];
-  const stack: string[] = [];
-  let startIndex = -1;
-  let inString = false;
-  let escaping = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const char = value[index];
-
-    if (inString) {
-      if (escaping) {
-        escaping = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaping = true;
-        continue;
-      }
-      if (char === '"') {
-        inString = false;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-
-    if (char === "{" || char === "[") {
-      if (!stack.length) {
-        startIndex = index;
-      }
-      stack.push(char);
-      continue;
-    }
-
-    if (char === "}" || char === "]") {
-      const expected = char === "}" ? "{" : "[";
-      if (stack[stack.length - 1] === expected) {
-        stack.pop();
-        if (!stack.length && startIndex >= 0) {
-          candidates.push(value.slice(startIndex, index + 1));
-          startIndex = -1;
-        }
-      }
-    }
-  }
-
-  return candidates.sort((left, right) => right.length - left.length);
+  return CATEGORY_ALIASES.get(value?.trim().toLowerCase() ?? "") ?? "other";
 }
 
 function analysisId(bookId: string, targetLanguage: string, model: string): string {

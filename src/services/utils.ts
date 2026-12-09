@@ -1,4 +1,4 @@
-import type { AppSettings, BlockKind, SentenceToken, ThemeId } from "../app/types";
+import type { AppSettings, BlockKind, TranslationKey } from "../app/types";
 
 export function nowIso(): string {
   return new Date().toISOString();
@@ -11,6 +11,10 @@ export async function sha256Hex(input: ArrayBuffer | string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((value) => value.toString(16).padStart(2, "0"))
     .join("");
+}
+
+export function stripFragment(href: string): string {
+  return href.split("#", 1)[0];
 }
 
 export function resolvePath(basePath: string, relativePath: string): string {
@@ -40,71 +44,6 @@ export function escapeHtml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-export function stripTags(value: string): string {
-  const temp = new DOMParser().parseFromString(`<div>${value}</div>`, "text/html");
-  return temp.body.textContent?.replace(/\s+/g, " ").trim() ?? "";
-}
-
-export function sanitizeInlineHtml(rawHtml: string): string {
-  const document = new DOMParser().parseFromString(`<div>${rawHtml}</div>`, "text/html");
-  const allowedTags = new Set([
-    "A",
-    "B",
-    "BR",
-    "CODE",
-    "EM",
-    "I",
-    "MARK",
-    "SMALL",
-    "SPAN",
-    "STRONG",
-    "SUB",
-    "SUP",
-  ]);
-
-  const walk = (node: Node): string => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return escapeHtml(node.textContent ?? "");
-    }
-
-    if (!(node instanceof HTMLElement)) {
-      return "";
-    }
-
-    if (!allowedTags.has(node.tagName)) {
-      return Array.from(node.childNodes).map(walk).join("");
-    }
-
-    const attrs: string[] = [];
-    if (node.tagName === "A") {
-      const href = node.getAttribute("href");
-      if (href && !href.toLowerCase().startsWith("javascript:")) {
-        attrs.push(` href="${escapeHtml(href)}"`, ' target="_blank"', ' rel="noreferrer"');
-      }
-    }
-
-    return `<${node.tagName.toLowerCase()}${attrs.join("")}>${Array.from(node.childNodes)
-      .map(walk)
-      .join("")}</${node.tagName.toLowerCase()}>`;
-  };
-
-  return Array.from(document.body.firstElementChild?.childNodes ?? [])
-    .map(walk)
-    .join("");
-}
-
-export function buildTextBlockHtml(tagName: BlockKind, rawHtml: string): string {
-  const safeHtml = sanitizeInlineHtml(rawHtml);
-  return `<${tagName}>${safeHtml}</${tagName}>`;
-}
-
-export function buildTranslatedHtml(tagName: BlockKind, text: string): string {
-  if (tagName === "pre") {
-    return `<pre>${escapeHtml(text)}</pre>`;
-  }
-  return `<${tagName}>${escapeHtml(text).replaceAll("\n", "<br />")}</${tagName}>`;
 }
 
 /**
@@ -346,27 +285,30 @@ export function alignSentenceSegments(
   return bounds.slice(0, -1).map((start, index) => text.slice(start, bounds[index + 1]));
 }
 
-export function createSentenceTokens(blockId: string, text: string): SentenceToken[] {
-  return splitSentenceSegments(text).map((sentence, index) => ({
-    id: `${blockId}::s${index}`,
-    text: sentence.trim(),
-    order: index,
-  }));
+export function createSentenceIds(blockId: string, text: string): string[] {
+  return splitSentenceSegments(text).map((_, index) => `${blockId}::s${index}`);
 }
 
 function sentenceClassName(sentenceId: string, activeSentenceId?: string): string {
   return sentenceId === activeSentenceId ? "sentence-token active" : "sentence-token";
 }
 
-/** A reading printed above the line, rather than text sitting on it. */
-function isInsideRubyAnnotation(node: Node): boolean {
-  for (let current = node.parentElement; current; current = current.parentElement) {
-    const tagName = current.tagName.toUpperCase();
-    if (tagName === "RT" || tagName === "RP") {
-      return true;
-    }
+function nearestAncestor(node: Node, tags: ReadonlySet<string>, boundary?: Element): Element | undefined {
+  for (let parent = node.parentElement; parent && parent !== boundary; parent = parent.parentElement) {
+    if (tags.has(parent.tagName.toUpperCase())) return parent;
   }
-  return false;
+}
+
+const RUBY_ANNOTATIONS = new Set(["RT", "RP"]);
+
+// Skip ruby readings in both panes so offsets refer to the same base text.
+function proseNodes(root: Element): Text[] {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent && !nearestAncestor(node, RUBY_ANNOTATIONS)) nodes.push(node as Text);
+  }
+  return nodes;
 }
 
 export function annotateSourceHtmlWithSentences(
@@ -384,34 +326,13 @@ export function annotateSourceHtmlWithSentences(
     return sourceHtml;
   }
 
-  // Ruby readings are skipped here for the same reason the parser skips them:
-  // they are not part of the sentence. Collected first and joined, so the text
-  // the offsets are measured against is by construction the text that gets
-  // wrapped — counting furigana in one and not the other would slide every
-  // highlight along by the length of the readings above it.
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      isInsideRubyAnnotation(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
-  const textNodes: Text[] = [];
-  let currentNode = walker.nextNode();
-  while (currentNode) {
-    if (currentNode.nodeType === Node.TEXT_NODE && currentNode.textContent) {
-      textNodes.push(currentNode as Text);
-    }
-    currentNode = walker.nextNode();
-  }
-
+  const textNodes = proseNodes(root);
   const fullText = textNodes.map((textNode) => textNode.textContent ?? "").join("");
   const ranges = sentenceRanges(alignSentenceSegments(fullText, sentenceIds.length), sentenceIds);
 
   let globalOffset = 0;
   for (const textNode of textNodes) {
-    const value = textNode.textContent ?? "";
-    if (!value) {
-      continue;
-    }
-
+    const value = textNode.data;
     textNode.replaceWith(wrapSentenceSpans(document, value, globalOffset, ranges, activeSentenceId));
     globalOffset += value.length;
   }
@@ -487,27 +408,8 @@ function inlineChainTop(node: Text, owner: Element): ChildNode {
 
 /** Tags that stand on their own line, and so mark where one unit of text ends. */
 const LINE_LEVEL_TAGS = new Set([
-  "P",
-  "DIV",
-  "BLOCKQUOTE",
-  "LI",
-  "SECTION",
-  "ARTICLE",
-  "ASIDE",
-  "HEADER",
-  "FOOTER",
-  "FIGURE",
-  "FIGCAPTION",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "H5",
-  "H6",
-  "UL",
-  "OL",
-  "MAIN",
-  "NAV",
+  "P", "DIV", "BLOCKQUOTE", "LI", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "FIGURE",
+  "FIGCAPTION", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "MAIN", "NAV",
 ]);
 
 /**
@@ -533,41 +435,19 @@ const LINE_LEVEL_TAGS = new Set([
  * meaning, not offsets: laying it back by position would put italics on
  * whatever happened to land there.
  */
-function layTranslationIntoSourceMarkup(input: {
-  sourceHtml: string;
+function layTranslationIntoSourceMarkup(root: Element, input: {
   translatedText: string;
   ranges: SentenceRange[];
   activeSentenceId?: string;
 }): string | undefined {
-  const document = new DOMParser().parseFromString(input.sourceHtml, "text/html");
-  const root = document.body.firstElementChild;
-  if (!root) {
-    return undefined;
-  }
+  const document = root.ownerDocument;
 
   // Text nodes grouped by the line they belong to: the nearest ancestor that
   // stands on its own line, or the block itself for text directly inside it.
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      isInsideRubyAnnotation(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
   const units: { owner: Element; nodes: Text[] }[] = [];
-  let currentNode = walker.nextNode();
-  while (currentNode) {
-    const textNode = currentNode as Text;
-    currentNode = walker.nextNode();
-    if (!textNode.textContent?.trim()) {
-      continue;
-    }
-
-    let owner: Element = root;
-    for (let node = textNode.parentElement; node && node !== root; node = node.parentElement) {
-      if (LINE_LEVEL_TAGS.has(node.tagName.toUpperCase())) {
-        owner = node;
-        break;
-      }
-    }
-
+  for (const textNode of proseNodes(root)) {
+    if (!textNode.data.trim()) continue;
+    const owner = nearestAncestor(textNode, LINE_LEVEL_TAGS, root) ?? root;
     const last = units[units.length - 1];
     if (last?.owner === owner) {
       last.nodes.push(textNode);
@@ -617,30 +497,8 @@ function layTranslationIntoSourceMarkup(input: {
   return root.outerHTML;
 }
 
-interface WrapperDescriptor {
-  tagName: string;
-  attrs: Record<string, string>;
-}
-
-function getWrapperDescriptor(sourceHtml: string): WrapperDescriptor {
-  const document = new DOMParser().parseFromString(sourceHtml, "text/html");
-  const root = document.body.firstElementChild;
-  if (!root) {
-    return { tagName: "div", attrs: {} };
-  }
-
-  const safeAttrs: Record<string, string> = {};
-  for (const attr of Array.from(root.attributes)) {
-    if (["class", "style", "dir", "lang", "title"].includes(attr.name)) {
-      safeAttrs[attr.name] = attr.value;
-    }
-  }
-
-  return {
-    tagName: root.tagName.toLowerCase(),
-    attrs: safeAttrs,
-  };
-}
+const WRAPPER_TAGS = new Set(["p", "blockquote", "li", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "figure"]);
+const WRAPPER_ATTRIBUTES = new Set(["class", "style", "dir", "lang", "title"]);
 
 export function buildTranslatedHtmlWithSentences(input: {
   sourceHtml: string;
@@ -680,17 +538,14 @@ export function buildTranslatedHtmlWithSentences(input: {
     input.sourceText ? splitSentenceSegments(input.sourceText) : undefined,
   );
 
-  const structured = layTranslationIntoSourceMarkup({
-    sourceHtml: input.sourceHtml,
+  const root = new DOMParser().parseFromString(input.sourceHtml, "text/html").body.firstElementChild;
+  const structured = root && layTranslationIntoSourceMarkup(root, {
     translatedText: input.translatedText,
     ranges: sentenceRanges(sentenceTexts, sentenceIds),
     activeSentenceId: input.activeSentenceId,
   });
-  if (structured) {
-    return structured;
-  }
+  if (structured) return structured;
 
-  const descriptor = getWrapperDescriptor(input.sourceHtml);
   const innerHtml = sentenceTexts
     .map((sentence, index) => {
       const sentenceId = sentenceIds[index];
@@ -700,30 +555,13 @@ export function buildTranslatedHtmlWithSentences(input: {
     })
     .join("");
 
-  const allowedTags = new Set([
-    "p",
-    "blockquote",
-    "li",
-    "div",
-    "section",
-    "article",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "figure",
-  ]);
-  const tagName = allowedTags.has(descriptor.tagName) ? descriptor.tagName : "p";
-  const attrs = Object.entries(descriptor.attrs)
-    .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
+  const sourceTag = root?.tagName.toLowerCase() ?? "div";
+  const tagName = WRAPPER_TAGS.has(sourceTag) ? sourceTag : "p";
+  const attrs = Array.from(root?.attributes ?? [])
+    .filter(attr => WRAPPER_ATTRIBUTES.has(attr.name))
+    .map(attr => ` ${attr.name}="${escapeHtml(attr.value)}"`)
     .join("");
   return `<${tagName}${attrs}>${innerHtml}</${tagName}>`;
-}
-
-export function createObjectUrl(blob: Blob): string {
-  return URL.createObjectURL(blob);
 }
 
 export function humanBytes(value: number): string {
@@ -738,10 +576,6 @@ export function humanBytes(value: number): string {
     index += 1;
   }
   return `${current.toFixed(1)} ${units[index]}`;
-}
-
-export function isThemeId(value: string): value is ThemeId {
-  return value === "paper" || value === "night" || value === "forest";
 }
 
 export function applyTheme(settings: AppSettings): void {
@@ -766,10 +600,6 @@ export function chapterStorageId(bookId: string, chapterId: string): string {
  * they could be neither read nor deleted. Both are still stamped on every
  * segment, so a translation can say what produced it.
  */
-export function translationKey(input: {
-  bookId: string;
-  chapterId: string;
-  targetLanguage: string;
-}): string {
+export function translationKey(input: TranslationKey): string {
   return [input.bookId, input.chapterId, input.targetLanguage].join("::");
 }

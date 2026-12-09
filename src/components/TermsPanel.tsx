@@ -1,3 +1,4 @@
+import { SegmentedControl } from "./SegmentedControl";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { BookEntityAnalysisRecord, GlossaryEntry, TermStatus } from "../app/types";
 import { termStatus, type GlossaryConflict, type TermContradiction } from "../services/glossary";
@@ -117,23 +118,15 @@ export function TermsPanel({
           />
         </div>
 
-        <div className="seg terms-seg" role="group" aria-label="Filter terms">
-          <SegmentOption
-            segment="needs"
-            current={segment}
-            onSelect={setSegment}
-            label="Needs call"
-            count={needsCount}
-          />
-          <SegmentOption
-            segment="proposed"
-            current={segment}
-            onSelect={setSegment}
-            label="Proposed"
-            count={proposedCount}
-          />
-          <SegmentOption segment="all" current={segment} onSelect={setSegment} label="All" />
-        </div>
+        <SegmentedControl<TermSegment>
+          label="Filter terms" name="term-segment" className="seg terms-seg"
+          value={segment} onChange={setSegment}
+          options={[
+            { value: "needs", label: "Needs call", count: needsCount },
+            { value: "proposed", label: "Proposed", count: proposedCount },
+            { value: "all", label: "All" },
+          ]}
+        />
       </div>
 
       {scanBusy ? <p className="terms-note muted">Scanning chapter…</p> : null}
@@ -199,15 +192,7 @@ export function TermsPanel({
                 <div className="term-agreed dismissed" key={entry.id}>
                   <span className="term-agreed-source">{entry.sourceTerm}</span>
                   <span className="term-agreed-target">{entry.targetTerm}</span>
-                  <button
-                    className="icon-button term-icon"
-                    type="button"
-                    title="Restore"
-                    aria-label={`Restore ${entry.sourceTerm}`}
-                    onClick={() => onSetStatus(entry, "confirmed")}
-                  >
-                    <Icon name="check" size={13} strokeWidth={2} />
-                  </button>
+                  <TermStatusButton label="Restore" entry={entry} onSetStatus={onSetStatus} />
                 </div>
               ))
             : null}
@@ -248,33 +233,6 @@ export function TermsPanel({
         </button>
       </div>
     </div>
-  );
-}
-
-function SegmentOption({
-  segment,
-  current,
-  onSelect,
-  label,
-  count,
-}: {
-  segment: TermSegment;
-  current: TermSegment;
-  onSelect: (segment: TermSegment) => void;
-  label: string;
-  count?: number;
-}) {
-  return (
-    <label className="seg-opt">
-      <input
-        type="radio"
-        name="term-segment"
-        checked={current === segment}
-        onChange={() => onSelect(segment)}
-      />
-      {label}
-      {count === undefined ? null : <span className="fig terms-seg-count">{count}</span>}
-    </label>
   );
 }
 
@@ -399,6 +357,23 @@ function ContradictionBlock({
   );
 }
 
+function TermStatusButton({ label, entry, onSetStatus, size = 13 }: {
+  label: "Confirm" | "Dismiss" | "Restore";
+  entry: GlossaryEntry;
+  onSetStatus: TermsPanelProps["onSetStatus"];
+  size?: number;
+}) {
+  return (
+    <button
+      className={label === "Confirm" ? "icon-button term-icon confirm" : "icon-button term-icon"}
+      type="button" title={label} aria-label={`${label} ${entry.sourceTerm}`}
+      onClick={() => onSetStatus(entry, label === "Dismiss" ? "dismissed" : "confirmed")}
+    >
+      <Icon name={label === "Dismiss" ? "x" : "check"} size={size} strokeWidth={2} />
+    </button>
+  );
+}
+
 /**
  * A guess from the scan. Confirm and dismiss are always drawn — hiding them
  * until hover put them out of reach of a trackpad and of touch entirely.
@@ -430,24 +405,8 @@ function ProposedRow({
       </span>
 
       <div className="term-proposed-actions">
-        <button
-          className="icon-button term-icon confirm"
-          type="button"
-          title="Confirm"
-          aria-label={`Confirm ${entry.sourceTerm}`}
-          onClick={() => onSetStatus(entry, "confirmed")}
-        >
-          <Icon name="check" size={13} strokeWidth={2} />
-        </button>
-        <button
-          className="icon-button term-icon"
-          type="button"
-          title="Dismiss"
-          aria-label={`Dismiss ${entry.sourceTerm}`}
-          onClick={() => onSetStatus(entry, "dismissed")}
-        >
-          <Icon name="x" size={13} strokeWidth={2} />
-        </button>
+        <TermStatusButton label="Confirm" entry={entry} onSetStatus={onSetStatus} />
+        <TermStatusButton label="Dismiss" entry={entry} onSetStatus={onSetStatus} />
       </div>
 
       <TermTargetInput entry={entry} onRetarget={onRetarget} className="term-target cjk" />
@@ -483,15 +442,7 @@ function AgreedRow({
         {entry.sourceTerm}
       </span>
       <TermTargetInput entry={entry} onRetarget={onRetarget} className="term-target agreed" />
-      <button
-        className="icon-button term-icon"
-        type="button"
-        title="Dismiss"
-        aria-label={`Dismiss ${entry.sourceTerm}`}
-        onClick={() => onSetStatus(entry, "dismissed")}
-      >
-        <Icon name="x" size={12} strokeWidth={2} />
-      </button>
+      <TermStatusButton label="Dismiss" entry={entry} onSetStatus={onSetStatus} size={12} />
     </div>
   );
 }

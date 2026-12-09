@@ -1,4 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { RuleHeading } from "../components/RuleHeading";
+import { useAsyncEffect } from "../app/useAsyncEffect";
+import { Fragment, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { DEFAULT_PROMPT, DEFAULT_SETTINGS, type AppSettings, type ThemeId } from "../app/types";
 import { useAppContext } from "../app/AppContext";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
@@ -40,6 +43,12 @@ const REVIEW_CHOICES: { value: boolean; label: string }[] = [
   { value: false, label: "Off" },
 ];
 
+const READING_RANGES = [
+  { field: "fontSize", label: "Text size", id: "text-size", min: 14, max: 28, step: undefined },
+  { field: "lineHeight", label: "Line height", id: "line-height", min: 1.3, max: 2.2, step: 0.05 },
+  { field: "pagePadding", label: "Page margins", id: "page-margins", min: 8, max: 56, step: 2 },
+] as const;
+
 const translationAdapter = new TranslationAdapter();
 
 export function SettingsPage() {
@@ -59,16 +68,10 @@ export function SettingsPage() {
 
   // Reloads when the target language changes: the wording is language-specific,
   // so the textarea always shows the entries for the language in effect.
-  useEffect(() => {
-    let cancelled = false;
-    void glossaryRepository.listGlobalEntries(settings.targetLanguage).then((entries) => {
-      if (!cancelled) {
-        setGlobalGlossaryText(serializeGlossaryText(entries));
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+  useAsyncEffect(async signal => {
+    const entries = await glossaryRepository.listGlobalEntries(settings.targetLanguage);
+    if (signal.aborted) return;
+    setGlobalGlossaryText(serializeGlossaryText(entries));
   }, [glossaryRepository, settings.targetLanguage]);
 
   // A verification is about one set of credentials; changing any of them
@@ -76,6 +79,16 @@ export function SettingsPage() {
   useEffect(() => {
     setVerifiedAt(null);
   }, [draft.baseUrl, draft.apiKey, draft.model]);
+
+  function textField(field: "targetLanguage" | "baseUrl" | "apiKey" | "model" | "fontFamily" | "prompt") {
+    return {
+      value: draft[field],
+      onChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
+        const value = event.target.value;
+        setDraft(current => ({ ...current, [field]: value }));
+      },
+    };
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -107,11 +120,7 @@ export function SettingsPage() {
     setTesting(true);
     setMessage(null);
     try {
-      const result = await translationAdapter.testConnection({
-        baseUrl: draft.baseUrl,
-        apiKey: draft.apiKey,
-        model: draft.model,
-      });
+      const result = await translationAdapter.testConnection(draft);
       setVerifiedAt(Date.now());
       setMessage(result.message);
     } catch (testError) {
@@ -133,17 +142,13 @@ export function SettingsPage() {
         </div>
 
         <section className="settings-section">
-          <div className="rule-heading">
-            <h6>Reading</h6>
-            <span className="rule" />
-          </div>
+          <RuleHeading>Reading</RuleHeading>
           <div className="settings-fields">
             <label htmlFor="reading-typeface">Reading typeface</label>
             <select
               id="reading-typeface"
               className="select"
-              value={draft.fontFamily}
-              onChange={(event) => setDraft((current) => ({ ...current, fontFamily: event.target.value }))}
+              {...textField("fontFamily")}
             >
               {FONT_OPTIONS.map((font) => (
                 <option key={font.value} value={font.value}>
@@ -155,94 +160,48 @@ export function SettingsPage() {
               ) : null}
             </select>
 
-            <label htmlFor="text-size">Text size</label>
-            <div className="range-field">
-              <input
-                id="text-size"
-                type="range"
-                min={14}
-                max={28}
-                value={draft.fontSize}
-                style={rangeFill(draft.fontSize, 14, 28)}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, fontSize: Number(event.target.value) || 18 }))
-                }
-              />
-              <span className="fig range-value">{draft.fontSize} px</span>
-            </div>
-
-            <label htmlFor="line-height">Line height</label>
-            <div className="range-field">
-              <input
-                id="line-height"
-                type="range"
-                min={1.3}
-                max={2.2}
-                step={0.05}
-                value={draft.lineHeight}
-                style={rangeFill(draft.lineHeight, 1.3, 2.2)}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, lineHeight: Number(event.target.value) || 1.75 }))
-                }
-              />
-              <span className="fig range-value">{draft.lineHeight.toFixed(2)}</span>
-            </div>
-
-            <label htmlFor="page-margins">Page margins</label>
-            <div className="range-field">
-              <input
-                id="page-margins"
-                type="range"
-                min={8}
-                max={56}
-                step={2}
-                value={draft.pagePadding}
-                style={rangeFill(draft.pagePadding, 8, 56)}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, pagePadding: Number(event.target.value) || 24 }))
-                }
-              />
-              <span className="fig range-value">{draft.pagePadding} px</span>
-            </div>
-
-            <span>Theme</span>
-            <div className="seg" role="group" aria-label="Theme">
-              {THEMES.map((theme) => (
-                <label className="seg-opt" key={theme.value}>
+            {READING_RANGES.map(({ field, label, id, min, max, step }) => (
+              <Fragment key={field}>
+                <label htmlFor={id}>{label}</label>
+                <div className="range-field">
                   <input
-                    type="radio"
-                    name="theme"
-                    checked={draft.theme === theme.value}
-                    onChange={() => setDraft((current) => ({ ...current, theme: theme.value }))}
+                    id={id} type="range" min={min} max={max} step={step}
+                    value={draft[field]} style={rangeFill(draft[field], min, max)}
+                    onChange={event => {
+                      const value = Number(event.target.value) || DEFAULT_SETTINGS[field];
+                      setDraft(current => ({ ...current, [field]: value }));
+                    }}
                   />
-                  {theme.label}
-                </label>
-              ))}
-            </div>
+                  <span className="fig range-value">
+                    {field === "lineHeight" ? draft[field].toFixed(2) : `${draft[field]} px`}
+                  </span>
+                </div>
+              </Fragment>
+            ))}
+            <span>Theme</span>
+            <SegmentedControl
+              label="Theme" name="theme" options={THEMES} value={draft.theme}
+              onChange={theme => setDraft(current => ({ ...current, theme }))}
+            />
           </div>
         </section>
 
         <section className="settings-section">
-          <div className="rule-heading">
-            <h6>Translation</h6>
-            <span className="rule" />
-          </div>
+          <RuleHeading>Translation</RuleHeading>
           <div className="settings-fields">
             <label htmlFor="target-language">Target language</label>
             <input
               id="target-language"
               className="input"
-              value={draft.targetLanguage}
+              {...textField("targetLanguage")}
               placeholder="Chinese (Simplified)"
-              onChange={(event) => setDraft((current) => ({ ...current, targetLanguage: event.target.value }))}
             />
 
             <label htmlFor="base-url">Base URL</label>
             <input
               id="base-url"
               className="input fig"
-              value={draft.baseUrl}
-              onChange={(event) => setDraft((current) => ({ ...current, baseUrl: event.target.value }))}
+              {...textField("baseUrl")}
             />
 
             <label htmlFor="api-key">API key</label>
@@ -251,8 +210,7 @@ export function SettingsPage() {
                 id="api-key"
                 className="input fig"
                 type="password"
-                value={draft.apiKey}
-                onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
+                {...textField("apiKey")}
               />
               <button
                 className="button secondary"
@@ -268,24 +226,14 @@ export function SettingsPage() {
             <input
               id="model"
               className="input fig"
-              value={draft.model}
-              onChange={(event) => setDraft((current) => ({ ...current, model: event.target.value }))}
+              {...textField("model")}
             />
 
             <span>Review pass</span>
-            <div className="seg" role="group" aria-label="Review pass">
-              {REVIEW_CHOICES.map((choice) => (
-                <label className="seg-opt" key={String(choice.value)}>
-                  <input
-                    type="radio"
-                    name="refine-translation"
-                    checked={reviewOn === choice.value}
-                    onChange={() => setDraft((current) => ({ ...current, refineTranslation: choice.value }))}
-                  />
-                  {choice.label}
-                </label>
-              ))}
-            </div>
+            <SegmentedControl
+              label="Review pass" name="refine-translation" options={REVIEW_CHOICES} value={reviewOn}
+              onChange={refineTranslation => setDraft(current => ({ ...current, refineTranslation }))}
+            />
           </div>
 
           <p className="settings-hint">
@@ -302,10 +250,7 @@ export function SettingsPage() {
         </section>
 
         <section className="settings-section">
-          <div className="rule-heading">
-            <h6>Prompt &amp; glossary</h6>
-            <span className="rule" />
-          </div>
+          <RuleHeading>Prompt &amp; glossary</RuleHeading>
 
           <div className="field">
             <div className="field-header">
@@ -323,8 +268,7 @@ export function SettingsPage() {
             <textarea
               id="translation-prompt"
               className="textarea"
-              value={draft.prompt}
-              onChange={(event) => setDraft((current) => ({ ...current, prompt: event.target.value }))}
+              {...textField("prompt")}
             />
           </div>
 
@@ -354,10 +298,7 @@ export function SettingsPage() {
       </div>
 
       <aside className="settings-preview">
-        <div className="rule-heading">
-          <h6>Preview</h6>
-          <span className="rule" />
-        </div>
+        <RuleHeading>Preview</RuleHeading>
         <div
           className={`preview-plate theme-${draft.theme}`}
           style={{

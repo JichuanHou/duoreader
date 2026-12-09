@@ -29,27 +29,14 @@ export function termStatus(entry: GlossaryEntry): TermStatus {
 }
 
 export function parseGlossaryText(input: string): ParsedGlossaryLine[] {
-  return input
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"))
-    .reduce<ParsedGlossaryLine[]>((entries, line) => {
-      const [pair, note] = line.split("|", 2).map((part) => part.trim());
-      const separator = pair.includes("=") ? "=" : pair.includes("=>") ? "=>" : null;
-      if (!separator) {
-        return entries;
-      }
-      const [sourceTerm, targetTerm] = pair.split(separator, 2).map((part) => part.trim());
-      if (!sourceTerm || !targetTerm) {
-        return entries;
-      }
-      entries.push({
-        sourceTerm,
-        targetTerm,
-        note: note || undefined,
-      });
-      return entries;
-    }, []);
+  const entries: ParsedGlossaryLine[] = [];
+  for (const line of input.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    const [pair, note] = line.split("|", 2);
+    const [sourceTerm, targetTerm] = pair.split("=", 2).map(part => part.trim());
+    if (sourceTerm && targetTerm) entries.push({ sourceTerm, targetTerm, note: note?.trim() || undefined });
+  }
+  return entries;
 }
 
 export function serializeGlossaryText(entries: GlossaryEntry[]): string {
@@ -213,7 +200,7 @@ const MAX_SHARED_RUN = 4;
  * lives. Two characters is the shortest run that means anything and four the
  * longest a surname usually needs.
  */
-function sharedUnits(value: string): string[] {
+function sharedUnits(value: string, prefixesOnly = false): string[] {
   const units: string[] = [];
   for (const word of words(value)) {
     if (!UNSPACED_SCRIPT.test(word)) {
@@ -223,7 +210,8 @@ function sharedUnits(value: string): string[] {
       continue;
     }
     for (let length = 2; length <= Math.min(MAX_SHARED_RUN, word.length); length += 1) {
-      for (let index = 0; index + length <= word.length; index += 1) {
+      const starts = prefixesOnly ? 1 : word.length - length + 1;
+      for (let index = 0; index < starts; index += 1) {
         units.push(word.slice(index, index + length));
       }
     }
@@ -231,35 +219,9 @@ function sharedUnits(value: string): string[] {
   return units;
 }
 
-/**
- * The parts of a term that can stand for who it is, as opposed to merely
- * appearing in it. Japanese and Chinese put the family name first, so a shared
- * identity shows up at the front, while a shared ending is an honorific and
- * means the opposite: 小鞠ちゃん and 華恋ちゃん are two different people, and so
- * are 月之木先輩 and 玉木先輩. Grouping on every run alike put those pairs
- * together and then reported each as one name spelled two ways.
- *
- * Only for scripts without spaces. "Breuer" is the second word of both
- * "Josef Breuer" and "Frau Breuer" and is exactly what should group them, so a
- * spaced term still offers all of its words.
- *
- * A given name still meets a full name through its own alias entry — 知花
- * opens with 知花 — which is why aliases are asked separately.
- */
+// Family names may start an unspaced term. Shared honorifics at the end do not identify a person.
 function identityUnits(value: string): string[] {
-  const units: string[] = [];
-  for (const word of words(value)) {
-    if (!UNSPACED_SCRIPT.test(word)) {
-      if (word.length >= 2) {
-        units.push(word);
-      }
-      continue;
-    }
-    for (let length = 2; length <= Math.min(MAX_SHARED_RUN, word.length); length += 1) {
-      units.push(word.slice(0, length));
-    }
-  }
-  return units;
+  return sharedUnits(value, true);
 }
 
 /**
@@ -469,23 +431,8 @@ function dedupeContradictions(found: TermContradiction[]): TermContradiction[] {
   return Array.from(best.values());
 }
 
-/**
- * Whether two entries grouped by a shared part of their source terms disagree
- * about how to write it.
- *
- * Where a rendering separates its components — 约瑟夫·布罗伊尔 — near equality
- * answers it: one spelling is a slip of the other. Nothing separates the
- * components of 月之木学姐, so comparing it against 月乃木古都 end to end finds
- * three characters in five different and calls them unrelated words, when the
- * disagreement is the surname and the surname alone. Asked the other way round
- * it is plain: two entries sharing 月之木 in the source should share its
- * rendering in the target, and these two share only 木.
- *
- * The inversion costs the occasional false positive — two terms that share a
- * run by coincidence and translate it differently on purpose — which is a
- * glance at a row the reader can wave through, against a check that fired for
- * nothing written in Japanese or Chinese at all.
- */
+/** Spaced names can be compared directly for spelling variants. For unspaced
+ * names, compare the shared source and target runs to account for titles and surnames. */
 function entriesDisagree(entry: GlossaryEntry, other: GlossaryEntry): boolean {
   if (!UNSPACED_SCRIPT.test(entry.sourceTerm) && !UNSPACED_SCRIPT.test(other.sourceTerm)) {
     return areNearVariants(entry.targetTerm, other.targetTerm);
@@ -507,7 +454,7 @@ function entriesDisagree(entry: GlossaryEntry, other: GlossaryEntry): boolean {
   }
 
   return (
-    longestCommonRun(entry.targetTerm, other.targetTerm) <
+    longestCommonSubstring(entry.targetTerm, other.targetTerm).length <
     requiredSharedRendering(shared, entry.targetTerm, other.targetTerm)
   );
 }
@@ -544,22 +491,6 @@ function longestCommonSubstring(left: string, right: string): string {
         if (current[j] > best.length) {
           best = left.slice(i - current[j], i);
         }
-      }
-    }
-    previous = current;
-  }
-  return best;
-}
-
-function longestCommonRun(left: string, right: string): number {
-  let best = 0;
-  let previous = new Array<number>(right.length + 1).fill(0);
-  for (let i = 1; i <= left.length; i += 1) {
-    const current = new Array<number>(right.length + 1).fill(0);
-    for (let j = 1; j <= right.length; j += 1) {
-      if (left[i - 1] === right[j - 1]) {
-        current[j] = previous[j - 1] + 1;
-        best = Math.max(best, current[j]);
       }
     }
     previous = current;
