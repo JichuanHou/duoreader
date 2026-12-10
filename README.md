@@ -2,59 +2,39 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Local-first bilingual EPUB reader built with React, Vite, and TypeScript. Books, reading progress, translations, glossaries, and API credentials stay locally in your browser.
+A local-first bilingual EPUB reader. Your books, reading progress, translations, glossaries, and API keys stay in your browser.
 
-## Features
+## What you can do
 
-- **Calm EPUB library**: Import `.epub` files via the top bar or page-wide drag-and-drop into an IndexedDB-backed shelf with compact Apple Books-style cards (`Continue Reading` + `All Books`), preserving original markup, embedded `@font-face` fonts, scoped styles, nested TOC hierarchies, and toggleable footnote/endnote popovers.
-- **Horizontal pagination & 4 reading modes**: `Interleaved`, `Original`, and `Translation` use CSS multi-column horizontal pagination (2-page spread on wide screens) with 3-slot chapter pre-rendering and exact cross-page position restoration; `Split` provides vertical side-by-side reading with sentence-aligned hover highlighting.
-- **Reading appearance (`Aa`)**: Live theme swatches (`Paper`, `Night`, `Forest`), layout switch, typeface selector (including `Original — book font` for embedded publisher fonts), and size, leading, paragraph spacing, and margin sliders.
-- **Whole-book dossier & 2-step literary translation**: Opt-in per book (`translationEnabled` defaults off). Each book is analyzed once into a compact `BookDossier` (`voice`, canonical `terms`, `rules`), optionally routed to a stronger `Dossier model`. Translations run continuously ahead of the reader (`ensureLookahead`) using `[1]..[N]` anchored streaming drafts, full-batch literary polish, and zero-token punctuation/width normalization.
-- **Floating Book terms drawer**: Inspect and edit dossier terms (editing pins them immediately), resolve glossary conflicts or contradictions, and manage global or per-book terminology without reflowing the reading spread.
+- **Import and read EPUBs**: Drop any `.epub` onto the library to read with original formatting, publisher fonts, nested tables of contents, and click-to-open footnotes.
+- **Read in four layouts**: Switch between horizontal pagination (**Interleaved**, **Original**, **Translation**, with two-page spreads on wide screens) and vertical side-by-side **Split** view.
+- **Tune appearance (`Aa`)**: Switch between **Paper**, **Night**, and **Forest** themes, pick a typeface (or keep the book's original font), and adjust size, leading, spacing, and margins.
+- **Translate book by book**: Enable translation for any book from the top-right bar. DuoReader analyzes the book's voice and key terms once, translates ahead as you read, and polishes each batch before showing it.
+- **Manage terms without reflow**: Open **Book terms** to pin or edit translations, select text in the original to add a term, and keep names consistent across chapters.
+- **Track API usage locally**: View cumulative token usage per model in **Settings**, and per-book totals in the reader's `···` menu.
 
-## Development
+## Quick start
 
-1. Install Node.js 20+.
-2. Install dependencies and start the dev server:
+### macOS
+
+Open the project folder in Finder and double-click `DuoReader Launcher.app` (or `start-duoreader.command`). It installs dependencies if needed, starts DuoReader, and opens your browser.
+
+### Any platform (Node.js 20+)
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser and configure your OpenAI-compatible Base URL, API key, and model in **Settings**. Credentials stay in your browser only, and direct browser calls require the API endpoint to allow CORS.
+Open `http://localhost:5173`, then open **Settings** and enter your OpenAI-compatible **Base URL**, **API key**, and **Model** (plus an optional stronger **Dossier model** for whole-book terminology). Your credentials stay in your browser; direct browser requests require the API endpoint to allow CORS.
 
-### macOS one-click launcher
-
-Open the project folder in Finder:
-
-- Recommended: double-click `DuoReader Launcher.app`
-- Fallback: double-click `start-duoreader.command`
-
-Both install dependencies if needed, start the local dev server on `http://localhost:5173`, and open DuoReader in your default browser.
-
-### Production build
+## Development
 
 ```bash
-npm run build
-npm run preview
+npm run build             # Type-check and build production bundle
+npm test                  # Run offline property and regression tests
+npm run eval:translation  # Run the 5-axis translation benchmark
 ```
-
-## Testing & Translation Evaluation
-
-- **Property & regression suite** (offline, ~170 ms):
-
-```bash
-npm test
-```
-
-- **5-axis translation benchmark** (compares against `tests/eval-baseline.json` using `tests/eval-fixtures.json`; auto-loads gitignored `.env.eval.local` when present):
-
-```bash
-npm run eval:translation
-```
-
-- **Browser EPUB style suite**: start `npm run dev` and open `http://localhost:5173/tests/epub-styles.html`.
 
 ## License
 

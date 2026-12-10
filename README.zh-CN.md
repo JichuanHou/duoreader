@@ -2,59 +2,39 @@
 
 [English](./README.md) | 简体中文
 
-本地优先的双语 EPUB 阅读器，基于 React、Vite 和 TypeScript 构建。书籍、阅读进度、译文、术语表和 API 凭证全部保存在本地浏览器中。
+一款本地优先的双语 EPUB 阅读器。你的书籍、阅读进度、译文、术语表和 API 密钥全部保存在本地浏览器中。
 
-## 功能特性
+## 核心体验
 
-- **简洁的 EPUB 书架**：通过顶部栏或整页拖拽导入 `.epub` 文件至 IndexedDB 本地书库，采用紧凑的 Apple Books 风格卡片（`Continue Reading` 与 `All Books`），完整保留原书排版结构、内嵌 `@font-face` 字体、作用域样式、多级目录以及可切换的脚注/尾注浮窗。
-- **横向真分页与 4 种阅读模式**：`Interleaved`（对照）、`Original`（原文）与 `Translation`（译文）使用 CSS 多栏横向分页（宽屏自动双页跨栏），配合三槽位章节预渲染与跨页精准进度恢复；`Split` 提供左右分栏垂直阅读与句级悬停高亮对齐。
-- **阅读外观（`Aa`）**：实时切换主题色板（`Paper`、`Night`、`Forest`）、阅读布局、字体（支持 `Original — book font` 原书内嵌字体），以及字号、行距、段距和页边距调节。
-- **全书档案与两阶段文学翻译**：按书独立开启翻译（`translationEnabled` 默认关闭）。每本书仅分析一次，生成紧凑的 `BookDossier`（语体风格、规范术语、翻译规则），可选配更强的 `Dossier model`。翻译随阅读进度持续向前预译（`ensureLookahead`），采用 `[1]..[N]` 锚点流式直译、整批文学润色，以及零 token 的标点与全半角规范化。
-- **悬浮术语抽屉（Book terms）**：随时查看和编辑全书术语（编辑即固定覆盖）、处理术语冲突或矛盾，并管理全局/单书术语表，展开抽屉不会挤压或重排阅读版面。
+- **拖入即读 EPUB**：把 `.epub` 文件直接拖进书架即可阅读，保留原书排版、内嵌字体、多级目录和点击展开的脚注。
+- **4 种阅读布局**：支持横向翻页（**Interleaved** 对照、**Original** 原文、**Translation** 译文，宽屏自动双页跨栏）和垂直左右分栏（**Split**）。
+- **外观调节（`Aa`）**：随时切换 **Paper**、**Night**、**Forest** 主题，选择字体（或保留原书字体），并调整字号、行距、段距和页边距。
+- **按书开启 AI 翻译**：在阅读页右上角按书开关翻译。系统会先统一全书文风与专有名词，再随你的阅读进度提前翻译后续页面，润色定稿后呈现。
+- **悬浮术语管理（Book terms）**：划词即可固定译名，或打开悬浮抽屉随时修改术语、统一前后译法，不打断当前排版。
+- **本地 API 用量统计**：在 **Settings** 查看各模型的累计 token 消耗，在阅读页 `···` 菜单底部查看当前书籍消耗。
 
-## 开发与运行
+## 快速开始
 
-1. 安装 Node.js 20+。
-2. 安装依赖并启动开发服务器：
+### macOS
+
+在 Finder 中打开项目目录，双击 `DuoReader Launcher.app`（备用：`start-duoreader.command`），脚本会自动安装依赖、启动服务并打开浏览器。
+
+### 命令行（需 Node.js 20+）
 
 ```bash
 npm install
 npm run dev
 ```
 
-在浏览器中打开 `http://localhost:5173`，并在 **Settings** 中配置 OpenAI 兼容的 Base URL、API Key 和模型名称。凭证仅保存在本地浏览器中，浏览器直连需要目标 API 端点支持 CORS。
+打开 `http://localhost:5173`，进入 **Settings** 填入兼容 OpenAI 的 **Base URL**、**API key** 和 **Model**（可选配更强的 **Dossier model** 用于全书术语与文风分析）。凭证仅保存在本地浏览器，直连需要目标 API 端点允许 CORS。
 
-### macOS 一键启动器
-
-在 Finder 中打开项目目录：
-
-- 推荐：双击 `DuoReader Launcher.app`
-- 备用：双击 `start-duoreader.command`
-
-两者都会在需要时自动安装依赖、启动 `http://localhost:5173` 本地服务，并在默认浏览器中打开 DuoReader。
-
-### 生产构建
+## 开发与测试
 
 ```bash
-npm run build
-npm run preview
+npm run build             # 类型检查与生产构建
+npm test                  # 离线属性与回归测试
+npm run eval:translation  # 运行 5 轴翻译质量评测
 ```
-
-## 测试与翻译评测
-
-- **属性与回归测试套件**（离线运行，约 170 ms）：
-
-```bash
-npm test
-```
-
-- **五维翻译质量基准评测**（使用 `tests/eval-fixtures.json` 与 `tests/eval-baseline.json` 进行对比；若存在已忽略的 `.env.eval.local` 将自动加载）：
-
-```bash
-npm run eval:translation
-```
-
-- **浏览器 EPUB 样式测试**：启动 `npm run dev` 后打开 `http://localhost:5173/tests/epub-styles.html`。
 
 ## 开源协议
 
