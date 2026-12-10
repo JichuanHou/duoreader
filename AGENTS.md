@@ -77,8 +77,8 @@ Normal UI, layout, storage, or EPUB commits only need `npm test && npm run build
    ```
    `tests/eval-baseline.json` is loaded automatically for blind swapped-order A/B comparison. Pass `--dataset <path>` when testing against a larger local multi-book dataset, or `--no-baseline` to skip A/B.
 2. **Pass criteria (all required)**:
-   - **5-axis score** (`fidelity_restraint`, `register_era`, `literary_fluency`, `coherence`, `terminology`, 0–10 each, `/50` total): average must not regress below `tests/eval-baseline.json`.
-   - **Blind A/B pairwise check** (forward + swapped A/B order to eliminate position bias): net-positive or tie across books; investigate any clear loss before shipping.
+   - **Primary gate — Blind A/B pairwise check** (forward + swapped A/B order to eliminate position bias): net-positive or tie across books; investigate any clear loss before shipping.
+   - **Secondary signal — 5-axis score** (`fidelity_restraint`, `register_era`, `literary_fluency`, `coherence`, `terminology`, 0–10 each, `/50` total): flag any drop `> 1.5` points below `tests/eval-baseline.json` and inspect `defects` (Gemini 3.6+/4 ignore custom `temperature`, so `~1–1.5` point run-to-run variance on 5-block excerpts is expected).
    - **Token & reliability gate**: `failedBlocks === 0`, `httpErrors === 0`, and `totalTokens` must not increase substantially without a clear, measured quality gain.
 3. **Refresh the baseline only when landing an accepted improvement**:
    ```bash

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { DEFAULT_PROMPT, type BookDossier, type NormalizedBlock, type TranslationJobRecord, type TranslationSegmentRecord } from "../src/app/types";
+import { supportsCustomTemperature } from "../src/services/modelApi";
 import { TranslationAdapter, TranslationOrchestrator } from "../src/services/translation";
 
 interface EvalBook {
@@ -179,7 +180,7 @@ async function judgeCall<T>(system: string, user: string): Promise<T> {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${API_KEY}` },
     body: JSON.stringify({
       model: JUDGE_MODEL,
-      temperature: 0,
+      ...(supportsCustomTemperature(JUDGE_MODEL) && { temperature: 0 }),
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     }),

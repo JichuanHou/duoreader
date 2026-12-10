@@ -8,7 +8,7 @@ import {
   alignContradictionTarget, createTermEntry, detectGlossaryConflicts, detectTermContradictions,
   filterRelevantGlossary, glossaryEntryId,
 } from "../src/services/glossary";
-import { extractStructuredPayload } from "../src/services/modelApi";
+import { extractStructuredPayload, supportsCustomTemperature } from "../src/services/modelApi";
 import { findNote } from "../src/services/notes";
 import { ChapterSegmentsStore } from "../src/storage/segmentsStore";
 import { analyzeGlossaryAsync } from "../src/workers/computeClient";
@@ -375,4 +375,13 @@ test("regression: analyzeGlossaryAsync returns matching conflicts and contradict
   const res = await analyzeGlossaryAsync([c1, c2], ch, segs);
   assert.equal(res.conflicts.length, 1);
   assert.equal(res.contradictions.length, 1);
+});
+
+test("regression: supportsCustomTemperature omits temperature for Gemini 3.6+ and Gemini 4 models", () => {
+  for (const m of ["gemini-3.6-pro", "gemini-3.8-flash", "gemini-4-neon", "models/gemini-4-hydrogen", "gemini-4.5-pro"]) {
+    assert.equal(supportsCustomTemperature(m), false, `expected ${m} to omit custom temperature`);
+  }
+  for (const m of ["gpt-4.1-mini", "deepseek-chat", "claude-sonnet-4", "gemini-2.5-flash", "gemini-3.0-pro"]) {
+    assert.equal(supportsCustomTemperature(m), true, `expected ${m} to keep custom temperature`);
+  }
 });

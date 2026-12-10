@@ -1,5 +1,8 @@
 export interface ModelConnection { baseUrl: string; apiKey: string; model: string; }
 
+const NO_TEMPERATURE_MODEL_RE = /^(?:models\/)?gemini-(?:[4-9](?:\b|-|\.)|3\.[6-9](?:\b|-))/i;
+export const supportsCustomTemperature = (model: string): boolean => !NO_TEMPERATURE_MODEL_RE.test(model.trim());
+
 type Message = { content?: string | Array<{ type?: string; text?: string }> };
 interface ChatResponse { choices?: Array<{ message?: Message; delta?: Message }>; }
 

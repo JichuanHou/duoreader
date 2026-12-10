@@ -1,4 +1,4 @@
-import { responseText, extractStructuredPayload, postChat, type ModelConnection } from "./modelApi";
+import { responseText, extractStructuredPayload, postChat, supportsCustomTemperature, type ModelConnection } from "./modelApi";
 import {
   DEFAULT_PROMPT, type BookDossier, type GlossaryEntry, type NormalizedBlock, type TranslationBatchPhase,
   type TranslationBatchResult, type TranslationBatchUpdate, type TranslationBlockInput, type TranslationKey,
@@ -211,7 +211,8 @@ export class TranslationAdapter {
   ): Promise<Response> {
     const timeoutMs = args.timeoutMs ?? TRANSLATION_REQUEST_TIMEOUT_MS;
     const bodyPayload = {
-      model: args.model, stream, temperature: request.temperature ?? 0.2,
+      model: args.model, stream,
+      ...(supportsCustomTemperature(args.model) && { temperature: request.temperature ?? 0.2 }),
       ...(request.json && { response_format: { type: "json_object" } }),
       messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }],
     };
