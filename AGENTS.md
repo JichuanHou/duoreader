@@ -70,12 +70,11 @@ Source of truth: `src/pages/LibraryPage.tsx`, `src/pages/ReaderPage.tsx`, `src/p
 ### Mandatory Translation Evaluation Workflow
 Normal UI, layout, storage, or EPUB commits only need `npm test && npm run build`. Whenever an agent modifies `src/services/translation.ts`, `DEFAULT_PROMPT` (`src/app/types.ts`), `src/services/glossary.ts`, or `BookDossier` logic, it **must** run the 5-axis translation benchmark (`tests/eval-translation.ts`, fixtures in `tests/eval-fixtures.json`) against the committed baseline (`tests/eval-baseline.json`) before committing:
 
-1. **Evaluate candidate against the saved baseline** (one pass, no baseline re-run needed):
+1. **Evaluate candidate against the saved baseline** (one pass, no baseline re-run needed; auto-loads gitignored `.env.eval.local` if present):
    ```bash
-   DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_DOSSIER_MODEL=gemini-4-neon DUOREADER_JUDGE_MODEL=gemini-4-neon \
-     npm run eval:translation
+   npm run eval:translation
    ```
-   `tests/eval-baseline.json` is loaded automatically for blind swapped-order A/B comparison. Pass `--dataset <path>` when testing against a larger local multi-book dataset, or `--no-baseline` to skip A/B.
+   Or pass env vars inline (`DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_DOSSIER_MODEL=gemini-4-neon DUOREADER_JUDGE_MODEL=gemini-4-neon npm run eval:translation`). `tests/eval-baseline.json` is loaded automatically for blind swapped-order A/B comparison. Pass `--dataset <path>` when testing against a larger local multi-book dataset, or `--no-baseline` to skip A/B.
 2. **Pass criteria (all required)**:
    - **Primary gate — Blind A/B pairwise check** (forward + swapped A/B order to eliminate position bias): net-positive or tie across books; investigate any clear loss before shipping.
    - **Secondary signal — 5-axis score** (`fidelity_restraint`, `register_era`, `literary_fluency`, `coherence`, `terminology`, 0–10 each, `/50` total): flag any drop `> 1.5` points below `tests/eval-baseline.json` and inspect `defects` (Gemini 3.6+/4 ignore custom `temperature`, so `~1–1.5` point run-to-run variance on 5-block excerpts is expected).

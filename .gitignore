@@ -3,3 +3,6 @@ dist
 .DS_Store
 .duoreader
 *.tsbuildinfo
+.env
+.env.*
+!.env.example
