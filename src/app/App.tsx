@@ -12,8 +12,13 @@ import { DEFAULT_SETTINGS, type AppSettings } from "./types";
 import { useAsyncEffect } from "./useAsyncEffect";
 
 export function App() {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [ready, setReady] = useState(false);
+  const [initialCached] = useState<AppSettings | null>(() => {
+    const cached = services.settingsRepository.getCachedSettings();
+    if (cached) applyTheme(cached);
+    return cached;
+  });
+  const [settings, setSettings] = useState<AppSettings>(initialCached ?? DEFAULT_SETTINGS);
+  const [ready, setReady] = useState(!!initialCached);
   const [startupError, setStartupError] = useState<string | null>(null);
 
   useAsyncEffect(async (signal) => {

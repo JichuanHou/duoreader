@@ -50,6 +50,10 @@ export function openDatabase(): Promise<IDBDatabase> {
   }));
 }
 
+if (typeof indexedDB !== "undefined") {
+  void openDatabase().catch(() => {});
+}
+
 function narrowTranslationIdentity(tx: IDBTransaction): void {
   const replaceIndex = (store: IDBObjectStore, name: string, keys: string[]) => {
     if (store.indexNames.contains(name)) store.deleteIndex(name);

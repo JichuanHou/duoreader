@@ -11,18 +11,56 @@ const BOOK_STORES = ["chapters", "progress", "glossaryEntries", "bookEntityAnaly
 const sortGlossary = (entries: GlossaryEntry[], targetLanguage: string) =>
   selectForLanguage(entries, targetLanguage).sort((a, b) => a.sourceTerm.localeCompare(b.sourceTerm));
 
+const SETTINGS_CACHE_KEY = "duoreader.settings.v1";
+
 export class LibraryRepository {
-  async listBooks(): Promise<BookRecord[]> { return (await dbGetAll("books")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
-  getBook(bookId: string): Promise<BookRecord | undefined> { return dbGet("books", bookId); }
-  saveBook(book: BookRecord): Promise<void> { return dbPut("books", { ...book, updatedAt: nowIso() }); }
+  private booksCache: BookRecord[] | null = null;
+  private chaptersCache = new Map<string, ChapterRecord[]>();
+
+  getCachedBooks(): BookRecord[] | null { return this.booksCache; }
+  getCachedBook(bookId: string): BookRecord | undefined { return this.booksCache?.find((b) => b.id === bookId); }
+  getCachedChapters(bookId: string): ChapterRecord[] | undefined { return this.chaptersCache.get(bookId); }
+
+  private cacheChapters(bookId: string, chapters: ChapterRecord[]): void {
+    this.chaptersCache.delete(bookId);
+    this.chaptersCache.set(bookId, chapters);
+    if (this.chaptersCache.size > 2) {
+      const oldest = this.chaptersCache.keys().next().value;
+      if (oldest) this.chaptersCache.delete(oldest);
+    }
+  }
+
+  async listBooks(): Promise<BookRecord[]> {
+    const books = (await dbGetAll("books")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    this.booksCache = books;
+    return books;
+  }
+  async getBook(bookId: string): Promise<BookRecord | undefined> {
+    const cached = this.getCachedBook(bookId);
+    if (cached) return cached;
+    return dbGet("books", bookId);
+  }
+  async saveBook(book: BookRecord): Promise<void> {
+    const saved = { ...book, updatedAt: nowIso() };
+    await dbPut("books", saved);
+    if (this.booksCache) {
+      this.booksCache = [saved, ...this.booksCache.filter((b) => b.id !== saved.id)]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+  }
   getFirstChapter(bookId: string): Promise<ChapterRecord | undefined> { return dbFirstChapter(bookId); }
   async getChapters(bookId: string): Promise<ChapterRecord[]> {
+    const cached = this.chaptersCache.get(bookId);
+    if (cached) return cached;
     const range = IDBKeyRange.bound([bookId, 0], [bookId, Number.MAX_SAFE_INTEGER]);
-    return (await dbGetAllByIndex("chapters", "bookId_order", range)).sort((a, b) => a.order - b.order);
+    const chapters = (await dbGetAllByIndex("chapters", "bookId_order", range)).sort((a, b) => a.order - b.order);
+    this.cacheChapters(bookId, chapters);
+    return chapters;
   }
   async replaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
     const live = new Set(chapters.map((c) => c.chapterId));
     await dbReplaceChapters(bookId, chapters);
+    this.cacheChapters(bookId, [...chapters].sort((a, b) => a.order - b.order));
     const orphaned = (r: { bookId: string; chapterId: string }) => r.bookId === bookId && !live.has(r.chapterId);
     await dbDeleteWhere("translationSegments", orphaned, { index: "translationLookup", query: IDBKeyRange.bound([bookId], [bookId, []]) });
     await dbDeleteWhere("translationJobs", orphaned);
@@ -33,20 +71,67 @@ export class LibraryRepository {
   async deleteBook(bookId: string): Promise<void> {
     await dbDelete("books", bookId);
     for (const store of BOOK_STORES) await dbDeleteWhere(store, (r) => r.bookId === bookId);
+    this.chaptersCache.delete(bookId);
+    if (this.booksCache) this.booksCache = this.booksCache.filter((b) => b.id !== bookId);
   }
 }
 
 export class ReaderProgressRepository {
-  getProgress(bookId: string): Promise<ProgressRecord | undefined> { return dbGet("progress", bookId); }
-  saveProgress(progress: ProgressRecord): Promise<void> { return dbPut("progress", { ...progress, updatedAt: nowIso() }); }
+  private progressCache: Record<string, ProgressRecord> | null = null;
+
+  getCachedProgressMap(): Record<string, ProgressRecord> | null { return this.progressCache; }
+  getCachedProgress(bookId: string): ProgressRecord | undefined { return this.progressCache?.[bookId]; }
+  dropCachedProgress(bookId: string): void {
+    if (!this.progressCache || !(bookId in this.progressCache)) return;
+    const next = { ...this.progressCache };
+    delete next[bookId];
+    this.progressCache = next;
+  }
+
+  async listAllProgress(): Promise<Record<string, ProgressRecord>> {
+    const all = await dbGetAll("progress");
+    const map = Object.fromEntries(all.map((p) => [p.bookId, p]));
+    this.progressCache = map;
+    return map;
+  }
+  async getProgress(bookId: string): Promise<ProgressRecord | undefined> {
+    if (this.progressCache && bookId in this.progressCache) return this.progressCache[bookId];
+    const record = await dbGet("progress", bookId);
+    if (record && this.progressCache) this.progressCache = { ...this.progressCache, [bookId]: record };
+    return record;
+  }
+  async saveProgress(progress: ProgressRecord): Promise<void> {
+    const saved = { ...progress, updatedAt: nowIso() };
+    if (this.progressCache) this.progressCache = { ...this.progressCache, [saved.bookId]: saved };
+    await dbPut("progress", saved);
+  }
 }
 
 export class SettingsRepository {
+  getCachedSettings(): AppSettings | null {
+    if (typeof localStorage === "undefined") return null;
+    try {
+      const raw = localStorage.getItem(SETTINGS_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<AppSettings>;
+      return { ...DEFAULT_SETTINGS, ...parsed, updatedAt: parsed.updatedAt ?? DEFAULT_SETTINGS.updatedAt };
+    } catch { return null; }
+  }
+  private writeCache(settings: AppSettings): void {
+    if (typeof localStorage === "undefined") return;
+    try { localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(settings)); } catch {}
+  }
   async getSettings(): Promise<AppSettings> {
     const stored = await dbGet("settings", "global");
-    return { ...DEFAULT_SETTINGS, ...stored, updatedAt: stored?.updatedAt ?? DEFAULT_SETTINGS.updatedAt };
+    const resolved = { ...DEFAULT_SETTINGS, ...stored, updatedAt: stored?.updatedAt ?? DEFAULT_SETTINGS.updatedAt };
+    this.writeCache(resolved);
+    return resolved;
   }
-  saveSettings(settings: AppSettings): Promise<void> { return dbPut("settings", { ...DEFAULT_SETTINGS, ...settings, updatedAt: nowIso() }); }
+  async saveSettings(settings: AppSettings): Promise<void> {
+    const saved = { ...DEFAULT_SETTINGS, ...settings, updatedAt: nowIso() };
+    this.writeCache(saved);
+    await dbPut("settings", saved);
+  }
 }
 
 export class TranslationRepository {

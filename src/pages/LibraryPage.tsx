@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
-import { useAsyncEffect } from "../app/useAsyncEffect";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
 import { RuleHeading } from "../components/RuleHeading";
 import { findOpeningChapter } from "../services/epub";
+
+const FRONTMATTER_LABEL_RE = /^(cover|title\s*page|half\s*title|copyright|colophon|dedication|epigraph|contents|table of contents|toc|front\s*matter|about the (author|book)|also by|praise|acknowledg(e)?ments?|illustrations|list of (figures|tables|illustrations)|foreword|preface)$/i;
 
 interface ResumeState {
   book: BookRecord; chapterId: string; chapterTitle: string; chapterIndex: number; chapterCount: number;
@@ -16,44 +17,47 @@ export function LibraryPage() {
   const { epubIngestService, libraryRepository, progressRepository, settings } = useAppContext();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [books, setBooks] = useState<BookRecord[]>([]);
-  const [progressByBook, setProgressByBook] = useState<Record<string, ProgressRecord>>({});
-  const [resume, setResume] = useState<ResumeState | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [books, setBooks] = useState<BookRecord[]>(() => libraryRepository.getCachedBooks() ?? []);
+  const [progressByBook, setProgressByBook] = useState<Record<string, ProgressRecord>>(() => progressRepository.getCachedProgressMap() ?? {});
+  const [loading, setLoading] = useState(() => !(libraryRepository.getCachedBooks() && progressRepository.getCachedProgressMap()));
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { void loadBooks(); }, []);
 
-  useAsyncEffect(async signal => {
+  const resume = useMemo<ResumeState | null>(() => {
     const latest = books
       .map(book => ({ book, record: progressByBook[book.id] }))
       .filter((e): e is { book: BookRecord; record: ProgressRecord } => !!e.record)
       .sort((a, b) => b.record.updatedAt.localeCompare(a.record.updatedAt))[0];
-    if (!latest) { if (!signal.aborted) setResume(null); return; }
+    if (!latest) return null;
 
-    const chapters = await libraryRepository.getChapters(latest.book.id);
-    const index = chapters.findIndex(c => c.chapterId === latest.record.chapterId);
-    const chapter = index >= 0 ? chapters[index] : chapters[0];
-    if (!chapter) { if (!signal.aborted) setResume(null); return; }
-
-    if (signal.aborted) return;
-    const opening = findOpeningChapter(chapters);
-    setResume({
-      book: latest.book, chapterId: chapter.chapterId, chapterTitle: chapter.title,
-      chapterIndex: Math.max(0, index), chapterCount: chapters.length,
-      firstChapterId: opening?.chapterId ?? chapters[0]?.chapterId, lastOpened: latest.record.updatedAt,
-    });
+    const ordered = orderedTocChapters(latest.book);
+    const index = ordered.findIndex(c => c.chapterId === latest.record.chapterId);
+    const matched = index >= 0 ? ordered[index] : ordered[0];
+    const firstNonFrontmatter = ordered.find(c => !FRONTMATTER_LABEL_RE.test(c.label.trim()));
+    return {
+      book: latest.book,
+      chapterId: latest.record.chapterId,
+      chapterTitle: matched?.label ?? latest.book.title,
+      chapterIndex: Math.max(0, index),
+      chapterCount: Math.max(1, ordered.length),
+      firstChapterId: firstNonFrontmatter?.chapterId ?? ordered[0]?.chapterId,
+      lastOpened: latest.record.updatedAt,
+    };
   }, [books, progressByBook]);
 
   const loadBooks = async () => {
-    setLoading(true);
+    const hasCache = !!(libraryRepository.getCachedBooks() && progressRepository.getCachedProgressMap());
+    if (!hasCache) setLoading(true);
     try {
-      const nextBooks = await libraryRepository.listBooks();
-      const records = await Promise.all(nextBooks.map(async b => [b.id, await progressRepository.getProgress(b.id)] as const));
+      const [nextBooks, nextProgress] = await Promise.all([
+        libraryRepository.listBooks(),
+        progressRepository.listAllProgress(),
+      ]);
       setBooks(nextBooks);
-      setProgressByBook(Object.fromEntries(records.filter((e): e is [string, ProgressRecord] => !!e[1])));
+      setProgressByBook(nextProgress);
       setError(null);
     } catch (err) { setError(err instanceof Error ? err.message : "Failed to load books."); }
     finally { setLoading(false); }
@@ -90,6 +94,7 @@ export function LibraryPage() {
   const deleteBook = async (book: BookRecord) => {
     if (!window.confirm(`Delete "${book.title}" and all cached translations?`)) return;
     await libraryRepository.deleteBook(book.id);
+    progressRepository.dropCachedProgress(book.id);
     await loadBooks();
   };
 
@@ -150,7 +155,12 @@ export function LibraryPage() {
               <div className="fig continue-note">Last opened {relativeTime(resume.lastOpened)}</div>
             </div>
             <div className="continue-actions">
-              <button className="button" type="button" onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.chapterId)}`)}>Continue reading</button>
+              <button
+                className="button" type="button"
+                onMouseEnter={() => { void libraryRepository.getChapters(resume.book.id); }}
+                onFocus={() => { void libraryRepository.getChapters(resume.book.id); }}
+                onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.chapterId)}`)}
+              >Continue reading</button>
               {resume.firstChapterId && (
                 <button className="button secondary" type="button" onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.firstChapterId!)}`)}>Start from the beginning</button>
               )}
@@ -192,7 +202,12 @@ export function LibraryPage() {
                       </td>
                       <td>
                         <div className="book-row-actions">
-                          <button className="button secondary compact" type="button" onClick={() => void openBook(book)}>Open</button>
+                          <button
+                            className="button secondary compact" type="button"
+                            onMouseEnter={() => { void libraryRepository.getChapters(book.id); }}
+                            onFocus={() => { void libraryRepository.getChapters(book.id); }}
+                            onClick={() => void openBook(book)}
+                          >Open</button>
                           <button className="button ghost compact" type="button" onClick={() => void deleteBook(book)}>Delete</button>
                         </div>
                       </td>
@@ -224,14 +239,18 @@ export function LibraryPage() {
   );
 }
 
-function tocPosition(book: BookRecord, chapterId: string | undefined) {
-  if (!chapterId || !book.toc.length) return null;
+function orderedTocChapters(book: BookRecord) {
   const seen = new Set<string>();
-  const ordered = [...book.toc].sort((a, b) => a.order - b.order).filter(item => {
+  return [...book.toc].sort((a, b) => a.order - b.order).filter(item => {
     if (seen.has(item.chapterId)) return false;
     seen.add(item.chapterId);
     return true;
   });
+}
+
+function tocPosition(book: BookRecord, chapterId: string | undefined) {
+  if (!chapterId || !book.toc.length) return null;
+  const ordered = orderedTocChapters(book);
   const index = ordered.findIndex(item => item.chapterId === chapterId);
   return index < 0 ? null : { label: ordered[index].label, percent: ((index + 1) / ordered.length) * 100 };
 }
