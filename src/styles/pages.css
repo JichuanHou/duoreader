@@ -16,7 +16,6 @@
 .loading-card { padding: 40px; }
 
 .library-page { display: grid; gap: 36px; position: relative; }
-.library-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .library-section { display: grid; gap: 16px; }
 .library-section-title {
   margin: 0;

@@ -191,14 +191,6 @@ export function LibraryPage() {
         <div className="info-banner error-banner"><strong>Import error</strong><p>{error}</p></div>
       )}
 
-      <div className="library-head">
-        <h2 className="section-title">Library</h2>
-        <button className="button" type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-          <Icon name="plus" size={15} strokeWidth={2} />
-          {busy ? "Importing…" : "Import EPUB"}
-        </button>
-      </div>
-
       {loading && <p className="muted">Loading your library…</p>}
 
       {!loading && books.length === 0 && (
