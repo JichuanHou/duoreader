@@ -1,0 +1,359 @@
+{
+  "timestamp": "2026-12-10T12:08:34.769Z",
+  "model": "gemini-3.8-flash",
+  "dossierModel": "gemini-4-neon",
+  "judgeModel": "gemini-4-neon",
+  "refine": true,
+  "targetLanguage": "Chinese (Simplified)",
+  "averageScore": 45.17,
+  "totalTokens": 34009,
+  "books": [
+    {
+      "id": "nonfiction_energy",
+      "title": "Foundations of Industrial Power",
+      "lang": "en",
+      "sourceChars": 1057,
+      "elapsedMs": 58287,
+      "requests": 3,
+      "httpErrors": 0,
+      "promptTokens": 2566,
+      "completionTokens": 1275,
+      "totalTokens": 9942,
+      "completedBlocks": 5,
+      "failedBlocks": 0,
+      "dossier": {
+        "voice": "This work of energy and economic history traces the transition from pre-industrial agrarian civilizations to 18th-century British steam power in an authoritative, analytical, and lucidly paced narrative voice. Render into polished, scholarly-accessible Simplified Chinese nonfiction prose (严谨流畅的学术通俗体) that pairs precise engineering and economic terminology with crisp, rhythmic antithesis.",
+        "terms": [
+          {
+            "source": "photosynthetic ceiling",
+            "target": "光合作用上限"
+          },
+          {
+            "source": "draft animals",
+            "target": "役畜"
+          },
+          {
+            "source": "crop residues",
+            "target": "作物残余"
+          },
+          {
+            "source": "Thomas Newcomen",
+            "target": "托马斯·纽科门"
+          },
+          {
+            "source": "atmospheric pumping engine",
+            "target": "大气式抽水机"
+          },
+          {
+            "source": "Staffordshire",
+            "target": "斯塔福德郡"
+          },
+          {
+            "source": "thermal efficiency",
+            "target": "热效率"
+          },
+          {
+            "source": "pithead",
+            "target": "矿井口"
+          },
+          {
+            "source": "James Watt",
+            "target": "詹姆斯·瓦特"
+          },
+          {
+            "source": "separate condenser",
+            "target": "独立冷凝器"
+          },
+          {
+            "source": "Matthew Boulton",
+            "target": "马修·博尔顿"
+          },
+          {
+            "source": "Birmingham",
+            "target": "伯明翰"
+          },
+          {
+            "source": "prime movers",
+            "target": "原动机"
+          },
+          {
+            "source": "Boulton & Watt",
+            "target": "博尔顿-瓦特公司"
+          },
+          {
+            "source": "energy history",
+            "target": "能源史"
+          },
+          {
+            "source": "material infrastructure",
+            "target": "物质基础设施"
+          }
+        ],
+        "rules": [
+          "Follow canonical mainland Chinese transliteration standards for British historical figures, counties, and industrial towns (e.g., 托马斯·纽科门, 斯塔福德郡), and append 公司 when rendering historic commercial partnerships such as Boulton & Watt.",
+          "Maintain strict consistency with standardized Chinese mechanical engineering and energy-history terminology (e.g., 原动机, 热效率, 独立冷凝器), avoiding both overly archaic diction and modern corporate slang.",
+          "Preserve the book's central motif contrasting organic muscle power (human muscles, animal sinew) with mineral-fueled machinery, retaining the author's punchy, balanced closing aphorisms and concrete physical imagery."
+        ],
+        "targetLanguage": "Chinese (Simplified)",
+        "updatedAt": "2026-12-10T12:04:20.687Z"
+      },
+      "translations": {
+        "nf::0": "1. 从肌肉到煤炭",
+        "nf::1": "数千年来，每一种农业文明都在严苛的光合作用上限之内运转：所有机械功均来自人类肌肉、役畜以及简易水车，而热量则几乎完全依赖木材、木炭和作物残余。",
+        "nf::2": "即便托马斯·纽科门于1712年在斯塔福德郡的一处煤矿安装了大气式抽水机，其热效率也勉强刚过百分之零点五——能耗如此巨大，唯有在矿井口才具备经济合理性，因为在那里，滞销的碎煤随处堆积，任人随意铲取，分文不费。",
+        "nf::3": "直到18世纪70年代，詹姆斯·瓦特在伯明翰与马修·博尔顿合作完善了独立冷凝器，才将燃料效率提升至四倍，使原动机彻底摆脱了对河岸与煤田的依赖。然而截至1800年，博尔顿-瓦特公司制造的机器尚不足五百台；蒸汽时代业已开启，但驱动整个世界的，依然是动物的筋肉。",
+        "nf::4": "这种滞后是能源史中反复显现的教训：原理上的突破往往迅疾，而物质基础设施的转型却需历经数代人才能徐徐铺展。"
+      },
+      "rubric": {
+        "fidelity_restraint": 8.7,
+        "register_era": 9.2,
+        "literary_fluency": 9,
+        "coherence": 9.5,
+        "terminology": 9.1,
+        "defects": [
+          {
+            "blockId": "nf::2",
+            "issue": "Over-elaboration and minor precision slip: 'unsalable coal dust' is better rendered as '卖不出去的煤屑/煤末' rather than '滞销的碎煤', and 'lay free for the shoveling' is padded into three four-character clauses with internal redundancy ('任人随意'). Also '勉强刚过' is slightly redundant.",
+            "quote": "其热效率也勉强刚过百分之零点五……滞销的碎煤随处堆积，任人随意铲取，分文不费。"
+          },
+          {
+            "blockId": "nf::3",
+            "issue": "'engines' is rendered generically as '机器' rather than the more precise '蒸汽机' or '发动机' in this engineering context.",
+            "quote": "博尔顿-瓦特公司制造的机器尚不足五百台"
+          },
+          {
+            "blockId": "nf::4",
+            "issue": "Slight stylistic embellishment ('徐徐铺展') and added qualifier ('往往') soften the crisp, austere aphoristic register of the original.",
+            "quote": "原理上的突破往往迅疾，而物质基础设施的转型却需历经数代人才能徐徐铺展。"
+          }
+        ]
+      },
+      "totalScore": 45.5
+    },
+    {
+      "id": "historical_vienna",
+      "title": "Letters from the Ringstrasse",
+      "lang": "en",
+      "sourceChars": 847,
+      "elapsedMs": 99229,
+      "requests": 3,
+      "httpErrors": 0,
+      "promptTokens": 2438,
+      "completionTokens": 1042,
+      "totalTokens": 15332,
+      "completedBlocks": 5,
+      "failedBlocks": 0,
+      "dossier": {
+        "voice": "This late nineteenth-century psychological historical novel set in fin-de-siècle Vienna pairs restrained, atmospheric third-person narration with crisp, intellectually poised domestic dialogue between a cultivated physician and his observant wife. Render it in refined, understated Mainland Simplified Chinese literary prose (雅致克制的现代书面文学语体) that honors the period's formal Central European cadence and quiet moral tension while avoiding both contemporary slang and archaic classical phrasing.",
+        "terms": [
+          {
+            "source": "Dr. Josef Breuer",
+            "target": "约瑟夫·布洛伊尔医生"
+          },
+          {
+            "source": "Mathilde",
+            "target": "玛蒂尔德"
+          },
+          {
+            "source": "Vienna",
+            "target": "维也纳"
+          },
+          {
+            "source": "Basel",
+            "target": "巴塞尔"
+          },
+          {
+            "source": "spectacles",
+            "target": "眼镜"
+          },
+          {
+            "source": "brass lamp",
+            "target": "黄铜台灯"
+          },
+          {
+            "source": "ledger",
+            "target": "账簿"
+          },
+          {
+            "source": "migraines",
+            "target": "偏头痛"
+          },
+          {
+            "source": "consultation",
+            "target": "问诊"
+          },
+          {
+            "source": "the professor",
+            "target": "那位教授"
+          },
+          {
+            "source": "physician",
+            "target": "医师"
+          },
+          {
+            "source": "priest",
+            "target": "神父"
+          },
+          {
+            "source": "frosted window",
+            "target": "结霜的窗户"
+          }
+        ],
+        "rules": [
+          "Follow German-origin phonetic transliteration and authoritative Mainland Chinese historical conventions for all Central European names and toponyms (e.g., 约瑟夫·布洛伊尔 for Josef Breuer, 玛蒂尔德 for Mathilde, 环城大道 for Ringstrasse, 维也纳, 巴塞尔), never English-based approximations.",
+          "Maintain late nineteenth-century educated Viennese bourgeois diction without anachronistic modern Chinese idioms or overly clinical contemporary medical jargon, favoring period-appropriate terms such as 账簿, 问诊, and 医师.",
+          "Preserve exact lexical echoes and thematic callbacks across dialogue and narration—especially the recurring antithesis between physician and priest (医师与神父), pride (骄傲), epistolary details, and cold/silence imagery (结霜的窗户, 凝固的沉默)."
+        ],
+        "targetLanguage": "Chinese (Simplified)",
+        "updatedAt": "2026-12-10T12:05:47.600Z"
+      },
+      "translations": {
+        "hv::0": "约瑟夫·布洛伊尔医生将眼镜搁在黄铜台灯旁，再次端详起那个信封。字迹端挺而短促，透着不容错认的急躁。",
+        "hv::1": "“你已经拒绝过他一次了，约瑟夫，”玛蒂尔德头也未抬，视线仍落在账簿上，“何必再给这个家招来又一个偏头痛发作的夜晚呢？”",
+        "hv::2": "“他并未要求问诊，”布洛伊尔轻声答道，“他坚称自己只是在前往巴塞尔的途中路过维也纳。可依照我对那位教授的了解，这意味着他已陷入绝境，却又过于骄傲，不肯明说。”",
+        "hv::3": "玛蒂尔德合上账簿，发出一声沉闷的轻响。“骄傲算不得任由人受苦的正当理由，更算不得医师充当神父的借口。”",
+        "hv::4": "“我无意充当神父，”布洛伊尔低声说道，转回身望向结霜的窗户，“只是想赶在沉默凝固成我们谁也触及不到的东西之前，倾听一番……”"
+      },
+      "rubric": {
+        "fidelity_restraint": 9.2,
+        "register_era": 8.8,
+        "literary_fluency": 8.2,
+        "coherence": 9.4,
+        "terminology": 9.5,
+        "defects": [
+          {
+            "blockId": "hv::0",
+            "issue": "Minor translationese: '短促' is slightly unnatural for handwriting ('clipped'), and '不容错认的急躁' reads like a literal calque of 'unmistakably impatient'.",
+            "quote": "字迹端挺而短促，透着不容错认的急躁。"
+          },
+          {
+            "blockId": "hv::1",
+            "issue": "Slight redundancy and translationese in stacking '再' and '又一个' to render 'another evening of migraines'.",
+            "quote": "何必再给这个家招来又一个偏头痛发作的夜晚呢？"
+          },
+          {
+            "blockId": "hv::2",
+            "issue": "Lexical slip and stiff syntax: '问诊' refers to a doctor questioning a patient rather than a patient seeking consultation ('求诊'); '依照我对……的了解，这意味着……' carries noticeable translationese.",
+            "quote": "他并未要求问诊……可依照我对那位教授的了解，这意味着他已陷入绝境"
+          },
+          {
+            "blockId": "hv::4",
+            "issue": "Heavy pre-modifying clause structure and slightly off-register phrasing in '倾听一番' for the somber 'Only to listen'.",
+            "quote": "只是想赶在沉默凝固成我们谁也触及不到的东西之前，倾听一番……"
+          }
+        ]
+      },
+      "totalScore": 45.1
+    },
+    {
+      "id": "jp_school_banter",
+      "title": "放課後の図書準備室",
+      "lang": "ja",
+      "sourceChars": 252,
+      "elapsedMs": 55586,
+      "requests": 3,
+      "httpErrors": 0,
+      "promptTokens": 2184,
+      "completionTokens": 802,
+      "totalTokens": 8735,
+      "completedBlocks": 5,
+      "failedBlocks": 0,
+      "dossier": {
+        "voice": "Contemporary Japanese youth school novel set in a modern high school after hours, blending a quiet, observant first-person narration with light, slightly teasing teenage banter. Render in clean, natural Mainland Simplified Chinese with lyrical restraint in descriptive passages and relaxed, authentic adolescent colloquialisms in dialogue—free of stiff translationese or dated internet slang.",
+        "terms": [
+          {
+            "source": "２‐Ｅ",
+            "target": "二年E班"
+          },
+          {
+            "source": "小鳥遊",
+            "target": "小鸟游"
+          },
+          {
+            "source": "缶コーヒー",
+            "target": "罐装咖啡"
+          },
+          {
+            "source": "高瀬",
+            "target": "高濑"
+          },
+          {
+            "source": "部室",
+            "target": "社团活动室"
+          },
+          {
+            "source": "職員室",
+            "target": "教师办公室"
+          },
+          {
+            "source": "担任",
+            "target": "班主任"
+          },
+          {
+            "source": "文化祭",
+            "target": "文化祭"
+          },
+          {
+            "source": "うちの班",
+            "target": "我们小组"
+          },
+          {
+            "source": "展示パネル",
+            "target": "展板"
+          },
+          {
+            "source": "プルタブ",
+            "target": "拉环"
+          },
+          {
+            "source": "カッターナイフ",
+            "target": "美工刀"
+          },
+          {
+            "source": "青い定規",
+            "target": "蓝色直尺"
+          }
+        ],
+        "rules": [
+          "Retain Japanese kanji names directly in Simplified Chinese (e.g., 小鳥遊 as 小鸟游, 高瀬 as 高濑, never phonetic transliteration), preserve iconic Japanese campus terms like 文化祭, and localize routine school vocabulary (担任 as 班主任, 職員室 as 教师办公室).",
+          "Anchor dialogue in contemporary Mainland high-school speech with natural pacing, soft sentence-final particles, and hesitant ellipses, avoiding regional dialects, overly formal textbook phrasing, or ephemeral internet memes.",
+          "Maintain strict lexical consistency for recurring sensory motifs and physical props—such as sunset light, canned coffee pull-tabs, the utility knife, and the blue ruler—to preserve quiet emotional subtext and callbacks to unspoken effort."
+        ],
+        "targetLanguage": "Chinese (Simplified)",
+        "updatedAt": "2026-12-10T12:07:37.333Z"
+      },
+      "translations": {
+        "jp::0": "走出二年E班的教室，拐过走廊，只见夕阳染红的窗边，小鸟游正拿着罐装咖啡站在那里。",
+        "jp::1": "“太慢了，高濑。社团活动室的钥匙，你忘还去教师办公室了吧。”",
+        "jp::2": "“没，倒也不是忘了……算是被班主任给叫住了吧。”",
+        "jp::3": "“哦——算了，也无所谓啦。啊，说起来下周的文化祭，我们小组的展板好像才做了一半呢。”",
+        "jp::4": "她轻轻扣响拉环，笑了笑。虽说是一副事不关己的语气，但只要看到桌边放着的美工刀和蓝色直尺，就知道她刚才分明一直是一个人在忙。"
+      },
+      "rubric": {
+        "fidelity_restraint": 9,
+        "register_era": 8.8,
+        "literary_fluency": 8.6,
+        "coherence": 9.3,
+        "terminology": 9.2,
+        "defects": [
+          {
+            "blockId": "jp::0",
+            "issue": "Slightly stiff phrasing for '廊下を曲がる'; '拐过走廊' reads mildly unidiomatic compared to '拐过走廊转角' or '转过走廊拐角'.",
+            "quote": "拐过走廊"
+          },
+          {
+            "blockId": "jp::1",
+            "issue": "Awkward spoken syntax ('忘还去') and slightly formal, stiff compound nouns ('社团活动室', '教师办公室') in casual teen dialogue.",
+            "quote": "社团活动室的钥匙，你忘还去教师办公室了吧。"
+          },
+          {
+            "blockId": "jp::4",
+            "issue": "Unnatural verb collocation for 'プルタブを軽く鳴らして'; '扣响' normally pairs with doors or triggers rather than a beverage can pull-tab ('弹响' or '拨响' would be more natural).",
+            "quote": "轻轻扣响拉环"
+          }
+        ]
+      },
+      "totalScore": 44.9
+    }
+  ]
+}

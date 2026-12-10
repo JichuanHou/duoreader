@@ -70,8 +70,13 @@ const DOSSIER_MODEL = argValue("--dossier-model") ?? process.env.DUOREADER_DOSSI
 const JUDGE_MODEL = argValue("--judge-model") ?? process.env.DUOREADER_JUDGE_MODEL ?? DOSSIER_MODEL;
 const TARGET_LANG = argValue("--target-language") ?? process.env.DUOREADER_TARGET_LANGUAGE ?? "Chinese (Simplified)";
 const DATASET_PATH = argValue("--dataset") ?? path.resolve(process.cwd(), "tests/eval-fixtures.json");
-const BASELINE_PATH = argValue("--baseline");
-const OUT_PATH = argValue("--out");
+const DEFAULT_BASELINE_PATH = path.resolve(process.cwd(), "tests/eval-baseline.json");
+const NO_BASELINE = process.argv.includes("--no-baseline");
+const UPDATE_BASELINE = process.argv.includes("--update-baseline");
+const BASELINE_PATH = NO_BASELINE
+  ? undefined
+  : argValue("--baseline") ?? (fs.existsSync(DEFAULT_BASELINE_PATH) ? DEFAULT_BASELINE_PATH : undefined);
+const OUT_PATH = argValue("--out") ?? (UPDATE_BASELINE ? DEFAULT_BASELINE_PATH : undefined);
 const NO_REFINE = process.argv.includes("--no-refine");
 const SKIP_DOSSIER = process.argv.includes("--no-dossier");
 
@@ -80,7 +85,7 @@ if (!API_KEY) {
     "Missing DUOREADER_API_KEY.",
     "Usage:",
     "  DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_JUDGE_MODEL=gemini-4-neon npm run eval:translation",
-    "Optional flags: --dataset <path> --baseline <prior.json> --out <result.json> --model <id> --dossier-model <id> --judge-model <id> --no-refine",
+    "Optional flags: --dataset <path> --baseline <prior.json> --no-baseline --update-baseline --out <result.json> --model <id> --dossier-model <id> --judge-model <id> --no-refine",
   ].join("\n"));
   process.exit(1);
 }
@@ -333,7 +338,10 @@ async function main() {
     books: results,
   };
 
-  console.log(`\nSummary: avg=${averageScore.toFixed(2)}/50 | totalTokens=${totalTokens} | failedBlocks=${results.reduce((s, r) => s + r.failedBlocks, 0)}`);
+  const delta = baselineReport
+    ? ` (${averageScore >= baselineReport.averageScore ? "+" : ""}${(averageScore - baselineReport.averageScore).toFixed(2)} vs baseline ${baselineReport.averageScore.toFixed(2)})`
+    : "";
+  console.log(`\nSummary: avg=${averageScore.toFixed(2)}/50${delta} | totalTokens=${totalTokens} | failedBlocks=${results.reduce((s, r) => s + r.failedBlocks, 0)}`);
   if (OUT_PATH) {
     fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2));
     console.log(`Saved report to ${OUT_PATH}`);
