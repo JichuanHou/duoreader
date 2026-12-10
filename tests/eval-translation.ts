@@ -1,7 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { DEFAULT_PROMPT, type BookDossier, type NormalizedBlock, type TranslationJobRecord, type TranslationSegmentRecord } from "../src/app/types";
+import {
+  DEFAULT_PROMPT, type BookDossier, type ChapterRecord, type NormalizedBlock, type TocItem,
+  type TranslationJobRecord, type TranslationSegmentRecord,
+} from "../src/app/types";
 import { supportsCustomTemperature } from "../src/services/modelApi";
 import { TranslationAdapter, TranslationOrchestrator } from "../src/services/translation";
 
@@ -11,7 +15,11 @@ interface EvalBook {
   author?: string;
   lang?: string;
   genre?: string;
-  blocks: NormalizedBlock[];
+  source?: string;
+  evalChapterId?: string;
+  toc?: TocItem[];
+  chapters?: ChapterRecord[];
+  blocks?: NormalizedBlock[];
 }
 
 interface RubricScore {
@@ -21,6 +29,13 @@ interface RubricScore {
   coherence: number;
   terminology: number;
   defects: { blockId: string; issue: string; quote: string }[];
+}
+
+interface DeterministicChecks {
+  newlineMismatches: number;
+  jpLeakCount: number;
+  dossierTermHits: number;
+  dossierTermChecks: number;
 }
 
 interface BookEvalResult {
@@ -36,6 +51,7 @@ interface BookEvalResult {
   totalTokens: number;
   completedBlocks: number;
   failedBlocks: number;
+  checks: DeterministicChecks;
   dossier: BookDossier | null;
   translations: Record<string, string>;
   rubric: RubricScore;
@@ -57,6 +73,15 @@ interface EvalReport {
   averageScore: number;
   totalTokens: number;
   books: BookEvalResult[];
+}
+
+interface BookStats {
+  requests: number;
+  httpErrors: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  pendingUsage: Promise<void>[];
 }
 
 function loadLocalEnv(): void {
@@ -137,16 +162,13 @@ Judge strictly on publication quality: fidelity & restraint (no added/dropped me
 Return JSON ONLY:
 {"winner": "A" | "B" | "tie", "margin": "clear" | "slight" | "none", "reason": "concise 1-2 sentence explanation"}`;
 
-let stats = { requests: 0, httpErrors: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+const statsContext = new AsyncLocalStorage<BookStats>();
 const origFetch = globalThis.fetch;
-
-function resetStats() {
-  stats = { requests: 0, httpErrors: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-}
 
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  if (!url.includes("/chat/completions")) return origFetch(input, init);
+  const stats = statsContext.getStore();
+  if (!stats || !url.includes("/chat/completions")) return origFetch(input, init);
   stats.requests += 1;
   if (typeof init?.body === "string") {
     try {
@@ -161,32 +183,29 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!res.ok) { stats.httpErrors += 1; return res; }
   const clone = res.clone();
   const ctype = res.headers.get("content-type") ?? "";
-  if (ctype.includes("text/event-stream")) {
-    clone.text().then((raw) => {
-      let lastUsage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null = null;
-      for (const line of raw.split("\n")) {
-        const t = line.trim();
-        if (!t.startsWith("data:") || t === "data: [DONE]") continue;
-        try {
-          const parsed = JSON.parse(t.slice(5)) as { usage?: typeof lastUsage };
-          if (parsed?.usage) lastUsage = parsed.usage;
-        } catch {}
-      }
-      if (lastUsage) {
-        stats.promptTokens += lastUsage.prompt_tokens ?? 0;
-        stats.completionTokens += lastUsage.completion_tokens ?? 0;
-        stats.totalTokens += lastUsage.total_tokens ?? 0;
-      }
-    }).catch(() => {});
-  } else {
-    clone.json().then((parsed: { usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }) => {
-      if (parsed?.usage) {
-        stats.promptTokens += parsed.usage.prompt_tokens ?? 0;
-        stats.completionTokens += parsed.usage.completion_tokens ?? 0;
-        stats.totalTokens += parsed.usage.total_tokens ?? 0;
-      }
-    }).catch(() => {});
-  }
+  const recordUsage = (usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null) => {
+    if (!usage) return;
+    stats.promptTokens += usage.prompt_tokens ?? 0;
+    stats.completionTokens += usage.completion_tokens ?? 0;
+    stats.totalTokens += usage.total_tokens ?? 0;
+  };
+  const task = ctype.includes("text/event-stream")
+    ? clone.text().then((raw) => {
+        let lastUsage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null = null;
+        for (const line of raw.split("\n")) {
+          const t = line.trim();
+          if (!t.startsWith("data:") || t === "data: [DONE]") continue;
+          try {
+            const parsed = JSON.parse(t.slice(5)) as { usage?: typeof lastUsage };
+            if (parsed?.usage) lastUsage = parsed.usage;
+          } catch {}
+        }
+        recordUsage(lastUsage);
+      }).catch(() => {})
+    : clone.json().then((parsed: { usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }) => {
+        recordUsage(parsed?.usage);
+      }).catch(() => {});
+  stats.pendingUsage.push(task);
   return res;
 };
 
@@ -211,115 +230,166 @@ function sumRubric(r: RubricScore): number {
   return Number((r.fidelity_restraint + r.register_era + r.literary_fluency + r.coherence + r.terminology).toFixed(1));
 }
 
-async function evalBook(book: EvalBook, baselineBook?: BookEvalResult): Promise<BookEvalResult> {
-  resetStats();
-  const adapter = new TranslationAdapter();
-  const segMap = new Map<string, TranslationSegmentRecord>();
-  const mockRepo = {
-    getSegments: async () => Array.from(segMap.values()),
-    saveSegments: async (segs: TranslationSegmentRecord[]) => { for (const s of segs) segMap.set(s.blockId, s); },
-    saveJob: async (_job: TranslationJobRecord) => {},
-    deleteSegments: async () => {},
-  };
-  const orchestrator = new TranslationOrchestrator();
-  (orchestrator as unknown as { repository: typeof mockRepo }).repository = mockRepo;
-
-  const t0 = performance.now();
-  let dossier: BookDossier | null = null;
-  if (!SKIP_DOSSIER) {
-    const excerpt = book.blocks.map((b) => b.sourceText).join("\n\n").slice(0, 4500);
-    dossier = await adapter.buildBookDossier({
-      baseUrl: BASE_URL,
-      apiKey: API_KEY,
-      model: DOSSIER_MODEL,
-      title: book.title,
-      author: book.author ?? "Unknown",
-      sourceLanguage: book.lang ?? "unknown",
-      targetLanguage: TARGET_LANG,
-      excerpt,
-      signal: new AbortController().signal,
-    });
-  }
-
-  await orchestrator.translateChapter({
-    bookId: book.id,
-    chapterId: "eval-ch",
-    targetLanguage: TARGET_LANG,
-    baseUrl: BASE_URL,
-    apiKey: API_KEY,
-    model: MODEL,
-    prompt: DEFAULT_PROMPT,
-    promptHash: "eval",
-    blocks: book.blocks,
-    glossaryEntries: [],
-    dossier: dossier ?? undefined,
-    refine: !NO_REFINE,
-  });
-  const elapsedMs = Math.round(performance.now() - t0);
-  await new Promise((r) => setTimeout(r, 150));
-
-  const translations: Record<string, string> = {};
-  let completedBlocks = 0;
-  let failedBlocks = 0;
-  for (const b of book.blocks) {
-    const seg = segMap.get(b.blockId);
-    if (seg?.status === "completed" && seg.translatedText) {
-      completedBlocks += 1;
-      translations[b.blockId] = seg.translatedText;
-    } else if (seg?.status === "failed") {
-      failedBlocks += 1;
+function runDeterministicChecks(
+  blocks: NormalizedBlock[],
+  translations: Record<string, string>,
+  dossier: BookDossier | null,
+): DeterministicChecks {
+  let newlineMismatches = 0;
+  let jpLeakCount = 0;
+  let dossierTermHits = 0;
+  let dossierTermChecks = 0;
+  const terms = dossier?.terms ?? [];
+  for (const b of blocks) {
+    const tgt = translations[b.blockId] ?? "";
+    if (!tgt) continue;
+    const srcNl = (b.sourceText.match(/\n/g) ?? []).length;
+    const tgtNl = (tgt.match(/\n/g) ?? []).length;
+    if (srcNl !== tgtNl) newlineMismatches += 1;
+    if (/[「」『』Ａ-Ｚａ-ｚ０-９]/.test(tgt)) jpLeakCount += 1;
+    const srcLower = b.sourceText.toLowerCase();
+    for (const t of terms) {
+      if (!t.source || !t.target) continue;
+      if (srcLower.includes(t.source.toLowerCase())) {
+        dossierTermChecks += 1;
+        if (tgt.includes(t.target)) dossierTermHits += 1;
+      }
     }
   }
+  return { newlineMismatches, jpLeakCount, dossierTermHits, dossierTermChecks };
+}
 
-  const pairedLines = book.blocks.map((b) => `[${b.blockId}]\nSRC: ${b.sourceText}\nTGT: ${translations[b.blockId] ?? "<MISSING>"}`).join("\n\n");
-  const rubric = await judgeCall<RubricScore>(
-    RUBRIC_SYSTEM,
-    `Book: ${book.title} (${book.genre ?? "general"}, source lang: ${book.lang ?? "unknown"})\n\n${pairedLines}`,
-  );
-
-  let pairwise: BookEvalResult["pairwise"];
-  if (baselineBook) {
-    const formatAB = (aMap: Record<string, string>, bMap: Record<string, string>) =>
-      book.blocks.map((b) => `[${b.blockId}]\nSRC: ${b.sourceText}\nA: ${aMap[b.blockId] ?? "<MISSING>"}\nB: ${bMap[b.blockId] ?? "<MISSING>"}`).join("\n\n");
-    const [forward, swapped] = await Promise.all([
-      judgeCall<{ winner: string; margin: string; reason: string }>(
-        PAIRWISE_SYSTEM,
-        `Book: ${book.title}\n\n${formatAB(translations, baselineBook.translations)}`,
-      ),
-      judgeCall<{ winner: string; margin: string; reason: string }>(
-        PAIRWISE_SYSTEM,
-        `Book: ${book.title}\n\n${formatAB(baselineBook.translations, translations)}`,
-      ),
-    ]);
-    const candWins = (forward.winner === "A" ? 1 : 0) + (swapped.winner === "B" ? 1 : 0);
-    const baseWins = (forward.winner === "B" ? 1 : 0) + (swapped.winner === "A" ? 1 : 0);
-    pairwise = {
-      winner: candWins > baseWins ? "candidate" : baseWins > candWins ? "baseline" : "tie",
-      forward,
-      swapped,
-    };
+function resolveEvalTarget(book: EvalBook): { chapters: ChapterRecord[]; evalBlocks: NormalizedBlock[]; chapterId: string } {
+  if (book.chapters?.length) {
+    const target = (book.evalChapterId ? book.chapters.find((c) => c.chapterId === book.evalChapterId) : undefined) ?? book.chapters[0];
+    return { chapters: book.chapters, evalBlocks: target.blocks, chapterId: target.chapterId };
   }
-
-  const sourceChars = book.blocks.reduce((sum, b) => sum + b.sourceText.length, 0);
-  return {
-    id: book.id,
-    title: book.title,
-    lang: book.lang ?? "unknown",
-    sourceChars,
-    elapsedMs,
-    requests: stats.requests,
-    httpErrors: stats.httpErrors,
-    promptTokens: stats.promptTokens,
-    completionTokens: stats.completionTokens,
-    totalTokens: stats.totalTokens,
-    completedBlocks,
-    failedBlocks,
-    dossier,
-    translations,
-    rubric,
-    totalScore: sumRubric(rubric),
-    pairwise,
+  const blocks = book.blocks ?? [];
+  const synthetic: ChapterRecord = {
+    id: `${book.id}::eval-ch`, bookId: book.id, chapterId: "eval-ch", href: "eval-ch.xhtml",
+    title: book.title, order: 0, styleText: "", blocks,
   };
+  return { chapters: [synthetic], evalBlocks: blocks, chapterId: "eval-ch" };
+}
+
+async function evalBook(book: EvalBook, baselineBook?: BookEvalResult): Promise<BookEvalResult> {
+  const stats: BookStats = { requests: 0, httpErrors: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, pendingUsage: [] };
+  return statsContext.run(stats, async () => {
+    const adapter = new TranslationAdapter();
+    const segMap = new Map<string, TranslationSegmentRecord>();
+    const mockRepo = {
+      getSegments: async () => Array.from(segMap.values()),
+      saveSegments: async (segs: TranslationSegmentRecord[]) => { for (const s of segs) segMap.set(s.blockId, s); },
+      saveJob: async (_job: TranslationJobRecord) => {},
+      deleteSegments: async () => {},
+    };
+    const orchestrator = new TranslationOrchestrator();
+    (orchestrator as unknown as { repository: typeof mockRepo }).repository = mockRepo;
+
+    const { chapters, evalBlocks, chapterId } = resolveEvalTarget(book);
+    const t0 = performance.now();
+    let dossier: BookDossier | null = null;
+    if (!SKIP_DOSSIER) {
+      const excerpt = chapters
+        .slice(0, 6)
+        .map((c) => `${c.title ? `## ${c.title}\n` : ""}${c.blocks.map((b) => b.sourceText).join("\n")}`)
+        .join("\n\n")
+        .slice(0, 4500);
+      dossier = await adapter.buildBookDossier({
+        baseUrl: BASE_URL,
+        apiKey: API_KEY,
+        model: DOSSIER_MODEL,
+        title: book.title,
+        author: book.author ?? "Unknown",
+        sourceLanguage: book.lang ?? "unknown",
+        targetLanguage: TARGET_LANG,
+        excerpt,
+        signal: new AbortController().signal,
+      });
+    }
+
+    await orchestrator.translateChapter({
+      bookId: book.id,
+      chapterId,
+      targetLanguage: TARGET_LANG,
+      baseUrl: BASE_URL,
+      apiKey: API_KEY,
+      model: MODEL,
+      prompt: DEFAULT_PROMPT,
+      promptHash: "eval",
+      blocks: evalBlocks,
+      glossaryEntries: [],
+      dossier: dossier ?? undefined,
+      refine: !NO_REFINE,
+    });
+    const elapsedMs = Math.round(performance.now() - t0);
+    await Promise.all(stats.pendingUsage);
+
+    const translations: Record<string, string> = {};
+    let completedBlocks = 0;
+    let failedBlocks = 0;
+    for (const b of evalBlocks) {
+      const seg = segMap.get(b.blockId);
+      if (seg?.status === "completed" && seg.translatedText) {
+        completedBlocks += 1;
+        translations[b.blockId] = seg.translatedText;
+      } else if (seg?.status === "failed") {
+        failedBlocks += 1;
+      }
+    }
+    const checks = runDeterministicChecks(evalBlocks, translations, dossier);
+
+    const pairedLines = evalBlocks.map((b) => `[${b.blockId}]\nSRC: ${b.sourceText}\nTGT: ${translations[b.blockId] ?? "<MISSING>"}`).join("\n\n");
+    const rubric = await judgeCall<RubricScore>(
+      RUBRIC_SYSTEM,
+      `Book: ${book.title} (${book.genre ?? "general"}, source lang: ${book.lang ?? "unknown"})\n\n${pairedLines}`,
+    );
+
+    let pairwise: BookEvalResult["pairwise"];
+    if (baselineBook) {
+      const formatAB = (aMap: Record<string, string>, bMap: Record<string, string>) =>
+        evalBlocks.map((b) => `[${b.blockId}]\nSRC: ${b.sourceText}\nA: ${aMap[b.blockId] ?? "<MISSING>"}\nB: ${bMap[b.blockId] ?? "<MISSING>"}`).join("\n\n");
+      const [forward, swapped] = await Promise.all([
+        judgeCall<{ winner: string; margin: string; reason: string }>(
+          PAIRWISE_SYSTEM,
+          `Book: ${book.title}\n\n${formatAB(translations, baselineBook.translations)}`,
+        ),
+        judgeCall<{ winner: string; margin: string; reason: string }>(
+          PAIRWISE_SYSTEM,
+          `Book: ${book.title}\n\n${formatAB(baselineBook.translations, translations)}`,
+        ),
+      ]);
+      const candWins = (forward.winner === "A" ? 1 : 0) + (swapped.winner === "B" ? 1 : 0);
+      const baseWins = (forward.winner === "B" ? 1 : 0) + (swapped.winner === "A" ? 1 : 0);
+      pairwise = {
+        winner: candWins > baseWins ? "candidate" : baseWins > candWins ? "baseline" : "tie",
+        forward,
+        swapped,
+      };
+    }
+
+    const sourceChars = evalBlocks.reduce((sum, b) => sum + b.sourceText.length, 0);
+    return {
+      id: book.id,
+      title: book.title,
+      lang: book.lang ?? "unknown",
+      sourceChars,
+      elapsedMs,
+      requests: stats.requests,
+      httpErrors: stats.httpErrors,
+      promptTokens: stats.promptTokens,
+      completionTokens: stats.completionTokens,
+      totalTokens: stats.totalTokens,
+      completedBlocks,
+      failedBlocks,
+      checks,
+      dossier,
+      translations,
+      rubric,
+      totalScore: sumRubric(rubric),
+      pairwise,
+    };
+  });
 }
 
 async function main() {
@@ -327,22 +397,31 @@ async function main() {
   const baselineReport = BASELINE_PATH ? (JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8")) as EvalReport) : undefined;
   const baselineById = new Map(baselineReport?.books.map((b) => [b.id, b]) ?? []);
 
-  console.log(`Evaluating ${dataset.length} books | model=${MODEL} | dossier=${SKIP_DOSSIER ? "off" : DOSSIER_MODEL} | refine=${!NO_REFINE} | judge=${JUDGE_MODEL}`);
-  const results: BookEvalResult[] = [];
-  for (const book of dataset) {
-    const res = await evalBook(book, baselineById.get(book.id));
-    results.push(res);
+  console.log(`Evaluating ${dataset.length} books in parallel | model=${MODEL} | dossier=${SKIP_DOSSIER ? "off" : DOSSIER_MODEL} | refine=${!NO_REFINE} | judge=${JUDGE_MODEL}`);
+  const wallT0 = performance.now();
+  const results = await Promise.all(dataset.map((book) => evalBook(book, baselineById.get(book.id))));
+  const wallMs = Math.round(performance.now() - wallT0);
+
+  for (const res of results) {
     const r = res.rubric;
+    const c = res.checks;
     const ab = res.pairwise ? ` | A/B=${res.pairwise.winner}` : "";
+    const termStr = c.dossierTermChecks ? ` termHit=${c.dossierTermHits}/${c.dossierTermChecks}` : "";
     console.log(
-      `  ${res.id.padEnd(18)} ${res.totalScore.toFixed(1)}/50 `
+      `  ${res.id.padEnd(20)} ${res.totalScore.toFixed(1)}/50 `
       + `(fid=${r.fidelity_restraint} reg=${r.register_era} flu=${r.literary_fluency} coh=${r.coherence} term=${r.terminology}) `
-      + `| tok=${res.totalTokens} | ${res.elapsedMs}ms | fail=${res.failedBlocks}${ab}`,
+      + `| tok=${res.totalTokens} | ${res.elapsedMs}ms | fail=${res.failedBlocks} nl=${c.newlineMismatches} jp=${c.jpLeakCount}${termStr}${ab}`,
     );
+    if (res.pairwise && res.pairwise.winner !== "tie") {
+      console.log(`    A/B fwd(${res.pairwise.forward.winner}/${res.pairwise.forward.margin}): ${res.pairwise.forward.reason}`);
+      console.log(`    A/B swp(${res.pairwise.swapped.winner}/${res.pairwise.swapped.margin}): ${res.pairwise.swapped.reason}`);
+    }
   }
 
   const averageScore = Number((results.reduce((s, r) => s + r.totalScore, 0) / Math.max(1, results.length)).toFixed(2));
   const totalTokens = results.reduce((s, r) => s + r.totalTokens, 0);
+  const failedBlocks = results.reduce((s, r) => s + r.failedBlocks, 0);
+  const httpErrors = results.reduce((s, r) => s + r.httpErrors, 0);
   const report: EvalReport = {
     timestamp: new Date().toISOString(),
     model: MODEL,
@@ -355,13 +434,35 @@ async function main() {
     books: results,
   };
 
-  const delta = baselineReport
+  const scoreDelta = baselineReport
     ? ` (${averageScore >= baselineReport.averageScore ? "+" : ""}${(averageScore - baselineReport.averageScore).toFixed(2)} vs baseline ${baselineReport.averageScore.toFixed(2)})`
     : "";
-  console.log(`\nSummary: avg=${averageScore.toFixed(2)}/50${delta} | totalTokens=${totalTokens} | failedBlocks=${results.reduce((s, r) => s + r.failedBlocks, 0)}`);
+  const tokDelta = baselineReport?.totalTokens
+    ? ` (${totalTokens >= baselineReport.totalTokens ? "+" : ""}${(((totalTokens - baselineReport.totalTokens) / baselineReport.totalTokens) * 100).toFixed(1)}%)`
+    : "";
+  console.log(`\nSummary: avg=${averageScore.toFixed(2)}/50${scoreDelta} | totalTokens=${totalTokens}${tokDelta} | failedBlocks=${failedBlocks} | httpErrors=${httpErrors} | wall=${wallMs}ms`);
+
   if (OUT_PATH) {
     fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2));
     console.log(`Saved report to ${OUT_PATH}`);
+  }
+
+  if (baselineReport && !UPDATE_BASELINE) {
+    const candWins = results.filter((r) => r.pairwise?.winner === "candidate").length;
+    const baseWins = results.filter((r) => r.pairwise?.winner === "baseline").length;
+    const reasons: string[] = [];
+    if (failedBlocks > 0) reasons.push(`failedBlocks=${failedBlocks}`);
+    if (httpErrors > 0) reasons.push(`httpErrors=${httpErrors}`);
+    if (baseWins > candWins) reasons.push(`A/B net loss (${candWins}W-${baseWins}L)`);
+    if (averageScore < baselineReport.averageScore - 1.5) reasons.push(`score drop > 1.5 (${(averageScore - baselineReport.averageScore).toFixed(2)})`);
+    if (baselineReport.totalTokens && totalTokens > baselineReport.totalTokens * 1.2 && candWins <= baseWins) {
+      reasons.push(`tokens +${(((totalTokens - baselineReport.totalTokens) / baselineReport.totalTokens) * 100).toFixed(1)}% without A/B gain`);
+    }
+    if (reasons.length) {
+      console.error(`GATE: FAIL (${reasons.join("; ")})`);
+      process.exit(1);
+    }
+    console.log(`GATE: PASS (A/B ${candWins}W-${baseWins}L)`);
   }
 }
 

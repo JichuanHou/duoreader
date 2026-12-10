@@ -1,163 +1,1262 @@
 [
   {
-    "id": "nonfiction_energy",
-    "title": "Foundations of Industrial Power",
-    "author": "M. Lindholm",
+    "id": "candle_faraday",
+    "title": "The Chemical History of a Candle",
+    "author": "Michael Faraday",
     "lang": "en",
     "genre": "nonfiction-science",
-    "blocks": [
+    "source": "Project Gutenberg #14474 (Public Domain, 1861)",
+    "evalChapterId": "lec-4",
+    "toc": [
       {
-        "blockId": "nf::0",
-        "kind": "h2",
-        "tagName": "h2",
-        "sourceHtml": "<h2>1. From Muscle to Coal</h2>",
-        "sourceText": "1. From Muscle to Coal",
-        "translatable": true,
+        "id": "lec-1-toc",
+        "label": "Lecture I: A CANDLE: THE FLAME—ITS SOURCES—STRUCTURE—MOBILITY—BRIGHTNESS",
+        "chapterId": "lec-1",
         "order": 0
       },
       {
-        "blockId": "nf::1",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>For millennia, every agrarian civilization operated within a tight photosynthetic ceiling: all mechanical work came from human muscles, draft animals, and modest waterwheels, while heat depended almost entirely on wood, charcoal, and crop residues.</p>",
-        "sourceText": "For millennia, every agrarian civilization operated within a tight photosynthetic ceiling: all mechanical work came from human muscles, draft animals, and modest waterwheels, while heat depended almost entirely on wood, charcoal, and crop residues.",
-        "translatable": true,
+        "id": "lec-2-toc",
+        "label": "Lecture II: A CANDLE: BRIGHTNESS OF THE FLAME—AIR NECESSARY FOR",
+        "chapterId": "lec-2",
         "order": 1
       },
       {
-        "blockId": "nf::2",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>Even after Thomas Newcomen installed his atmospheric pumping engine at a Staffordshire colliery in 1712, thermal efficiency barely exceeded half a percent—so wasteful that the machine made economic sense only at the pithead where unsalable coal dust lay free for the shoveling.</p>",
-        "sourceText": "Even after Thomas Newcomen installed his atmospheric pumping engine at a Staffordshire colliery in 1712, thermal efficiency barely exceeded half a percent—so wasteful that the machine made economic sense only at the pithead where unsalable coal dust lay free for the shoveling.",
-        "translatable": true,
+        "id": "lec-3-toc",
+        "label": "Lecture III: PRODUCTS: WATER FROM THE COMBUSTION—NATURE OF WATER—A",
+        "chapterId": "lec-3",
         "order": 2
       },
       {
-        "blockId": "nf::3",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>It took James Watt's separate condenser, refined in partnership with Matthew Boulton in Birmingham during the 1770s, to quadruple fuel economy and uncouple prime movers from both riverbanks and coalfields. By 1800, however, Boulton &amp; Watt had built fewer than five hundred engines; the age of steam had begun, yet animal sinew still moved the world.</p>",
-        "sourceText": "It took James Watt's separate condenser, refined in partnership with Matthew Boulton in Birmingham during the 1770s, to quadruple fuel economy and uncouple prime movers from both riverbanks and coalfields. By 1800, however, Boulton & Watt had built fewer than five hundred engines; the age of steam had begun, yet animal sinew still moved the world.",
-        "translatable": true,
+        "id": "lec-4-toc",
+        "label": "Lecture IV: HYDROGEN IN THE CANDLE—BURNS INTO WATER—THE OTHER PART OF WATER—OXYGEN",
+        "chapterId": "lec-4",
         "order": 3
       },
       {
-        "blockId": "nf::4",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>That lag is a recurring lesson in energy history: breakthroughs in principle are rapid, whereas transitions in material infrastructure unfold across generations.</p>",
-        "sourceText": "That lag is a recurring lesson in energy history: breakthroughs in principle are rapid, whereas transitions in material infrastructure unfold across generations.",
-        "translatable": true,
+        "id": "lec-5-toc",
+        "label": "Lecture V: OXYGEN PRESENT IN THE AIR—NATURE OF THE ATMOSPHERE—ITS PROPERTIES—OTHER",
+        "chapterId": "lec-5",
         "order": 4
+      },
+      {
+        "id": "lec-6-toc",
+        "label": "Lecture VI: CARBON OR CHARCOAL—COAL-GAS—RESPIRATION AND ITS ANALOGY TO THE BURNING",
+        "chapterId": "lec-6",
+        "order": 5
+      }
+    ],
+    "chapters": [
+      {
+        "id": "candle::lec-1",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-1",
+        "href": "lec-1.xhtml",
+        "title": "Lecture I: A CANDLE: THE FLAME—ITS SOURCES—STRUCTURE—MOBILITY—BRIGHTNESS",
+        "order": 0,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-1::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>And before proceeding, let me say this also—that though our subject be so great, and our intention that of treating it honestly, seriously, and philosophically, yet I mean to pass away from all those who are seniors amongst us. I claim the privilege of speaking to juveniles as a juvenile myself. I have done so on former occasions—and, if you please, I shall do so again. And though I stand here with the knowledge of having the words I utter given to the world, yet that shall not deter me from speaking in the same familiar way to those whom I esteem nearest to me on this occasion.</p>",
+            "sourceText": "And before proceeding, let me say this also—that though our subject be so great, and our intention that of treating it honestly, seriously, and philosophically, yet I mean to pass away from all those who are seniors amongst us. I claim the privilege of speaking to juveniles as a juvenile myself. I have done so on former occasions—and, if you please, I shall do so again. And though I stand here with the knowledge of having the words I utter given to the world, yet that shall not deter me from speaking in the same familiar way to those whom I esteem nearest to me on this occasion.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-1::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We have here a good deal of wind, which will help us in some of our illustrations, but tease us in others; for the sake, therefore, of a little regularity, and to simplify the matter, I shall make a quiet flame—for who can study a subject when there are difficulties in the way not belonging to it? Here is a clever invention of some costermonger or street stander in the market-place for the shading of their candles on Saturday nights, when they are selling their greens, or potatoes, or fish. I have very often admired it. They put a lamp-glass round the candle, supported on a kind of gallery, which clasps it, and it can be slipped up and down as required. By the use of this lamp-glass, employed in the same way, you have a steady flame, which you can look at, and carefully examine, as I hope you will do, at home.</p>",
+            "sourceText": "We have here a good deal of wind, which will help us in some of our illustrations, but tease us in others; for the sake, therefore, of a little regularity, and to simplify the matter, I shall make a quiet flame—for who can study a subject when there are difficulties in the way not belonging to it? Here is a clever invention of some costermonger or street stander in the market-place for the shading of their candles on Saturday nights, when they are selling their greens, or potatoes, or fish. I have very often admired it. They put a lamp-glass round the candle, supported on a kind of gallery, which clasps it, and it can be slipped up and down as required. By the use of this lamp-glass, employed in the same way, you have a steady flame, which you can look at, and carefully examine, as I hope you will do, at home.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "candle::lec-2",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-2",
+        "href": "lec-2.xhtml",
+        "title": "Lecture II: A CANDLE: BRIGHTNESS OF THE FLAME—AIR NECESSARY FOR",
+        "order": 1,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-2::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>I want you now to follow me in this point,—that whenever a substance burns, as the iron filings burnt in the flame of gunpowder, without assuming the vaporous state (whether it becomes liquid or remains solid), it becomes exceedingly luminous. I have here taken three or four examples apart from the candle, on purpose to illustrate this point to you; because what I have to say is applicable to all substances, whether they burn or whether they do not burn,—that they are exceedingly bright if they retain their solid state, and that it is to this presence of solid particles in the candle-flame that it owes its brilliancy.</p>",
+            "sourceText": "I want you now to follow me in this point,—that whenever a substance burns, as the iron filings burnt in the flame of gunpowder, without assuming the vaporous state (whether it becomes liquid or remains solid), it becomes exceedingly luminous. I have here taken three or four examples apart from the candle, on purpose to illustrate this point to you; because what I have to say is applicable to all substances, whether they burn or whether they do not burn,—that they are exceedingly bright if they retain their solid state, and that it is to this presence of solid particles in the candle-flame that it owes its brilliancy.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-2::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>Is it not beautiful to think that such a process is going on, and that such a dirty thing as charcoal can become so incandescent? You see it comes to this—that all bright flames contain these solid particles; all things that burn and produce solid particles, either during the time they are burning, as in the candle, or immediately after being burnt, as in the case of the gunpowder and iron-filings,—all these things give us this glorious and beautiful light.</p>",
+            "sourceText": "Is it not beautiful to think that such a process is going on, and that such a dirty thing as charcoal can become so incandescent? You see it comes to this—that all bright flames contain these solid particles; all things that burn and produce solid particles, either during the time they are burning, as in the candle, or immediately after being burnt, as in the case of the gunpowder and iron-filings,—all these things give us this glorious and beautiful light.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "candle::lec-3",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-3",
+        "href": "lec-3.xhtml",
+        "title": "Lecture III: PRODUCTS: WATER FROM THE COMBUSTION—NATURE OF WATER—A",
+        "order": 2,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-3::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>I dare say you will remember that when we parted we had just mentioned the word “products” from the candle. For when a candle burns we found we were able, by nice adjustment, to get various products from it. There was one substance which was not obtained when the candle was burning properly, which was charcoal or smoke; and there was some other substance that went upwards from the flame which did not appear as smoke, but took some other form, and made part of that general current which, ascending from the candle upwards, becomes invisible, and escapes. There were also other products to mention. You remember that in that rising current having its origin at the candle, we found that one part was condensable against a cold spoon, or against a clean plate, or any other cold thing, and another part was incondensable.</p>",
+            "sourceText": "I dare say you will remember that when we parted we had just mentioned the word “products” from the candle. For when a candle burns we found we were able, by nice adjustment, to get various products from it. There was one substance which was not obtained when the candle was burning properly, which was charcoal or smoke; and there was some other substance that went upwards from the flame which did not appear as smoke, but took some other form, and made part of that general current which, ascending from the candle upwards, becomes invisible, and escapes. There were also other products to mention. You remember that in that rising current having its origin at the candle, we found that one part was condensable against a cold spoon, or against a clean plate, or any other cold thing, and another part was incondensable.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-3::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We will first take the condensable part, and examine it; and, strange to say, we find that that part of the product is just water—nothing but water. On the last occasion I spoke of it incidentally, merely saying that water was produced among the condensable products of the candle; but to-day I wish to draw your attention to water, that we may examine it carefully, especially in relation to this subject, and also with respect to its general existence on the surface of the globe.</p>",
+            "sourceText": "We will first take the condensable part, and examine it; and, strange to say, we find that that part of the product is just water—nothing but water. On the last occasion I spoke of it incidentally, merely saying that water was produced among the condensable products of the candle; but to-day I wish to draw your attention to water, that we may examine it carefully, especially in relation to this subject, and also with respect to its general existence on the surface of the globe.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "candle::lec-4",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-4",
+        "href": "lec-4.xhtml",
+        "title": "Lecture IV: HYDROGEN IN THE CANDLE—BURNS INTO WATER—THE OTHER PART OF WATER—OXYGEN",
+        "order": 3,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-4::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>You see we have here drawn something, which we have not known about before, out of this solution. Let us now take that flask from Mr. Andersen’s hands, and see what we can draw out of that. This, you know, is a liquid which we have just made up from copper and nitric acid, whilst our other experiments were in hand; and though I am making this experiment very hastily, and may bungle a little, yet I prefer to let you see what I do rather than prepare it beforehand.</p>",
+            "sourceText": "You see we have here drawn something, which we have not known about before, out of this solution. Let us now take that flask from Mr. Andersen’s hands, and see what we can draw out of that. This, you know, is a liquid which we have just made up from copper and nitric acid, whilst our other experiments were in hand; and though I am making this experiment very hastily, and may bungle a little, yet I prefer to let you see what I do rather than prepare it beforehand.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-4::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We are here dealing with water entirely, without reference to the atmosphere. The water of the candle had the atmosphere helping to produce it; but in this way it can be produced independently of the air. Water, therefore, ought to contain that other substance which the candle takes from the air, and which, combining with the hydrogen, produces water.</p>",
+            "sourceText": "We are here dealing with water entirely, without reference to the atmosphere. The water of the candle had the atmosphere helping to produce it; but in this way it can be produced independently of the air. Water, therefore, ought to contain that other substance which the candle takes from the air, and which, combining with the hydrogen, produces water.",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "lec-4::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>Just now you saw that one end of this battery took hold of the copper, extracting it from the vessel which contained the blue solution. It was effected by this wire; and surely we may say, if the battery has such power with a metallic solution which we made and unmade, may we not find that it is possible to split asunder the component parts of the water, and put them into this place and that place? Suppose I take the poles—the metallic ends of this battery—and see what will happen with the water in this apparatus (fig. 20), where we have separated the two ends far apart.</p>",
+            "sourceText": "Just now you saw that one end of this battery took hold of the copper, extracting it from the vessel which contained the blue solution. It was effected by this wire; and surely we may say, if the battery has such power with a metallic solution which we made and unmade, may we not find that it is possible to split asunder the component parts of the water, and put them into this place and that place? Suppose I take the poles—the metallic ends of this battery—and see what will happen with the water in this apparatus (fig. 20), where we have separated the two ends far apart.",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "lec-4::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We shall now begin to understand more clearly our experiments and researches; because, when we have examined these things once or twice, we shall soon see why a candle burns in the air. When we have in this way analysed the water—that is to say, separated, or electrolysed its parts out of it—we get two volumes of hydrogen, and one of the body that burns it. And these two are represented to us on the following diagram, with their weights also stated; and we shall find that the oxygen is a very heavy body by comparison with the hydrogen. It is the other element in water.</p>",
+            "sourceText": "We shall now begin to understand more clearly our experiments and researches; because, when we have examined these things once or twice, we shall soon see why a candle burns in the air. When we have in this way analysed the water—that is to say, separated, or electrolysed its parts out of it—we get two volumes of hydrogen, and one of the body that burns it. And these two are represented to us on the following diagram, with their weights also stated; and we shall find that the oxygen is a very heavy body by comparison with the hydrogen. It is the other element in water.",
+            "translatable": true,
+            "order": 3
+          },
+          {
+            "blockId": "lec-4::4",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>I had better, perhaps, tell you now how we get this oxygen abundantly, having shewn you how we can separate it from the water. Oxygen, as you will immediately imagine, exists in the atmosphere; for how should the candle burn to produce water without it?</p>",
+            "sourceText": "I had better, perhaps, tell you now how we get this oxygen abundantly, having shewn you how we can separate it from the water. Oxygen, as you will immediately imagine, exists in the atmosphere; for how should the candle burn to produce water without it?",
+            "translatable": true,
+            "order": 4
+          },
+          {
+            "blockId": "lec-4::5",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>_____________________ | | | | 1 | 8 | | | | | | Oxygen. | Oxygen, . . . . 88.9 | | | | |_________| Hydrogen, . . . 11.1 | Hydrogen. | ————— | | 9 Water,. . . . . 100.0 | | | | | | |___________|</p>",
+            "sourceText": "_____________________ | | | | 1 | 8 | | | | | | Oxygen. | Oxygen, . . . . 88.9 | | | | |_________| Hydrogen, . . . 11.1 | Hydrogen. | ————— | | 9 Water,. . . . . 100.0 | | | | | | |___________|",
+            "translatable": true,
+            "order": 5
+          },
+          {
+            "blockId": "lec-4::6",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>Such a thing would be absolutely impossible, and chemically impossible, without oxygen.</p>",
+            "sourceText": "Such a thing would be absolutely impossible, and chemically impossible, without oxygen.",
+            "translatable": true,
+            "order": 6
+          }
+        ]
+      },
+      {
+        "id": "candle::lec-5",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-5",
+        "href": "lec-5.xhtml",
+        "title": "Lecture V: OXYGEN PRESENT IN THE AIR—NATURE OF THE ATMOSPHERE—ITS PROPERTIES—OTHER",
+        "order": 4,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-5::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>PRODUCTS FROM THE CANDLE—CARBONIC ACID—ITS PROPERTIES.</p>",
+            "sourceText": "PRODUCTS FROM THE CANDLE—CARBONIC ACID—ITS PROPERTIES.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-5::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We have now seen that we can produce hydrogen and oxygen from the water that we obtained from the candle. Hydrogen, you know, comes from the candle, and oxygen, you believe, comes from the air. But then you have a right to ask me, “How is it that the air and the oxygen do not equally well burn the candle?” If you remember what happened when I put a jar of oxygen over a piece of candle, you recollect there was a very different kind of combustion to that which took place in the air. Now, why is this? It is a very important question, and one I shall endeavour to make you understand: it relates most intimately to the nature of the atmosphere, and is most important to us.</p>",
+            "sourceText": "We have now seen that we can produce hydrogen and oxygen from the water that we obtained from the candle. Hydrogen, you know, comes from the candle, and oxygen, you believe, comes from the air. But then you have a right to ask me, “How is it that the air and the oxygen do not equally well burn the candle?” If you remember what happened when I put a jar of oxygen over a piece of candle, you recollect there was a very different kind of combustion to that which took place in the air. Now, why is this? It is a very important question, and one I shall endeavour to make you understand: it relates most intimately to the nature of the atmosphere, and is most important to us.",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "lec-5::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>Now, you will begin to understand what I am about to say. You saw that when I burnt phosphorus in a jar, as the smoke produced by the phosphorus and the oxygen of the air condensed, it left a good deal of gas unburnt, just as this red gas left something untouched,—there was, in fact, this gas left behind, which the phosphorus cannot touch, which the reddening gas cannot touch, and this something is not oxygen, and yet is part of the atmosphere.</p>",
+            "sourceText": "Now, you will begin to understand what I am about to say. You saw that when I burnt phosphorus in a jar, as the smoke produced by the phosphorus and the oxygen of the air condensed, it left a good deal of gas unburnt, just as this red gas left something untouched,—there was, in fact, this gas left behind, which the phosphorus cannot touch, which the reddening gas cannot touch, and this something is not oxygen, and yet is part of the atmosphere.",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "lec-5::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>But before I take you to that result, I must tell you about the atmosphere itself. I have written on this diagram the composition of one hundred parts of atmospheric air:—</p>",
+            "sourceText": "But before I take you to that result, I must tell you about the atmosphere itself. I have written on this diagram the composition of one hundred parts of atmospheric air:—",
+            "translatable": true,
+            "order": 3
+          },
+          {
+            "blockId": "lec-5::4",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>Bulk. Weight. Oxygen, . . . . . 20 22.3 Nitrogen, . . . . 80 77.7 ——— ————— 100 100.0</p>",
+            "sourceText": "Bulk. Weight. Oxygen, . . . . . 20 22.3 Nitrogen, . . . . 80 77.7 ——— ————— 100 100.0",
+            "translatable": true,
+            "order": 4
+          }
+        ]
+      },
+      {
+        "id": "candle::lec-6",
+        "bookId": "candle_faraday",
+        "chapterId": "lec-6",
+        "href": "lec-6.xhtml",
+        "title": "Lecture VI: CARBON OR CHARCOAL—COAL-GAS—RESPIRATION AND ITS ANALOGY TO THE BURNING",
+        "order": 5,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "lec-6::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>We can then examine it, and see the result. You observe, I first take up the air, and then throw it back, as is evident from the ascent and descent of the water; and now, by putting a taper into the air, you will see the state in which it is, by the light being extinguished. Even one inspiration, you see, has completely spoiled this air, so that it is no use my trying to breathe it a second time. Now, you understand the ground of the impropriety of many of the arrangements among the houses of the poorer classes, by which the air is breathed over and over again, for the want of a supply, by means of proper ventilation, sufficient to produce a good result. You see how bad the air becomes by a single breathing; so that you can easily understand how essential fresh air is to us.</p>",
+            "sourceText": "We can then examine it, and see the result. You observe, I first take up the air, and then throw it back, as is evident from the ascent and descent of the water; and now, by putting a taper into the air, you will see the state in which it is, by the light being extinguished. Even one inspiration, you see, has completely spoiled this air, so that it is no use my trying to breathe it a second time. Now, you understand the ground of the impropriety of many of the arrangements among the houses of the poorer classes, by which the air is breathed over and over again, for the want of a supply, by means of proper ventilation, sufficient to produce a good result. You see how bad the air becomes by a single breathing; so that you can easily understand how essential fresh air is to us.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "lec-6::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>To pursue this a little further, let us see what will happen with lime-water. Here is a globe which contains a little lime-water, and it is so arranged as regards the pipes, as to give access to the air within, so that we can ascertain the effect of respired or unrespired air upon it. Of course, I can either draw in air (through A), and so make the air that feeds my lungs go through the lime-water, or I can force the air out of my lungs through the tube (B), which goes to the bottom, and so shew its effect upon the lime-water.</p>",
+            "sourceText": "To pursue this a little further, let us see what will happen with lime-water. Here is a globe which contains a little lime-water, and it is so arranged as regards the pipes, as to give access to the air within, so that we can ascertain the effect of respired or unrespired air upon it. Of course, I can either draw in air (through A), and so make the air that feeds my lungs go through the lime-water, or I can force the air out of my lungs through the tube (B), which goes to the bottom, and so shew its effect upon the lime-water.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
       }
     ]
   },
   {
-    "id": "historical_vienna",
-    "title": "Letters from the Ringstrasse",
-    "author": "H. von Berg",
+    "id": "time_machine_wells",
+    "title": "The Time Machine",
+    "author": "H. G. Wells",
     "lang": "en",
-    "genre": "historical-literary-dialogue",
-    "blocks": [
+    "genre": "classic-scifi-literary",
+    "source": "Project Gutenberg #35 (Public Domain, 1895)",
+    "evalChapterId": "ch-10",
+    "toc": [
       {
-        "blockId": "hv::0",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>Dr. Josef Breuer set his spectacles beside the brass lamp and studied the envelope a second time. The handwriting was upright, clipped, and unmistakably impatient.</p>",
-        "sourceText": "Dr. Josef Breuer set his spectacles beside the brass lamp and studied the envelope a second time. The handwriting was upright, clipped, and unmistakably impatient.",
-        "translatable": true,
+        "id": "ch-1-toc",
+        "label": "I. Introduction",
+        "chapterId": "ch-1",
         "order": 0
       },
       {
-        "blockId": "hv::1",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>\"You have already refused him once, Josef,\" Mathilde said without lifting her eyes from her ledger. \"Why invite another evening of migraines into this house?\"</p>",
-        "sourceText": "\"You have already refused him once, Josef,\" Mathilde said without lifting her eyes from her ledger. \"Why invite another evening of migraines into this house?\"",
-        "translatable": true,
+        "id": "ch-2-toc",
+        "label": "II. The Machine",
+        "chapterId": "ch-2",
         "order": 1
       },
       {
-        "blockId": "hv::2",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>\"He is not asking for a consultation,\" Breuer replied quietly. \"He insists he is merely passing through Vienna on his way to Basel. Which, knowing the professor, means he is desperate and too proud to name it.\"</p>",
-        "sourceText": "\"He is not asking for a consultation,\" Breuer replied quietly. \"He insists he is merely passing through Vienna on his way to Basel. Which, knowing the professor, means he is desperate and too proud to name it.\"",
-        "translatable": true,
+        "id": "ch-3-toc",
+        "label": "III. The Time Traveller Returns",
+        "chapterId": "ch-3",
         "order": 2
       },
       {
-        "blockId": "hv::3",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>Mathilde closed the ledger with a soft thud. \"Pride is a poor reason to let a man suffer, and a worse reason for a physician to play priest.\"</p>",
-        "sourceText": "Mathilde closed the ledger with a soft thud. \"Pride is a poor reason to let a man suffer, and a worse reason for a physician to play priest.\"",
-        "translatable": true,
+        "id": "ch-4-toc",
+        "label": "IV. Time Travelling",
+        "chapterId": "ch-4",
         "order": 3
       },
       {
-        "blockId": "hv::4",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>\"I have no wish to play priest,\" Breuer murmured, turning back toward the frosted window. \"Only to listen before the silence hardens into something neither of us can reach...\"</p>",
-        "sourceText": "\"I have no wish to play priest,\" Breuer murmured, turning back toward the frosted window. \"Only to listen before the silence hardens into something neither of us can reach...\"",
-        "translatable": true,
+        "id": "ch-5-toc",
+        "label": "V. In the Golden Age",
+        "chapterId": "ch-5",
         "order": 4
+      },
+      {
+        "id": "ch-6-toc",
+        "label": "VI. The Sunset of Mankind",
+        "chapterId": "ch-6",
+        "order": 5
+      },
+      {
+        "id": "ch-7-toc",
+        "label": "VII. A Sudden Shock",
+        "chapterId": "ch-7",
+        "order": 6
+      },
+      {
+        "id": "ch-8-toc",
+        "label": "VIII. Explanation",
+        "chapterId": "ch-8",
+        "order": 7
+      },
+      {
+        "id": "ch-9-toc",
+        "label": "IX. The Morlocks",
+        "chapterId": "ch-9",
+        "order": 8
+      },
+      {
+        "id": "ch-10-toc",
+        "label": "X. When Night Came",
+        "chapterId": "ch-10",
+        "order": 9
+      },
+      {
+        "id": "ch-11-toc",
+        "label": "XI. The Palace of Green Porcelain",
+        "chapterId": "ch-11",
+        "order": 10
+      },
+      {
+        "id": "ch-12-toc",
+        "label": "XII. In the Darkness",
+        "chapterId": "ch-12",
+        "order": 11
+      }
+    ],
+    "chapters": [
+      {
+        "id": "tm::ch-1",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-1",
+        "href": "ch-1.xhtml",
+        "title": "I. Introduction",
+        "order": 0,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-1::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>The Time Traveller (for so it will be convenient to speak of him) was expounding a recondite matter to us. His grey eyes shone and twinkled, and his usually pale face was flushed and animated. The fire burnt brightly, and the soft radiance of the incandescent lights in the lilies of silver caught the bubbles that flashed and passed in our glasses. Our chairs, being his patents, embraced and caressed us rather than submitted to be sat upon, and there was that luxurious after-dinner atmosphere, when thought runs gracefully free of the trammels of precision. And he put it to us in this way—marking the points with a lean forefinger—as we sat and lazily admired his earnestness over this new paradox (as we thought it) and his fecundity.</p>",
+            "sourceText": "The Time Traveller (for so it will be convenient to speak of him) was expounding a recondite matter to us. His grey eyes shone and twinkled, and his usually pale face was flushed and animated. The fire burnt brightly, and the soft radiance of the incandescent lights in the lilies of silver caught the bubbles that flashed and passed in our glasses. Our chairs, being his patents, embraced and caressed us rather than submitted to be sat upon, and there was that luxurious after-dinner atmosphere, when thought runs gracefully free of the trammels of precision. And he put it to us in this way—marking the points with a lean forefinger—as we sat and lazily admired his earnestness over this new paradox (as we thought it) and his fecundity.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-1::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“You must follow me carefully. I shall have to controvert one or two ideas that are almost universally accepted. The geometry, for instance, they taught you at school is founded on a misconception.”</p>",
+            "sourceText": "“You must follow me carefully. I shall have to controvert one or two ideas that are almost universally accepted. The geometry, for instance, they taught you at school is founded on a misconception.”",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-1::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“Is not that rather a large thing to expect us to begin upon?” said Filby, an argumentative person with red hair.</p>",
+            "sourceText": "“Is not that rather a large thing to expect us to begin upon?” said Filby, an argumentative person with red hair.",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-2",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-2",
+        "href": "ch-2.xhtml",
+        "title": "II. The Machine",
+        "order": 1,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-2::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>The Time Traveller looked at us, and then at the mechanism. “Well?” said the Psychologist.</p>",
+            "sourceText": "The Time Traveller looked at us, and then at the mechanism. “Well?” said the Psychologist.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-2::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“This little affair,” said the Time Traveller, resting his elbows upon the table and pressing his hands together above the apparatus, “is only a model. It is my plan for a machine to travel through time. You will notice that it looks singularly askew, and that there is an odd twinkling appearance about this bar, as though it was in some way unreal.” He pointed to the part with his finger. “Also, here is one little white lever, and here is another.”</p>",
+            "sourceText": "“This little affair,” said the Time Traveller, resting his elbows upon the table and pressing his hands together above the apparatus, “is only a model. It is my plan for a machine to travel through time. You will notice that it looks singularly askew, and that there is an odd twinkling appearance about this bar, as though it was in some way unreal.” He pointed to the part with his finger. “Also, here is one little white lever, and here is another.”",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-2::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>The Medical Man got up out of his chair and peered into the thing. “It’s beautifully made,” he said.</p>",
+            "sourceText": "The Medical Man got up out of his chair and peered into the thing. “It’s beautifully made,” he said.",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-3",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-3",
+        "href": "ch-3.xhtml",
+        "title": "III. The Time Traveller Returns",
+        "order": 2,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-3::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>The next Thursday I went again to Richmond—I suppose I was one of the Time Traveller’s most constant guests—and, arriving late, found four or five men already assembled in his drawing-room. The Medical Man was standing before the fire with a sheet of paper in one hand and his watch in the other. I looked round for the Time Traveller, and—“It’s half-past seven now,” said the Medical Man. “I suppose we’d better have dinner?”</p>",
+            "sourceText": "The next Thursday I went again to Richmond—I suppose I was one of the Time Traveller’s most constant guests—and, arriving late, found four or five men already assembled in his drawing-room. The Medical Man was standing before the fire with a sheet of paper in one hand and his watch in the other. I looked round for the Time Traveller, and—“It’s half-past seven now,” said the Medical Man. “I suppose we’d better have dinner?”",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-3::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“You’ve just come? It’s rather odd. He’s unavoidably detained. He asks me in this note to lead off with dinner at seven if he’s not back. Says he’ll explain when he comes.”</p>",
+            "sourceText": "“You’ve just come? It’s rather odd. He’s unavoidably detained. He asks me in this note to lead off with dinner at seven if he’s not back. Says he’ll explain when he comes.”",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-3::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“It seems a pity to let the dinner spoil,” said the Editor of a well-known daily paper; and thereupon the Doctor rang the bell.</p>",
+            "sourceText": "“It seems a pity to let the dinner spoil,” said the Editor of a well-known daily paper; and thereupon the Doctor rang the bell.",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-4",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-4",
+        "href": "ch-4.xhtml",
+        "title": "IV. Time Travelling",
+        "order": 3,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-4::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“I drew a breath, set my teeth, gripped the starting lever with both hands, and went off with a thud. The laboratory got hazy and went dark. Mrs. Watchett came in and walked, apparently without seeing me, towards the garden door. I suppose it took her a minute or so to traverse the place, but to me she seemed to shoot across the room like a rocket. I pressed the lever over to its extreme position. The night came like the turning out of a lamp, and in another moment came tomorrow. The laboratory grew faint and hazy, then fainter and ever fainter. Tomorrow night came black, then day again, night again, day again, faster and faster still. An eddying murmur filled my ears, and a strange, dumb confusedness descended on my mind.</p>",
+            "sourceText": "“I drew a breath, set my teeth, gripped the starting lever with both hands, and went off with a thud. The laboratory got hazy and went dark. Mrs. Watchett came in and walked, apparently without seeing me, towards the garden door. I suppose it took her a minute or so to traverse the place, but to me she seemed to shoot across the room like a rocket. I pressed the lever over to its extreme position. The night came like the turning out of a lamp, and in another moment came tomorrow. The laboratory grew faint and hazy, then fainter and ever fainter. Tomorrow night came black, then day again, night again, day again, faster and faster still. An eddying murmur filled my ears, and a strange, dumb confusedness descended on my mind.",
+            "translatable": true,
+            "order": 0
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-5",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-5",
+        "href": "ch-5.xhtml",
+        "title": "V. In the Golden Age",
+        "order": 4,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-5::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“In another moment we were standing face to face, I and this fragile thing out of futurity. He came straight up to me and laughed into my eyes. The absence from his bearing of any sign of fear struck me at once. Then he turned to the two others who were following him and spoke to them in a strange and very sweet and liquid tongue.</p>",
+            "sourceText": "“In another moment we were standing face to face, I and this fragile thing out of futurity. He came straight up to me and laughed into my eyes. The absence from his bearing of any sign of fear struck me at once. Then he turned to the two others who were following him and spoke to them in a strange and very sweet and liquid tongue.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-5::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“And then, looking more nearly into their features, I saw some further peculiarities in their Dresden china type of prettiness. Their hair, which was uniformly curly, came to a sharp end at the neck and cheek; there was not the faintest suggestion of it on the face, and their ears were singularly minute. The mouths were small, with bright red, rather thin lips, and the little chins ran to a point. The eyes were large and mild; and—this may seem egotism on my part—I fancied even that there was a certain lack of the interest I might have expected in them.</p>",
+            "sourceText": "“And then, looking more nearly into their features, I saw some further peculiarities in their Dresden china type of prettiness. Their hair, which was uniformly curly, came to a sharp end at the neck and cheek; there was not the faintest suggestion of it on the face, and their ears were singularly minute. The mouths were small, with bright red, rather thin lips, and the little chins ran to a point. The eyes were large and mild; and—this may seem egotism on my part—I fancied even that there was a certain lack of the interest I might have expected in them.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-6",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-6",
+        "href": "ch-6.xhtml",
+        "title": "VI. The Sunset of Mankind",
+        "order": 5,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-6::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“A queer thing I soon discovered about my little hosts, and that was their lack of interest. They would come to me with eager cries of astonishment, like children, but, like children they would soon stop examining me, and wander away after some other toy. The dinner and my conversational beginnings ended, I noted for the first time that almost all those who had surrounded me at first were gone. It is odd, too, how speedily I came to disregard these little people. I went out through the portal into the sunlit world again as soon as my hunger was satisfied. I was continually meeting more of these men of the future, who would follow me a little distance, chatter and laugh about me, and, having smiled and gesticulated in a friendly way, leave me again to my own devices.</p>",
+            "sourceText": "“A queer thing I soon discovered about my little hosts, and that was their lack of interest. They would come to me with eager cries of astonishment, like children, but, like children they would soon stop examining me, and wander away after some other toy. The dinner and my conversational beginnings ended, I noted for the first time that almost all those who had surrounded me at first were gone. It is odd, too, how speedily I came to disregard these little people. I went out through the portal into the sunlit world again as soon as my hunger was satisfied. I was continually meeting more of these men of the future, who would follow me a little distance, chatter and laugh about me, and, having smiled and gesticulated in a friendly way, leave me again to my own devices.",
+            "translatable": true,
+            "order": 0
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-7",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-7",
+        "href": "ch-7.xhtml",
+        "title": "VII. A Sudden Shock",
+        "order": 6,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-7::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“As I stood there musing over this too perfect triumph of man, the full moon, yellow and gibbous, came up out of an overflow of silver light in the north-east. The bright little figures ceased to move about below, a noiseless owl flitted by, and I shivered with the chill of the night. I determined to descend and find where I could sleep.</p>",
+            "sourceText": "“As I stood there musing over this too perfect triumph of man, the full moon, yellow and gibbous, came up out of an overflow of silver light in the north-east. The bright little figures ceased to move about below, a noiseless owl flitted by, and I shivered with the chill of the night. I determined to descend and find where I could sleep.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-7::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“I looked for the building I knew. Then my eye travelled along to the figure of the White Sphinx upon the pedestal of bronze, growing distinct as the light of the rising moon grew brighter. I could see the silver birch against it. There was the tangle of rhododendron bushes, black in the pale light, and there was the little lawn. I looked at the lawn again. A queer doubt chilled my complacency. ‘No,’ said I stoutly to myself, ‘that was not the lawn.’</p>",
+            "sourceText": "“I looked for the building I knew. Then my eye travelled along to the figure of the White Sphinx upon the pedestal of bronze, growing distinct as the light of the rising moon grew brighter. I could see the silver birch against it. There was the tangle of rhododendron bushes, black in the pale light, and there was the little lawn. I looked at the lawn again. A queer doubt chilled my complacency. ‘No,’ said I stoutly to myself, ‘that was not the lawn.’",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-7::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“But it _was_ the lawn. For the white leprous face of the sphinx was towards it. Can you imagine what I felt as this conviction came home to me? But you cannot. The Time Machine was gone!</p>",
+            "sourceText": "“But it _was_ the lawn. For the white leprous face of the sphinx was towards it. Can you imagine what I felt as this conviction came home to me? But you cannot. The Time Machine was gone!",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-8",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-8",
+        "href": "ch-8.xhtml",
+        "title": "VIII. Explanation",
+        "order": 7,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-8::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“After a time, too, I came to connect these wells with tall towers standing here and there upon the slopes; for above them there was often just such a flicker in the air as one sees on a hot day above a sun-scorched beach. Putting things together, I reached a strong suggestion of an extensive system of subterranean ventilation, whose true import it was difficult to imagine. I was at first inclined to associate it with the sanitary apparatus of these people. It was an obvious conclusion, but it was absolutely wrong.</p>",
+            "sourceText": "“After a time, too, I came to connect these wells with tall towers standing here and there upon the slopes; for above them there was often just such a flicker in the air as one sees on a hot day above a sun-scorched beach. Putting things together, I reached a strong suggestion of an extensive system of subterranean ventilation, whose true import it was difficult to imagine. I was at first inclined to associate it with the sanitary apparatus of these people. It was an obvious conclusion, but it was absolutely wrong.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-8::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“In the matter of sepulture, for instance, I could see no signs of crematoria nor anything suggestive of tombs. But it occurred to me that, possibly, there might be cemeteries (or crematoria) somewhere beyond the range of my explorings. This, again, was a question I deliberately put to myself, and my curiosity was at first entirely defeated upon the point. The thing puzzled me, and I was led to make a further remark, which puzzled me still more: that aged and infirm among this people there were none.</p>",
+            "sourceText": "“In the matter of sepulture, for instance, I could see no signs of crematoria nor anything suggestive of tombs. But it occurred to me that, possibly, there might be cemeteries (or crematoria) somewhere beyond the range of my explorings. This, again, was a question I deliberately put to myself, and my curiosity was at first entirely defeated upon the point. The thing puzzled me, and I was led to make a further remark, which puzzled me still more: that aged and infirm among this people there were none.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-9",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-9",
+        "href": "ch-9.xhtml",
+        "title": "IX. The Morlocks",
+        "order": 8,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-9::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“It may seem odd to you, but it was two days before I could follow up the new-found clue in what was manifestly the proper way. I felt a peculiar shrinking from those pallid bodies. They were just the half-bleached colour of the worms and things one sees preserved in spirit in a zoological museum. And they were filthily cold to the touch. Probably my shrinking was largely due to the sympathetic influence of the Eloi, whose disgust of the Morlocks I now began to appreciate.</p>",
+            "sourceText": "“It may seem odd to you, but it was two days before I could follow up the new-found clue in what was manifestly the proper way. I felt a peculiar shrinking from those pallid bodies. They were just the half-bleached colour of the worms and things one sees preserved in spirit in a zoological museum. And they were filthily cold to the touch. Probably my shrinking was largely due to the sympathetic influence of the Eloi, whose disgust of the Morlocks I now began to appreciate.",
+            "translatable": true,
+            "order": 0
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-10",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-10",
+        "href": "ch-10.xhtml",
+        "title": "X. When Night Came",
+        "order": 9,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-10::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“Now, indeed, I seemed in a worse case than before. Hitherto, except during my night’s anguish at the loss of the Time Machine, I had felt a sustaining hope of ultimate escape, but that hope was staggered by these new discoveries. Hitherto I had merely thought myself impeded by the childish simplicity of the little people, and by some unknown forces which I had only to understand to overcome; but there was an altogether new element in the sickening quality of the Morlocks—a something inhuman and malign. Instinctively I loathed them. Before, I had felt as a man might feel who had fallen into a pit: my concern was with the pit and how to get out of it. Now I felt like a beast in a trap, whose enemy would come upon him soon.</p>",
+            "sourceText": "“Now, indeed, I seemed in a worse case than before. Hitherto, except during my night’s anguish at the loss of the Time Machine, I had felt a sustaining hope of ultimate escape, but that hope was staggered by these new discoveries. Hitherto I had merely thought myself impeded by the childish simplicity of the little people, and by some unknown forces which I had only to understand to overcome; but there was an altogether new element in the sickening quality of the Morlocks—a something inhuman and malign. Instinctively I loathed them. Before, I had felt as a man might feel who had fallen into a pit: my concern was with the pit and how to get out of it. Now I felt like a beast in a trap, whose enemy would come upon him soon.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-10::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“Still, however helpless the little people in the presence of their mysterious Fear, I was differently constituted. I came out of this age of ours, this ripe prime of the human race, when Fear does not paralyse and mystery has lost its terrors. I at least would defend myself. Without further delay I determined to make myself arms and a fastness where I might sleep. With that refuge as a base, I could face this strange world with some of that confidence I had lost in realising to what creatures night by night I lay exposed. I felt I could never sleep again until my bed was secure from them. I shuddered with horror to think how they must already have examined me.</p>",
+            "sourceText": "“Still, however helpless the little people in the presence of their mysterious Fear, I was differently constituted. I came out of this age of ours, this ripe prime of the human race, when Fear does not paralyse and mystery has lost its terrors. I at least would defend myself. Without further delay I determined to make myself arms and a fastness where I might sleep. With that refuge as a base, I could face this strange world with some of that confidence I had lost in realising to what creatures night by night I lay exposed. I felt I could never sleep again until my bed was secure from them. I shuddered with horror to think how they must already have examined me.",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-10::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“Weena had been hugely delighted when I began to carry her, but after a while she desired me to let her down, and ran along by the side of me, occasionally darting off on either hand to pick flowers to stick in my pockets. My pockets had always puzzled Weena, but at the last she had concluded that they were an eccentric kind of vases for floral decoration. At least she utilised them for that purpose. And that reminds me! In changing my jacket I found…”</p>",
+            "sourceText": "“Weena had been hugely delighted when I began to carry her, but after a while she desired me to let her down, and ran along by the side of me, occasionally darting off on either hand to pick flowers to stick in my pockets. My pockets had always puzzled Weena, but at the last she had concluded that they were an eccentric kind of vases for floral decoration. At least she utilised them for that purpose. And that reminds me! In changing my jacket I found…”",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "ch-10::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>_The Time Traveller paused, put his hand into his pocket, and silently placed two withered flowers, not unlike very large white mallows, upon the little table. Then he resumed his narrative._</p>",
+            "sourceText": "_The Time Traveller paused, put his hand into his pocket, and silently placed two withered flowers, not unlike very large white mallows, upon the little table. Then he resumed his narrative._",
+            "translatable": true,
+            "order": 3
+          },
+          {
+            "blockId": "ch-10::4",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“So we went on in the quiet, and the twilight deepened into night. The clear blue of the distance faded, and one star after another came out. The ground grew dim and the trees black. Weena’s fears and her fatigue grew upon her. I took her in my arms and talked to her and caressed her. Then, as the darkness grew deeper, she put her arms round my neck, and, closing her eyes, tightly pressed her face against my shoulder. So we went down a long slope into a valley, and there in the dimness I almost walked into a little river. This I waded, and went up the opposite side of the valley, past a number of sleeping houses, and by a statue—a Faun, or some such figure, _minus_ the head. Here too were acacias. So far I had seen nothing of the Morlocks, but it was yet early in the night, and the darker hours before the old moon rose were still to come.</p>",
+            "sourceText": "“So we went on in the quiet, and the twilight deepened into night. The clear blue of the distance faded, and one star after another came out. The ground grew dim and the trees black. Weena’s fears and her fatigue grew upon her. I took her in my arms and talked to her and caressed her. Then, as the darkness grew deeper, she put her arms round my neck, and, closing her eyes, tightly pressed her face against my shoulder. So we went down a long slope into a valley, and there in the dimness I almost walked into a little river. This I waded, and went up the opposite side of the valley, past a number of sleeping houses, and by a statue—a Faun, or some such figure, _minus_ the head. Here too were acacias. So far I had seen nothing of the Morlocks, but it was yet early in the night, and the darker hours before the old moon rose were still to come.",
+            "translatable": true,
+            "order": 4
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-11",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-11",
+        "href": "ch-11.xhtml",
+        "title": "XI. The Palace of Green Porcelain",
+        "order": 10,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-11::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“I found the Palace of Green Porcelain, when we approached it about noon, deserted and falling into ruin. Only ragged vestiges of glass remained in its windows, and great sheets of the green facing had fallen away from the corroded metallic framework. It lay very high upon a turfy down, and looking north-eastward before I entered it, I was surprised to see a large estuary, or even creek, where I judged Wandsworth and Battersea must once have been. I thought then—though I never followed up the thought—of what might have happened, or might be happening, to the living things in the sea.</p>",
+            "sourceText": "“I found the Palace of Green Porcelain, when we approached it about noon, deserted and falling into ruin. Only ragged vestiges of glass remained in its windows, and great sheets of the green facing had fallen away from the corroded metallic framework. It lay very high upon a turfy down, and looking north-eastward before I entered it, I was surprised to see a large estuary, or even creek, where I judged Wandsworth and Battersea must once have been. I thought then—though I never followed up the thought—of what might have happened, or might be happening, to the living things in the sea.",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-11::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“The material of the Palace proved on examination to be indeed porcelain, and along the face of it I saw an inscription in some unknown character. I thought, rather foolishly, that Weena might help me to interpret this, but I only learnt that the bare idea of writing had never entered her head. She always seemed to me, I fancy, more human than she was, perhaps because her affection was so human.</p>",
+            "sourceText": "“The material of the Palace proved on examination to be indeed porcelain, and along the face of it I saw an inscription in some unknown character. I thought, rather foolishly, that Weena might help me to interpret this, but I only learnt that the bare idea of writing had never entered her head. She always seemed to me, I fancy, more human than she was, perhaps because her affection was so human.",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "tm::ch-12",
+        "bookId": "time_machine_wells",
+        "chapterId": "ch-12",
+        "href": "ch-12.xhtml",
+        "title": "XII. In the Darkness",
+        "order": 11,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-12::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>“I don’t know if you have ever thought what a rare thing flame must be in the absence of man and in a temperate climate. The sun’s heat is rarely strong enough to burn, even when it is focused by dewdrops, as is sometimes the case in more tropical districts. Lightning may blast and blacken, but it rarely gives rise to widespread fire. Decaying vegetation may occasionally smoulder with the heat of its fermentation, but this rarely results in flame. In this decadence, too, the art of fire-making had been forgotten on the earth. The red tongues that went licking up my heap of wood were an altogether new and strange thing to Weena.</p>",
+            "sourceText": "“I don’t know if you have ever thought what a rare thing flame must be in the absence of man and in a temperate climate. The sun’s heat is rarely strong enough to burn, even when it is focused by dewdrops, as is sometimes the case in more tropical districts. Lightning may blast and blacken, but it rarely gives rise to widespread fire. Decaying vegetation may occasionally smoulder with the heat of its fermentation, but this rarely results in flame. In this decadence, too, the art of fire-making had been forgotten on the earth. The red tongues that went licking up my heap of wood were an altogether new and strange thing to Weena.",
+            "translatable": true,
+            "order": 0
+          }
+        ]
       }
     ]
   },
   {
-    "id": "jp_school_banter",
-    "title": "放課後の図書準備室",
-    "author": "佐伯 悠",
+    "id": "botchan_soseki",
+    "title": "坊っちゃん",
+    "author": "夏目 漱石",
     "lang": "ja",
-    "genre": "modern-japanese-light-novel",
-    "blocks": [
+    "genre": "japanese-literary-dialogue",
+    "source": "Aozora Bunko #752 (Public Domain, 1906)",
+    "evalChapterId": "ch-5",
+    "toc": [
       {
-        "blockId": "jp::0",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>２‐Ｅの教室を出て廊下を曲がると、夕焼けで赤く染まった窓際に、小鳥遊が缶コーヒーを持ったまま立っていた。</p>",
-        "sourceText": "２‐Ｅの教室を出て廊下を曲がると、夕焼けで赤く染まった窓際に、小鳥遊が缶コーヒーを持ったまま立っていた。",
-        "translatable": true,
+        "id": "ch-1-toc",
+        "label": "第一章",
+        "chapterId": "ch-1",
         "order": 0
       },
       {
-        "blockId": "jp::1",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>「遅いよ、高瀬。部室の鍵、職員室に返し忘れてたんでしょ」</p>",
-        "sourceText": "「遅いよ、高瀬。部室の鍵、職員室に返し忘れてたんでしょ」",
-        "translatable": true,
+        "id": "ch-2-toc",
+        "label": "第二章",
+        "chapterId": "ch-2",
         "order": 1
       },
       {
-        "blockId": "jp::2",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>「いや、忘れてたわけじゃなくて……ちょっと、担任に捕まったというか」</p>",
-        "sourceText": "「いや、忘れてたわけじゃなくて……ちょっと、担任に捕まったというか」",
-        "translatable": true,
+        "id": "ch-3-toc",
+        "label": "第三章",
+        "chapterId": "ch-3",
         "order": 2
       },
       {
-        "blockId": "jp::3",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>「ふーん。まあいいけど。あ、そういえば来週の文化祭、うちの班、展示パネルがまだ半分しかできてないらしいよ」</p>",
-        "sourceText": "「ふーん。まあいいけど。あ、そういえば来週の文化祭、うちの班、展示パネルがまだ半分しかできてないらしいよ」",
-        "translatable": true,
+        "id": "ch-4-toc",
+        "label": "第四章",
+        "chapterId": "ch-4",
         "order": 3
       },
       {
-        "blockId": "jp::4",
-        "kind": "p",
-        "tagName": "p",
-        "sourceHtml": "<p>彼女はプルタブを軽く鳴らして笑った。どこか他人事みたいな言い方だったが、机の端に置かれたカッターナイフと青い定規を見る限り、さっきまで一人で作業していたのは明らかだった。</p>",
-        "sourceText": "彼女はプルタブを軽く鳴らして笑った。どこか他人事みたいな言い方だったが、机の端に置かれたカッターナイフと青い定規を見る限り、さっきまで一人で作業していたのは明らかだった。",
-        "translatable": true,
+        "id": "ch-5-toc",
+        "label": "第五章",
+        "chapterId": "ch-5",
         "order": 4
+      },
+      {
+        "id": "ch-6-toc",
+        "label": "第六章",
+        "chapterId": "ch-6",
+        "order": 5
+      },
+      {
+        "id": "ch-7-toc",
+        "label": "第七章",
+        "chapterId": "ch-7",
+        "order": 6
+      },
+      {
+        "id": "ch-8-toc",
+        "label": "第八章",
+        "chapterId": "ch-8",
+        "order": 7
+      },
+      {
+        "id": "ch-9-toc",
+        "label": "第九章",
+        "chapterId": "ch-9",
+        "order": 8
+      },
+      {
+        "id": "ch-10-toc",
+        "label": "第十章",
+        "chapterId": "ch-10",
+        "order": 9
+      },
+      {
+        "id": "ch-11-toc",
+        "label": "第十一章",
+        "chapterId": "ch-11",
+        "order": 10
+      }
+    ],
+    "chapters": [
+      {
+        "id": "botchan::ch-1",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-1",
+        "href": "ch-1.xhtml",
+        "title": "第一章",
+        "order": 0,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-1::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>親譲りの無鉄砲で小供の時から損ばかりしている。小学校に居る時分学校の二階から飛び降りて一週間ほど腰を抜かした事がある。なぜそんな無闇をしたと聞く人があるかも知れぬ。別段深い理由でもない。新築の二階から首を出していたら、同級生の一人が冗談に、いくら威張っても、そこから飛び降りる事は出来まい。弱虫やーい。と囃したからである。小使に負ぶさって帰って来た時、おやじが大きな眼をして二階ぐらいから飛び降りて腰を抜かす奴があるかと云ったから、この次は抜かさずに飛んで見せますと答えた。</p>",
+            "sourceText": "親譲りの無鉄砲で小供の時から損ばかりしている。小学校に居る時分学校の二階から飛び降りて一週間ほど腰を抜かした事がある。なぜそんな無闇をしたと聞く人があるかも知れぬ。別段深い理由でもない。新築の二階から首を出していたら、同級生の一人が冗談に、いくら威張っても、そこから飛び降りる事は出来まい。弱虫やーい。と囃したからである。小使に負ぶさって帰って来た時、おやじが大きな眼をして二階ぐらいから飛び降りて腰を抜かす奴があるかと云ったから、この次は抜かさずに飛んで見せますと答えた。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-1::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>親類のものから西洋製のナイフを貰って奇麗な刃を日に翳して、友達に見せていたら、一人が光る事は光るが切れそうもないと云った。切れぬ事があるか、何でも切ってみせると受け合った。そんなら君の指を切ってみろと注文したから、何だ指ぐらいこの通りだと右の手の親指の甲をはすに切り込んだ。幸ナイフが小さいのと、親指の骨が堅かったので、今だに親指は手に付いている。しかし創痕は死ぬまで消えぬ。</p>",
+            "sourceText": "親類のものから西洋製のナイフを貰って奇麗な刃を日に翳して、友達に見せていたら、一人が光る事は光るが切れそうもないと云った。切れぬ事があるか、何でも切ってみせると受け合った。そんなら君の指を切ってみろと注文したから、何だ指ぐらいこの通りだと右の手の親指の甲をはすに切り込んだ。幸ナイフが小さいのと、親指の骨が堅かったので、今だに親指は手に付いている。しかし創痕は死ぬまで消えぬ。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-1::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>この外いたずらは大分やった。大工の兼公と肴屋の角をつれて、茂作の人参畠をあらした事がある。人参の芽が出揃わぬ処へ藁が一面に敷いてあったから、その上で三人が半日相撲をとりつづけに取ったら、人参がみんな踏みつぶされてしまった。古川の持っている田圃の井戸を埋めて尻を持ち込まれた事もある。太い孟宗の節を抜いて、深く埋めた中から水が湧き出て、そこいらの稲にみずがかかる仕掛であった。その時分はどんな仕掛か知らぬから、石や棒ちぎれをぎゅうぎゅう井戸の中へ挿し込んで、水が出なくなったのを見届けて、うちへ帰って飯を食っていたら、古川が真赤になって怒鳴り込んで来た。たしか罰金を出して済んだようである。</p>",
+            "sourceText": "この外いたずらは大分やった。大工の兼公と肴屋の角をつれて、茂作の人参畠をあらした事がある。人参の芽が出揃わぬ処へ藁が一面に敷いてあったから、その上で三人が半日相撲をとりつづけに取ったら、人参がみんな踏みつぶされてしまった。古川の持っている田圃の井戸を埋めて尻を持ち込まれた事もある。太い孟宗の節を抜いて、深く埋めた中から水が湧き出て、そこいらの稲にみずがかかる仕掛であった。その時分はどんな仕掛か知らぬから、石や棒ちぎれをぎゅうぎゅう井戸の中へ挿し込んで、水が出なくなったのを見届けて、うちへ帰って飯を食っていたら、古川が真赤になって怒鳴り込んで来た。たしか罰金を出して済んだようである。",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-2",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-2",
+        "href": "ch-2.xhtml",
+        "title": "第二章",
+        "order": 1,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-2::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>停車場はすぐ知れた。切符も訳なく買った。乗り込んでみるとマッチ箱のような汽車だ。ごろごろと五分ばかり動いたと思ったら、もう降りなければならない。道理で切符が安いと思った。たった三銭である。それから車を傭って、中学校へ来たら、もう放課後で誰も居ない。宿直はちょっと用達に出たと小使が教えた。随分気楽な宿直がいるものだ。校長でも尋ねようかと思ったが、草臥れたから、車に乗って宿屋へ連れて行けと車夫に云い付けた。車夫は威勢よく山城屋と云ううちへ横付けにした。山城屋とは質屋の勘太郎の屋号と同じだからちょっと面白く思った。</p>",
+            "sourceText": "停車場はすぐ知れた。切符も訳なく買った。乗り込んでみるとマッチ箱のような汽車だ。ごろごろと五分ばかり動いたと思ったら、もう降りなければならない。道理で切符が安いと思った。たった三銭である。それから車を傭って、中学校へ来たら、もう放課後で誰も居ない。宿直はちょっと用達に出たと小使が教えた。随分気楽な宿直がいるものだ。校長でも尋ねようかと思ったが、草臥れたから、車に乗って宿屋へ連れて行けと車夫に云い付けた。車夫は威勢よく山城屋と云ううちへ横付けにした。山城屋とは質屋の勘太郎の屋号と同じだからちょっと面白く思った。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-2::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>道中をしたら茶代をやるものだと聞いていた。茶代をやらないと粗末に取り扱われると聞いていた。こんな、狭くて暗い部屋へ押し込めるのも茶代をやらないせいだろう。見すぼらしい服装をして、ズックの革鞄と毛繻子の蝙蝠傘を提げてるからだろう。田舎者の癖に人を見括ったな。一番茶代をやって驚かしてやろう。おれはこれでも学資のあまりを三十円ほど懐に入れて東京を出て来たのだ。汽車と汽船の切符代と雑費を差し引いて、まだ十四円ほどある。みんなやったってこれからは月給を貰うんだから構わない。田舎者はしみったれだから五円もやれば驚ろいて眼を廻すに極っている。どうするか見ろと済して顔を洗って、部屋へ帰って待ってると、夕べの下女が膳を持って来た。盆を持って給仕をしながら、やににやにや笑ってる。失敬な奴だ。顔のなかをお祭りでも通りゃしまいし。これでもこの下女の面よりよっぽど上等だ。飯を済ましてからにしようと思っていたが、癪に障ったから、中途で五円札を一枚出して、あとでこれを帳場へ持って行けと云ったら、下女は変な顔をしていた。それから飯を済ましてすぐ学校へ出懸けた。靴は磨いてなかった。</p>",
+            "sourceText": "道中をしたら茶代をやるものだと聞いていた。茶代をやらないと粗末に取り扱われると聞いていた。こんな、狭くて暗い部屋へ押し込めるのも茶代をやらないせいだろう。見すぼらしい服装をして、ズックの革鞄と毛繻子の蝙蝠傘を提げてるからだろう。田舎者の癖に人を見括ったな。一番茶代をやって驚かしてやろう。おれはこれでも学資のあまりを三十円ほど懐に入れて東京を出て来たのだ。汽車と汽船の切符代と雑費を差し引いて、まだ十四円ほどある。みんなやったってこれからは月給を貰うんだから構わない。田舎者はしみったれだから五円もやれば驚ろいて眼を廻すに極っている。どうするか見ろと済して顔を洗って、部屋へ帰って待ってると、夕べの下女が膳を持って来た。盆を持って給仕をしながら、やににやにや笑ってる。失敬な奴だ。顔のなかをお祭りでも通りゃしまいし。これでもこの下女の面よりよっぽど上等だ。飯を済ましてからにしようと思っていたが、癪に障ったから、中途で五円札を一枚出して、あとでこれを帳場へ持って行けと云ったら、下女は変な顔をしていた。それから飯を済ましてすぐ学校へ出懸けた。靴は磨いてなかった。",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-3",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-3",
+        "href": "ch-3.xhtml",
+        "title": "第三章",
+        "order": 2,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-3::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>いよいよ学校へ出た。初めて教場へはいって高い所へ乗った時は、何だか変だった。講釈をしながら、おれでも先生が勤まるのかと思った。生徒はやかましい。時々図抜けた大きな声で先生と云う。先生には応えた。今まで物理学校で毎日先生先生と呼びつけていたが、先生と呼ぶのと、呼ばれるのは雲泥の差だ。何だか足の裏がむずむずする。おれは卑怯な人間ではない。臆病な男でもないが、惜しい事に胆力が欠けている。先生と大きな声をされると、腹の減った時に丸の内で午砲を聞いたような気がする。最初の一時間は何だかいい加減にやってしまった。しかし別段困った質問も掛けられずに済んだ。控所へ帰って来たら、山嵐がどうだいと聞いた。うんと単簡に返事をしたら山嵐は安心したらしかった。</p>",
+            "sourceText": "いよいよ学校へ出た。初めて教場へはいって高い所へ乗った時は、何だか変だった。講釈をしながら、おれでも先生が勤まるのかと思った。生徒はやかましい。時々図抜けた大きな声で先生と云う。先生には応えた。今まで物理学校で毎日先生先生と呼びつけていたが、先生と呼ぶのと、呼ばれるのは雲泥の差だ。何だか足の裏がむずむずする。おれは卑怯な人間ではない。臆病な男でもないが、惜しい事に胆力が欠けている。先生と大きな声をされると、腹の減った時に丸の内で午砲を聞いたような気がする。最初の一時間は何だかいい加減にやってしまった。しかし別段困った質問も掛けられずに済んだ。控所へ帰って来たら、山嵐がどうだいと聞いた。うんと単簡に返事をしたら山嵐は安心したらしかった。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-3::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>三時間目も、四時間目も昼過ぎの一時間も大同小異であった。最初の日に出た級は、いずれも少々ずつ失敗した。教師ははたで見るほど楽じゃないと思った。授業はひと通り済んだが、まだ帰れない、三時までぽつ然として待ってなくてはならん。三時になると、受持級の生徒が自分の教室を掃除して報知にくるから検分をするんだそうだ。それから、出席簿を一応調べてようやくお暇が出る。いくら月給で買われた身体だって、あいた時間まで学校へ縛りつけて机と睨めっくらをさせるなんて法があるものか。しかしほかの連中はみんな大人しくご規則通りやってるから新参のおればかり、だだを捏ねるのもよろしくないと思って我慢していた。帰りがけに、君何でもかんでも三時過まで学校にいさせるのは愚だぜと山嵐に訴えたら、山嵐はそうさアハハハと笑ったが、あとから真面目になって、君あまり学校の不平を云うと、いかんぜ。云うなら僕だけに話せ、随分妙な人も居るからなと忠告がましい事を云った。四つ角で分れたから詳しい事は聞くひまがなかった。</p>",
+            "sourceText": "三時間目も、四時間目も昼過ぎの一時間も大同小異であった。最初の日に出た級は、いずれも少々ずつ失敗した。教師ははたで見るほど楽じゃないと思った。授業はひと通り済んだが、まだ帰れない、三時までぽつ然として待ってなくてはならん。三時になると、受持級の生徒が自分の教室を掃除して報知にくるから検分をするんだそうだ。それから、出席簿を一応調べてようやくお暇が出る。いくら月給で買われた身体だって、あいた時間まで学校へ縛りつけて机と睨めっくらをさせるなんて法があるものか。しかしほかの連中はみんな大人しくご規則通りやってるから新参のおればかり、だだを捏ねるのもよろしくないと思って我慢していた。帰りがけに、君何でもかんでも三時過まで学校にいさせるのは愚だぜと山嵐に訴えたら、山嵐はそうさアハハハと笑ったが、あとから真面目になって、君あまり学校の不平を云うと、いかんぜ。云うなら僕だけに話せ、随分妙な人も居るからなと忠告がましい事を云った。四つ角で分れたから詳しい事は聞くひまがなかった。",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-4",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-4",
+        "href": "ch-4.xhtml",
+        "title": "第四章",
+        "order": 3,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-4::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>教師も生徒も帰ってしまったあとで、一人ぽかんとしているのは随分間が抜けたものだ。宿直部屋は教場の裏手にある寄宿舎の西はずれの一室だ。ちょっとはいってみたが、西日をまともに受けて、苦しくって居たたまれない。田舎だけあって秋がきても、気長に暑いもんだ。生徒の賄を取りよせて晩飯を済ましたが、まずいには恐れ入った。よくあんなものを食って、あれだけに暴れられたもんだ。それで晩飯を急いで四時半に片付けてしまうんだから豪傑に違いない。飯は食ったが、まだ日が暮れないから寝る訳に行かない。ちょっと温泉に行きたくなった。宿直をして、外へ出るのはいい事だか、悪るい事だかしらないが、こうつくねんとして重禁錮同様な憂目に逢うのは我慢の出来るもんじゃない。始めて学校へ来た時当直の人はと聞いたら、ちょっと用達に出たと小使が答えたのを妙だと思ったが、自分に番が廻ってみると思い当る。出る方が正しいのだ。おれは小使にちょっと出てくると云ったら、何かご用ですかと聞くから、用じゃない、温泉へはいるんだと答えて、さっさと出掛けた。赤手拭は宿へ忘れて来たのが残念だが今日は先方で借りるとしよう。</p>",
+            "sourceText": "教師も生徒も帰ってしまったあとで、一人ぽかんとしているのは随分間が抜けたものだ。宿直部屋は教場の裏手にある寄宿舎の西はずれの一室だ。ちょっとはいってみたが、西日をまともに受けて、苦しくって居たたまれない。田舎だけあって秋がきても、気長に暑いもんだ。生徒の賄を取りよせて晩飯を済ましたが、まずいには恐れ入った。よくあんなものを食って、あれだけに暴れられたもんだ。それで晩飯を急いで四時半に片付けてしまうんだから豪傑に違いない。飯は食ったが、まだ日が暮れないから寝る訳に行かない。ちょっと温泉に行きたくなった。宿直をして、外へ出るのはいい事だか、悪るい事だかしらないが、こうつくねんとして重禁錮同様な憂目に逢うのは我慢の出来るもんじゃない。始めて学校へ来た時当直の人はと聞いたら、ちょっと用達に出たと小使が答えたのを妙だと思ったが、自分に番が廻ってみると思い当る。出る方が正しいのだ。おれは小使にちょっと出てくると云ったら、何かご用ですかと聞くから、用じゃない、温泉へはいるんだと答えて、さっさと出掛けた。赤手拭は宿へ忘れて来たのが残念だが今日は先方で借りるとしよう。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-4::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれは早速寄宿生を三人ばかり総代に呼び出した。すると六人出て来た。六人だろうが十人だろうが構うものか。寝巻のまま腕まくりをして談判を始めた。</p>",
+            "sourceText": "おれは早速寄宿生を三人ばかり総代に呼び出した。すると六人出て来た。六人だろうが十人だろうが構うものか。寝巻のまま腕まくりをして談判を始めた。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-4::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「なんでバッタなんか、おれの床の中へ入れた」</p>",
+            "sourceText": "「なんでバッタなんか、おれの床の中へ入れた」",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "ch-4::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「バッタた何ぞな」と真先の一人がいった。やに落ち付いていやがる。この学校じゃ校長ばかりじゃない、生徒まで曲りくねった言葉を使うんだろう。</p>",
+            "sourceText": "「バッタた何ぞな」と真先の一人がいった。やに落ち付いていやがる。この学校じゃ校長ばかりじゃない、生徒まで曲りくねった言葉を使うんだろう。",
+            "translatable": true,
+            "order": 3
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-5",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-5",
+        "href": "ch-5.xhtml",
+        "title": "第五章",
+        "order": 4,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-5::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>君釣りに行きませんかと赤シャツがおれに聞いた。赤シャツは気味の悪るいように優しい声を出す男である。まるで男だか女だか分りゃしない。男なら男らしい声を出すもんだ。ことに大学卒業生じゃないか。物理学校でさえおれくらいな声が出るのに、文学士がこれじゃ見っともない。</p>",
+            "sourceText": "君釣りに行きませんかと赤シャツがおれに聞いた。赤シャツは気味の悪るいように優しい声を出す男である。まるで男だか女だか分りゃしない。男なら男らしい声を出すもんだ。ことに大学卒業生じゃないか。物理学校でさえおれくらいな声が出るのに、文学士がこれじゃ見っともない。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-5::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>しばらくすると、何だかぴくぴくと糸にあたるものがある。おれは考えた。こいつは魚に相違ない。生きてるものでなくっちゃ、こうぴくつく訳がない。しめた、釣れたとぐいぐい手繰り寄せた。おや釣れましたかね、後世恐るべしだと野だがひやかすうち、糸はもう大概手繰り込んでただ五尺ばかりほどしか、水に浸いておらん。船縁から覗いてみたら、金魚のような縞のある魚が糸にくっついて、右左へ漾いながら、手に応じて浮き上がってくる。面白い。水際から上げるとき、ぽちゃりと跳ねたから、おれの顔は潮水だらけになった。ようやくつらまえて、針をとろうとするがなかなか取れない。捕まえた手はぬるぬるする。大いに気味がわるい。面倒だから糸を振って胴の間へ擲きつけたら、すぐ死んでしまった。赤シャツと野だは驚ろいて見ている。おれは海の中で手をざぶざぶと洗って、鼻の先へあてがってみた。まだ腥臭い。もう懲り懲りだ。何が釣れたって魚は握りたくない。魚も握られたくなかろう。そうそう糸を捲いてしまった。</p>",
+            "sourceText": "しばらくすると、何だかぴくぴくと糸にあたるものがある。おれは考えた。こいつは魚に相違ない。生きてるものでなくっちゃ、こうぴくつく訳がない。しめた、釣れたとぐいぐい手繰り寄せた。おや釣れましたかね、後世恐るべしだと野だがひやかすうち、糸はもう大概手繰り込んでただ五尺ばかりほどしか、水に浸いておらん。船縁から覗いてみたら、金魚のような縞のある魚が糸にくっついて、右左へ漾いながら、手に応じて浮き上がってくる。面白い。水際から上げるとき、ぽちゃりと跳ねたから、おれの顔は潮水だらけになった。ようやくつらまえて、針をとろうとするがなかなか取れない。捕まえた手はぬるぬるする。大いに気味がわるい。面倒だから糸を振って胴の間へ擲きつけたら、すぐ死んでしまった。赤シャツと野だは驚ろいて見ている。おれは海の中で手をざぶざぶと洗って、鼻の先へあてがってみた。まだ腥臭い。もう懲り懲りだ。何が釣れたって魚は握りたくない。魚も握られたくなかろう。そうそう糸を捲いてしまった。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-5::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>一番槍はお手柄だがゴルキじゃ、と野だがまた生意気を云うと、ゴルキと云うと露西亜の文学者みたような名だねと赤シャツが洒落た。そうですね、まるで露西亜の文学者ですねと野だはすぐ賛成しやがる。ゴルキが露西亜の文学者で、丸木が芝の写真師で、米のなる木が命の親だろう。一体この赤シャツはわるい癖だ。誰を捕まえても片仮名の唐人の名を並べたがる。人にはそれぞれ専門があったものだ。おれのような数学の教師にゴルキだか車力だか見当がつくものか、少しは遠慮するがいい。云うならフランクリンの自伝だとかプッシング、ツー、ゼ、フロントだとか、おれでも知ってる名を使うがいい。赤シャツは時々帝国文学とかいう真赤な雑誌を学校へ持って来て難有そうに読んでいる。山嵐に聞いてみたら、赤シャツの片仮名はみんなあの雑誌から出るんだそうだ。帝国文学も罪な雑誌だ。</p>",
+            "sourceText": "一番槍はお手柄だがゴルキじゃ、と野だがまた生意気を云うと、ゴルキと云うと露西亜の文学者みたような名だねと赤シャツが洒落た。そうですね、まるで露西亜の文学者ですねと野だはすぐ賛成しやがる。ゴルキが露西亜の文学者で、丸木が芝の写真師で、米のなる木が命の親だろう。一体この赤シャツはわるい癖だ。誰を捕まえても片仮名の唐人の名を並べたがる。人にはそれぞれ専門があったものだ。おれのような数学の教師にゴルキだか車力だか見当がつくものか、少しは遠慮するがいい。云うならフランクリンの自伝だとかプッシング、ツー、ゼ、フロントだとか、おれでも知ってる名を使うがいい。赤シャツは時々帝国文学とかいう真赤な雑誌を学校へ持って来て難有そうに読んでいる。山嵐に聞いてみたら、赤シャツの片仮名はみんなあの雑誌から出るんだそうだ。帝国文学も罪な雑誌だ。",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "ch-5::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>それから赤シャツと野だは一生懸命に釣っていたが、約一時間ばかりのうちに二人で十五六上げた。可笑しい事に釣れるのも、釣れるのも、みんなゴルキばかりだ。鯛なんて薬にしたくってもありゃしない。今日は露西亜文学の大当りだと赤シャツが野だに話している。あなたの手腕でゴルキなんですから、私なんぞがゴルキなのは仕方がありません。当り前ですなと野だが答えている。船頭に聞くとこの小魚は骨が多くって、まずくって、とても食えないんだそうだ。ただ肥料には出来るそうだ。赤シャツと野だは一生懸命に肥料を釣っているんだ。気の毒の至りだ。おれは一匹で懲りたから、胴の間へ仰向けになって、さっきから大空を眺めていた。釣をするよりこの方がよっぽど洒落ている。</p>",
+            "sourceText": "それから赤シャツと野だは一生懸命に釣っていたが、約一時間ばかりのうちに二人で十五六上げた。可笑しい事に釣れるのも、釣れるのも、みんなゴルキばかりだ。鯛なんて薬にしたくってもありゃしない。今日は露西亜文学の大当りだと赤シャツが野だに話している。あなたの手腕でゴルキなんですから、私なんぞがゴルキなのは仕方がありません。当り前ですなと野だが答えている。船頭に聞くとこの小魚は骨が多くって、まずくって、とても食えないんだそうだ。ただ肥料には出来るそうだ。赤シャツと野だは一生懸命に肥料を釣っているんだ。気の毒の至りだ。おれは一匹で懲りたから、胴の間へ仰向けになって、さっきから大空を眺めていた。釣をするよりこの方がよっぽど洒落ている。",
+            "translatable": true,
+            "order": 3
+          },
+          {
+            "blockId": "ch-5::4",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>すると二人は小声で何か話し始めた。おれにはよく聞えない、また聞きたくもない。おれは空を見ながら清の事を考えている。金があって、清をつれて、こんな奇麗な所へ遊びに来たらさぞ愉快だろう。いくら景色がよくっても野だなどといっしょじゃつまらない。清は皺苦茶だらけの婆さんだが、どんな所へ連れて出たって恥ずかしい心持ちはしない。野だのようなのは、馬車に乗ろうが、船に乗ろうが、凌雲閣へのろうが、到底寄り付けたものじゃない。おれが教頭で、赤シャツがおれだったら、やっぱりおれにへけつけお世辞を使って赤シャツを冷かすに違いない。江戸っ子は軽薄だと云うがなるほどこんなものが田舎巡りをして、私は江戸っ子でげすと繰り返していたら、軽薄は江戸っ子で、江戸っ子は軽薄の事だと田舎者が思うに極まってる。こんな事を考えていると、何だか二人がくすくす笑い出した。笑い声の間に何か云うが途切れ途切れでとんと要領を得ない。</p>",
+            "sourceText": "すると二人は小声で何か話し始めた。おれにはよく聞えない、また聞きたくもない。おれは空を見ながら清の事を考えている。金があって、清をつれて、こんな奇麗な所へ遊びに来たらさぞ愉快だろう。いくら景色がよくっても野だなどといっしょじゃつまらない。清は皺苦茶だらけの婆さんだが、どんな所へ連れて出たって恥ずかしい心持ちはしない。野だのようなのは、馬車に乗ろうが、船に乗ろうが、凌雲閣へのろうが、到底寄り付けたものじゃない。おれが教頭で、赤シャツがおれだったら、やっぱりおれにへけつけお世辞を使って赤シャツを冷かすに違いない。江戸っ子は軽薄だと云うがなるほどこんなものが田舎巡りをして、私は江戸っ子でげすと繰り返していたら、軽薄は江戸っ子で、江戸っ子は軽薄の事だと田舎者が思うに極まってる。こんな事を考えていると、何だか二人がくすくす笑い出した。笑い声の間に何か云うが途切れ途切れでとんと要領を得ない。",
+            "translatable": true,
+            "order": 4
+          },
+          {
+            "blockId": "ch-5::5",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「え？　どうだか……」「……全くです……知らないんですから……罪ですね」「まさか……」「バッタを……本当ですよ」</p>",
+            "sourceText": "「え？　どうだか……」「……全くです……知らないんですから……罪ですね」「まさか……」「バッタを……本当ですよ」",
+            "translatable": true,
+            "order": 5
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-6",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-6",
+        "href": "ch-6.xhtml",
+        "title": "第六章",
+        "order": 5,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-6::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれはこれでも山嵐に一銭五厘奮発させて、百万両より尊とい返礼をした気でいる。山嵐は難有いと思ってしかるべきだ。それに裏へ廻って卑劣な振舞をするとは怪しからん野郎だ。あした行って一銭五厘返してしまえば借りも貸しもない。そうしておいて喧嘩をしてやろう。</p>",
+            "sourceText": "おれはこれでも山嵐に一銭五厘奮発させて、百万両より尊とい返礼をした気でいる。山嵐は難有いと思ってしかるべきだ。それに裏へ廻って卑劣な振舞をするとは怪しからん野郎だ。あした行って一銭五厘返してしまえば借りも貸しもない。そうしておいて喧嘩をしてやろう。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-6::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれは教頭に向って、まだ誰にも話さないが、これから山嵐と談判するつもりだと云ったら、赤シャツは大いに狼狽して、君そんな無法な事をしちゃ困る。僕は堀田君の事について、別段君に何も明言した覚えはないんだから——君がもしここで乱暴を働いてくれると、僕は非常に迷惑する。君は学校に騒動を起すつもりで来たんじゃなかろうと妙に常識をはずれた質問をするから、当り前です、月給をもらったり、騒動を起したりしちゃ、学校の方でも困るでしょうと云った。すると赤シャツはそれじゃ昨日の事は君の参考だけにとめて、口外してくれるなと汗をかいて依頼に及ぶから、よろしい、僕も困るんだが、そんなにあなたが迷惑ならよしましょうと受け合った。君大丈夫かいと赤シャツは念を押した。どこまで女らしいんだか奥行がわからない。文学士なんて、みんなあんな連中ならつまらんものだ。辻褄の合わない、論理に欠けた注文をして恬然としている。しかもこのおれを疑ぐってる。憚りながら男だ。受け合った事を裏へ廻って反古にするようなさもしい了見はもってるもんか。</p>",
+            "sourceText": "おれは教頭に向って、まだ誰にも話さないが、これから山嵐と談判するつもりだと云ったら、赤シャツは大いに狼狽して、君そんな無法な事をしちゃ困る。僕は堀田君の事について、別段君に何も明言した覚えはないんだから——君がもしここで乱暴を働いてくれると、僕は非常に迷惑する。君は学校に騒動を起すつもりで来たんじゃなかろうと妙に常識をはずれた質問をするから、当り前です、月給をもらったり、騒動を起したりしちゃ、学校の方でも困るでしょうと云った。すると赤シャツはそれじゃ昨日の事は君の参考だけにとめて、口外してくれるなと汗をかいて依頼に及ぶから、よろしい、僕も困るんだが、そんなにあなたが迷惑ならよしましょうと受け合った。君大丈夫かいと赤シャツは念を押した。どこまで女らしいんだか奥行がわからない。文学士なんて、みんなあんな連中ならつまらんものだ。辻褄の合わない、論理に欠けた注文をして恬然としている。しかもこのおれを疑ぐってる。憚りながら男だ。受け合った事を裏へ廻って反古にするようなさもしい了見はもってるもんか。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-6::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>ところへ両隣りの机の所有主も出校したんで、赤シャツは早々自分の席へ帰って行った。赤シャツは歩るき方から気取ってる。部屋の中を往来するのでも、音を立てないように靴の底をそっと落す。音を立てないであるくのが自慢になるもんだとは、この時から始めて知った。泥棒の稽古じゃあるまいし、当り前にするがいい。やがて始業の喇叭がなった。山嵐はとうとう出て来ない。仕方がないから、一銭五厘を机の上へ置いて教場へ出掛けた。</p>",
+            "sourceText": "ところへ両隣りの机の所有主も出校したんで、赤シャツは早々自分の席へ帰って行った。赤シャツは歩るき方から気取ってる。部屋の中を往来するのでも、音を立てないように靴の底をそっと落す。音を立てないであるくのが自慢になるもんだとは、この時から始めて知った。泥棒の稽古じゃあるまいし、当り前にするがいい。やがて始業の喇叭がなった。山嵐はとうとう出て来ない。仕方がないから、一銭五厘を机の上へ置いて教場へ出掛けた。",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-7",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-7",
+        "href": "ch-7.xhtml",
+        "title": "第七章",
+        "order": 6,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-7::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれは即夜下宿を引き払った。宿へ帰って荷物をまとめていると、女房が何か不都合でもございましたか、お腹の立つ事があるなら、云っておくれたら改めますと云う。どうも驚ろく。世の中にはどうして、こんな要領を得ない者ばかり揃ってるんだろう。出てもらいたいんだか、居てもらいたいんだか分りゃしない。まるで気狂だ。こんな者を相手に喧嘩をしたって江戸っ子の名折れだから、車屋をつれて来てさっさと出てきた。</p>",
+            "sourceText": "おれは即夜下宿を引き払った。宿へ帰って荷物をまとめていると、女房が何か不都合でもございましたか、お腹の立つ事があるなら、云っておくれたら改めますと云う。どうも驚ろく。世の中にはどうして、こんな要領を得ない者ばかり揃ってるんだろう。出てもらいたいんだか、居てもらいたいんだか分りゃしない。まるで気狂だ。こんな者を相手に喧嘩をしたって江戸っ子の名折れだから、車屋をつれて来てさっさと出てきた。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-7::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>その夜から萩野の家の下宿人となった。驚いたのは、おれがいか銀の座敷を引き払うと、翌日から入れ違いに野だが平気な顔をして、おれの居た部屋を占領した事だ。さすがのおれもこれにはあきれた。世の中はいかさま師ばかりで、お互に乗せっこをしているのかも知れない。いやになった。</p>",
+            "sourceText": "その夜から萩野の家の下宿人となった。驚いたのは、おれがいか銀の座敷を引き払うと、翌日から入れ違いに野だが平気な顔をして、おれの居た部屋を占領した事だ。さすがのおれもこれにはあきれた。世の中はいかさま師ばかりで、お互に乗せっこをしているのかも知れない。いやになった。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-7::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>世間がこんなものなら、おれも負けない気で、世間並にしなくちゃ、遣りきれない訳になる。巾着切の上前をはねなければ三度のご膳が戴けないと、事が極まればこうして、生きてるのも考え物だ。と云ってぴんぴんした達者なからだで、首を縊っちゃ先祖へ済まない上に、外聞が悪い。考えると物理学校などへはいって、数学なんて役にも立たない芸を覚えるよりも、六百円を資本にして牛乳屋でも始めればよかった。そうすれば清もおれの傍を離れずに済むし、おれも遠くから婆さんの事を心配しずに暮される。いっしょに居るうちは、そうでもなかったが、こうして田舎へ来てみると清はやっぱり善人だ。あんな気立のいい女は日本中さがして歩いたってめったにはない。婆さん、おれの立つときに、少々風邪を引いていたが今頃はどうしてるか知らん。先だっての手紙を見たらさぞ喜んだろう。それにしても、もう返事がきそうなものだが——おれはこんな事ばかり考えて二三日暮していた。</p>",
+            "sourceText": "世間がこんなものなら、おれも負けない気で、世間並にしなくちゃ、遣りきれない訳になる。巾着切の上前をはねなければ三度のご膳が戴けないと、事が極まればこうして、生きてるのも考え物だ。と云ってぴんぴんした達者なからだで、首を縊っちゃ先祖へ済まない上に、外聞が悪い。考えると物理学校などへはいって、数学なんて役にも立たない芸を覚えるよりも、六百円を資本にして牛乳屋でも始めればよかった。そうすれば清もおれの傍を離れずに済むし、おれも遠くから婆さんの事を心配しずに暮される。いっしょに居るうちは、そうでもなかったが、こうして田舎へ来てみると清はやっぱり善人だ。あんな気立のいい女は日本中さがして歩いたってめったにはない。婆さん、おれの立つときに、少々風邪を引いていたが今頃はどうしてるか知らん。先だっての手紙を見たらさぞ喜んだろう。それにしても、もう返事がきそうなものだが——おれはこんな事ばかり考えて二三日暮していた。",
+            "translatable": true,
+            "order": 2
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-8",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-8",
+        "href": "ch-8.xhtml",
+        "title": "第八章",
+        "order": 7,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-8::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>それ以来山嵐はおれと口を利かない。机の上へ返した一銭五厘はいまだに机の上に乗っている。ほこりだらけになって乗っている。おれは無論手が出せない、山嵐は決して持って帰らない。この一銭五厘が二人の間の墻壁になって、おれは話そうと思っても話せない、山嵐は頑として黙ってる。おれと山嵐には一銭五厘が祟った。しまいには学校へ出て一銭五厘を見るのが苦になった。</p>",
+            "sourceText": "それ以来山嵐はおれと口を利かない。机の上へ返した一銭五厘はいまだに机の上に乗っている。ほこりだらけになって乗っている。おれは無論手が出せない、山嵐は決して持って帰らない。この一銭五厘が二人の間の墻壁になって、おれは話そうと思っても話せない、山嵐は頑として黙ってる。おれと山嵐には一銭五厘が祟った。しまいには学校へ出て一銭五厘を見るのが苦になった。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-8::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>山嵐とおれが絶交の姿となったに引き易えて、赤シャツとおれは依然として在来の関係を保って、交際をつづけている。野芹川で逢った翌日などは、学校へ出ると第一番におれの傍へ来て、君今度の下宿はいいですかのまたいっしょに露西亜文学を釣りに行こうじゃないかのといろいろな事を話しかけた。おれは少々憎らしかったから、昨夜は二返逢いましたねと云ったら、ええ停車場で——君はいつでもあの時分出掛けるのですか、遅いじゃないかと云う。野芹川の土手でもお目に懸りましたねと喰らわしてやったら、いいえ僕はあっちへは行かない、湯にはいって、すぐ帰ったと答えた。何もそんなに隠さないでもよかろう、現に逢ってるんだ。よく嘘をつく男だ。これで中学の教頭が勤まるなら、おれなんか大学総長がつとまる。おれはこの時からいよいよ赤シャツを信用しなくなった。信用しない赤シャツとは口をきいて、感心している山嵐とは話をしない。世の中は随分妙なものだ。</p>",
+            "sourceText": "山嵐とおれが絶交の姿となったに引き易えて、赤シャツとおれは依然として在来の関係を保って、交際をつづけている。野芹川で逢った翌日などは、学校へ出ると第一番におれの傍へ来て、君今度の下宿はいいですかのまたいっしょに露西亜文学を釣りに行こうじゃないかのといろいろな事を話しかけた。おれは少々憎らしかったから、昨夜は二返逢いましたねと云ったら、ええ停車場で——君はいつでもあの時分出掛けるのですか、遅いじゃないかと云う。野芹川の土手でもお目に懸りましたねと喰らわしてやったら、いいえ僕はあっちへは行かない、湯にはいって、すぐ帰ったと答えた。何もそんなに隠さないでもよかろう、現に逢ってるんだ。よく嘘をつく男だ。これで中学の教頭が勤まるなら、おれなんか大学総長がつとまる。おれはこの時からいよいよ赤シャツを信用しなくなった。信用しない赤シャツとは口をきいて、感心している山嵐とは話をしない。世の中は随分妙なものだ。",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-9",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-9",
+        "href": "ch-9.xhtml",
+        "title": "第九章",
+        "order": 8,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-9::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>うらなり君の送別会のあるという日の朝、学校へ出たら、山嵐が突然、君先だってはいか銀が来て、君が乱暴して困るから、どうか出るように話してくれと頼んだから、真面目に受けて、君に出てやれと話したのだが、あとから聞いてみると、あいつは悪るい奴で、よく偽筆へ贋落款などを押して売りつけるそうだから、全く君の事も出鱈目に違いない。君に懸物や骨董を売りつけて、商売にしようと思ってたところが、君が取り合わないで儲けがないものだから、あんな作りごとをこしらえて胡魔化したのだ。僕はあの人物を知らなかったので君に大変失敬した勘弁したまえと長々しい謝罪をした。</p>",
+            "sourceText": "うらなり君の送別会のあるという日の朝、学校へ出たら、山嵐が突然、君先だってはいか銀が来て、君が乱暴して困るから、どうか出るように話してくれと頼んだから、真面目に受けて、君に出てやれと話したのだが、あとから聞いてみると、あいつは悪るい奴で、よく偽筆へ贋落款などを押して売りつけるそうだから、全く君の事も出鱈目に違いない。君に懸物や骨董を売りつけて、商売にしようと思ってたところが、君が取り合わないで儲けがないものだから、あんな作りごとをこしらえて胡魔化したのだ。僕はあの人物を知らなかったので君に大変失敬した勘弁したまえと長々しい謝罪をした。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-9::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれは何とも云わずに、山嵐の机の上にあった、一銭五厘をとって、おれの蝦蟇口のなかへ入れた。山嵐は君それを引き込めるのかと不審そうに聞くから、うんおれは君に奢られるのが、いやだったから、是非返すつもりでいたが、その後だんだん考えてみると、やっぱり奢ってもらう方がいいようだから、引き込ますんだと説明した。山嵐は大きな声をしてアハハハと笑いながら、そんなら、なぜ早く取らなかったのだと聞いた。実は取ろう取ろうと思ってたが、何だか妙だからそのままにしておいた。近来は学校へ来て一銭五厘を見るのが苦になるくらいいやだったと云ったら、君はよっぽど負け惜しみの強い男だと云うから、君はよっぽど剛情張りだと答えてやった。それから二人の間にこんな問答が起った。</p>",
+            "sourceText": "おれは何とも云わずに、山嵐の机の上にあった、一銭五厘をとって、おれの蝦蟇口のなかへ入れた。山嵐は君それを引き込めるのかと不審そうに聞くから、うんおれは君に奢られるのが、いやだったから、是非返すつもりでいたが、その後だんだん考えてみると、やっぱり奢ってもらう方がいいようだから、引き込ますんだと説明した。山嵐は大きな声をしてアハハハと笑いながら、そんなら、なぜ早く取らなかったのだと聞いた。実は取ろう取ろうと思ってたが、何だか妙だからそのままにしておいた。近来は学校へ来て一銭五厘を見るのが苦になるくらいいやだったと云ったら、君はよっぽど負け惜しみの強い男だと云うから、君はよっぽど剛情張りだと答えてやった。それから二人の間にこんな問答が起った。",
+            "translatable": true,
+            "order": 1
+          },
+          {
+            "blockId": "ch-9::2",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「うん、江戸っ子か、道理で負け惜しみが強いと思った」</p>",
+            "sourceText": "「うん、江戸っ子か、道理で負け惜しみが強いと思った」",
+            "translatable": true,
+            "order": 2
+          },
+          {
+            "blockId": "ch-9::3",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「会津っぽか、強情な訳だ。今日の送別会へ行くのかい」</p>",
+            "sourceText": "「会津っぽか、強情な訳だ。今日の送別会へ行くのかい」",
+            "translatable": true,
+            "order": 3
+          },
+          {
+            "blockId": "ch-9::4",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>「おれは無論行くんだ。古賀さんが立つ時は、浜まで見送りに行こうと思ってるくらいだ」</p>",
+            "sourceText": "「おれは無論行くんだ。古賀さんが立つ時は、浜まで見送りに行こうと思ってるくらいだ」",
+            "translatable": true,
+            "order": 4
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-10",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-10",
+        "href": "ch-10.xhtml",
+        "title": "第十章",
+        "order": 9,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-10::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>こう考えて、いやいや、附いてくると、何だか先鋒が急にがやがや騒ぎ出した。同時に列はぴたりと留まる。変だから、列を右へはずして、向うを見ると、大手町を突き当って薬師町へ曲がる角の所で、行き詰ったぎり、押し返したり、押し返されたりして揉み合っている。前方から静かに静かにと声を涸らして来た体操教師に何ですと聞くと、曲り角で中学校と師範学校が衝突したんだと云う。</p>",
+            "sourceText": "こう考えて、いやいや、附いてくると、何だか先鋒が急にがやがや騒ぎ出した。同時に列はぴたりと留まる。変だから、列を右へはずして、向うを見ると、大手町を突き当って薬師町へ曲がる角の所で、行き詰ったぎり、押し返したり、押し返されたりして揉み合っている。前方から静かに静かにと声を涸らして来た体操教師に何ですと聞くと、曲り角で中学校と師範学校が衝突したんだと云う。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-10::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>中学と師範とはどこの県下でも犬と猿のように仲がわるいそうだ。なぜだかわからないが、まるで気風が合わない。何かあると喧嘩をする。大方狭い田舎で退屈だから、暇潰しにやる仕事なんだろう。おれは喧嘩は好きな方だから、衝突と聞いて、面白半分に馳け出して行った。すると前の方にいる連中は、しきりに何だ地方税の癖に、引き込めと、怒鳴ってる。後ろからは押せ押せと大きな声を出す。おれは邪魔になる生徒の間をくぐり抜けて、曲がり角へもう少しで出ようとした時に、前へ！　と云う高く鋭い号令が聞えたと思ったら師範学校の方は粛粛として行進を始めた。先を争った衝突は、折合がついたには相違ないが、つまり中学校が一歩を譲ったのである。資格から云うと師範学校の方が上だそうだ。</p>",
+            "sourceText": "中学と師範とはどこの県下でも犬と猿のように仲がわるいそうだ。なぜだかわからないが、まるで気風が合わない。何かあると喧嘩をする。大方狭い田舎で退屈だから、暇潰しにやる仕事なんだろう。おれは喧嘩は好きな方だから、衝突と聞いて、面白半分に馳け出して行った。すると前の方にいる連中は、しきりに何だ地方税の癖に、引き込めと、怒鳴ってる。後ろからは押せ押せと大きな声を出す。おれは邪魔になる生徒の間をくぐり抜けて、曲がり角へもう少しで出ようとした時に、前へ！　と云う高く鋭い号令が聞えたと思ったら師範学校の方は粛粛として行進を始めた。先を争った衝突は、折合がついたには相違ないが、つまり中学校が一歩を譲ったのである。資格から云うと師範学校の方が上だそうだ。",
+            "translatable": true,
+            "order": 1
+          }
+        ]
+      },
+      {
+        "id": "botchan::ch-11",
+        "bookId": "botchan_soseki",
+        "chapterId": "ch-11",
+        "href": "ch-11.xhtml",
+        "title": "第十一章",
+        "order": 10,
+        "styleText": "",
+        "blocks": [
+          {
+            "blockId": "ch-11::0",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>おれは新聞を丸めて庭へ抛げつけたが、それでもまだ気に入らなかったから、わざわざ後架へ持って行って棄てて来た。新聞なんて無暗な嘘を吐くもんだ。世の中に何が一番法螺を吹くと云って、新聞ほどの法螺吹きはあるまい。おれの云ってしかるべき事をみんな向うで並べていやがる。それに近頃東京から赴任した生意気な某とは何だ。天下に某と云う名前の人があるか。考えてみろ。これでもれっきとした姓もあり名もあるんだ。系図が見たけりゃ、多田満仲以来の先祖を一人残らず拝ましてやらあ。——顔を洗ったら、頬ぺたが急に痛くなった。婆さんに鏡をかせと云ったら、けさの新聞をお見たかなもしと聞く。読んで後架へ棄てて来た。欲しけりゃ拾って来いと云ったら、驚いて引き下がった。鏡で顔を見ると昨日と同じように傷がついている。これでも大事な顔だ、顔へ傷まで付けられた上へ生意気なる某などと、某呼ばわりをされればたくさんだ。</p>",
+            "sourceText": "おれは新聞を丸めて庭へ抛げつけたが、それでもまだ気に入らなかったから、わざわざ後架へ持って行って棄てて来た。新聞なんて無暗な嘘を吐くもんだ。世の中に何が一番法螺を吹くと云って、新聞ほどの法螺吹きはあるまい。おれの云ってしかるべき事をみんな向うで並べていやがる。それに近頃東京から赴任した生意気な某とは何だ。天下に某と云う名前の人があるか。考えてみろ。これでもれっきとした姓もあり名もあるんだ。系図が見たけりゃ、多田満仲以来の先祖を一人残らず拝ましてやらあ。——顔を洗ったら、頬ぺたが急に痛くなった。婆さんに鏡をかせと云ったら、けさの新聞をお見たかなもしと聞く。読んで後架へ棄てて来た。欲しけりゃ拾って来いと云ったら、驚いて引き下がった。鏡で顔を見ると昨日と同じように傷がついている。これでも大事な顔だ、顔へ傷まで付けられた上へ生意気なる某などと、某呼ばわりをされればたくさんだ。",
+            "translatable": true,
+            "order": 0
+          },
+          {
+            "blockId": "ch-11::1",
+            "kind": "p",
+            "tagName": "p",
+            "sourceHtml": "<p>今日の新聞に辟易して学校を休んだなどと云われちゃ一生の名折れだから、飯を食っていの一号に出頭した。出てくる奴も、出てくる奴もおれの顔を見て笑っている。何がおかしいんだ。貴様達にこしらえてもらった顔じゃあるまいし。そのうち、野だが出て来て、いや昨日はお手柄で、——名誉のご負傷でげすか、と送別会の時に撲った返報と心得たのか、いやに冷かしたから、余計な事を言わずに絵筆でも舐めていろと云ってやった。するとこりゃ恐入りやした。しかしさぞお痛い事でげしょうと云うから、痛かろうが、痛くなかろうがおれの面だ。貴様の世話になるもんかと怒鳴りつけてやったら、向う側の自席へ着いて、やっぱりおれの顔を見て、隣りの歴史の教師と何か内所話をして笑っている。</p>",
+            "sourceText": "今日の新聞に辟易して学校を休んだなどと云われちゃ一生の名折れだから、飯を食っていの一号に出頭した。出てくる奴も、出てくる奴もおれの顔を見て笑っている。何がおかしいんだ。貴様達にこしらえてもらった顔じゃあるまいし。そのうち、野だが出て来て、いや昨日はお手柄で、——名誉のご負傷でげすか、と送別会の時に撲った返報と心得たのか、いやに冷かしたから、余計な事を言わずに絵筆でも舐めていろと云ってやった。するとこりゃ恐入りやした。しかしさぞお痛い事でげしょうと云うから、痛かろうが、痛くなかろうがおれの面だ。貴様の世話になるもんかと怒鳴りつけてやったら、向う側の自席へ着いて、やっぱりおれの顔を見て、隣りの歴史の教師と何か内所話をして笑っている。",
+            "translatable": true,
+            "order": 1
+          }
+        ]
       }
     ]
   }
