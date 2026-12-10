@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
@@ -113,14 +114,31 @@ const JUDGE_MODEL = argValue("--judge-model") ?? process.env.DUOREADER_JUDGE_MOD
 const TARGET_LANG = argValue("--target-language") ?? process.env.DUOREADER_TARGET_LANGUAGE ?? "Chinese (Simplified)";
 const DATASET_PATH = argValue("--dataset") ?? path.resolve(process.cwd(), "tests/eval-fixtures.json");
 const DEFAULT_BASELINE_PATH = path.resolve(process.cwd(), "tests/eval-baseline.json");
+const LAST_EVAL_PATH = path.resolve(os.tmpdir(), "duoreader-eval-last.json");
 const NO_BASELINE = process.argv.includes("--no-baseline");
 const UPDATE_BASELINE = process.argv.includes("--update-baseline");
+const PROMOTE_LAST = process.argv.includes("--promote-last");
 const BASELINE_PATH = NO_BASELINE
   ? undefined
   : argValue("--baseline") ?? (fs.existsSync(DEFAULT_BASELINE_PATH) ? DEFAULT_BASELINE_PATH : undefined);
 const OUT_PATH = argValue("--out") ?? (UPDATE_BASELINE ? DEFAULT_BASELINE_PATH : undefined);
 const NO_REFINE = process.argv.includes("--no-refine");
 const SKIP_DOSSIER = process.argv.includes("--no-dossier");
+
+if (PROMOTE_LAST) {
+  if (!fs.existsSync(LAST_EVAL_PATH)) {
+    console.error(`No cached eval report found at ${LAST_EVAL_PATH}. Run npm run eval:translation first.`);
+    process.exit(1);
+  }
+  const cached = JSON.parse(fs.readFileSync(LAST_EVAL_PATH, "utf8")) as EvalReport;
+  const clean: EvalReport = {
+    ...cached,
+    books: cached.books.map(({ pairwise: _pairwise, ...book }) => book),
+  };
+  fs.writeFileSync(DEFAULT_BASELINE_PATH, JSON.stringify(clean, null, 2) + "\n");
+  console.log(`Promoted ${LAST_EVAL_PATH} -> ${DEFAULT_BASELINE_PATH} (avg=${clean.averageScore.toFixed(2)}/50, tokens=${clean.totalTokens})`);
+  process.exit(0);
+}
 
 if (!API_KEY) {
   console.error([
@@ -438,9 +456,15 @@ async function main() {
     : "";
   console.log(`\nSummary: avg=${averageScore.toFixed(2)}/50${scoreDelta} | totalTokens=${totalTokens}${tokDelta} | failedBlocks=${failedBlocks} | httpErrors=${httpErrors} | wall=${wallMs}ms`);
 
+  fs.writeFileSync(LAST_EVAL_PATH, JSON.stringify(report, null, 2) + "\n");
   if (OUT_PATH) {
-    fs.writeFileSync(OUT_PATH, JSON.stringify(report, null, 2));
+    const outReport = OUT_PATH === DEFAULT_BASELINE_PATH
+      ? { ...report, books: report.books.map(({ pairwise: _pairwise, ...book }) => book) }
+      : report;
+    fs.writeFileSync(OUT_PATH, JSON.stringify(outReport, null, 2) + "\n");
     console.log(`Saved report to ${OUT_PATH}`);
+  } else {
+    console.log(`Cached run to ${LAST_EVAL_PATH} (promote with: npm run eval:translation -- --promote-last)`);
   }
 
   if (baselineReport && !UPDATE_BASELINE) {

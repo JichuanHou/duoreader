@@ -79,9 +79,8 @@ Normal UI, layout, storage, or EPUB commits only need `npm test && npm run build
    - **Primary gate — Blind A/B pairwise check** (forward + swapped A/B order to eliminate position bias): net-positive or tie across books; investigate any clear loss before shipping.
    - **Secondary signal — 5-axis score** (`fidelity_restraint`, `register_era`, `literary_fluency`, `coherence`, `terminology`, 0–10 each, `/50` total): flag any drop `> 1.5` points below `tests/eval-baseline.json` and inspect `defects` (Gemini 3.6+/4 ignore custom `temperature`, so `~1–1.5` point run-to-run variance on 5-block excerpts is expected).
    - **Token & reliability gate**: `failedBlocks === 0`, `httpErrors === 0`, and `totalTokens` must not increase substantially without a clear, measured quality gain.
-3. **Refresh the baseline only when landing an accepted improvement**:
+3. **Promote the accepted run to baseline** (0 extra API calls; promotes the cached run from `/tmp/duoreader-eval-last.json` with `pairwise` stripped):
    ```bash
-   DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_DOSSIER_MODEL=gemini-4-neon DUOREADER_JUDGE_MODEL=gemini-4-neon \
-     npm run eval:translation -- --no-baseline --update-baseline
+   npm run eval:translation -- --promote-last
    ```
    Never hardcode or commit API keys, `.env` files, or copyrighted book dumps into the repository.
