@@ -27,8 +27,8 @@
 }
 .book-card-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 310px));
+  gap: 16px;
 }
 .book-card {
   position: relative;
@@ -463,14 +463,11 @@
 @media (max-width: 1100px) {
   .reader-grid::before { display: none; }
 }
-@media (max-width: 1040px) {
-  .book-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 960px) {
   .settings-fields { grid-template-columns: 1fr; gap: 6px; }
   .settings-fields > label { margin-top: 10px; }
   .page-opening { flex-direction: column; align-items: flex-start; gap: 16px; }
 }
-@media (max-width: 680px) {
+@media (max-width: 620px) {
   .book-card-grid { grid-template-columns: 1fr; }
 }
