@@ -365,7 +365,14 @@ export function ReaderPage() {
       const anchorId = visibleBlockIdRef.current
         ?? (restoreTarget?.chapterId === currentChapter.chapterId ? restoreTarget.progress?.blockId : undefined);
       const node = anchorId ? stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(anchorId)}"]`) : null;
-      if (node) anchorPage = pageOfElement(stage, node, stepWidth, pages);
+      if (node) {
+        const basePage = pageOfElement(stage, node, stepWidth, pages);
+        const savedOffset = !visibleBlockIdRef.current && restoreTarget?.chapterId === currentChapter.chapterId
+          ? (restoreTarget.progress?.intraBlockOffset ?? 0)
+          : 0;
+        const pageDelta = Number.isInteger(savedOffset) && savedOffset > 0 && savedOffset < 20 ? savedOffset : 0;
+        anchorPage = Math.min(pages - 1, basePage + pageDelta);
+      }
     }
     const resolved = resolveChapterEntryPage({
       chapterId: currentChapter.chapterId, pages, currentPageIndex: pageIndex,
@@ -378,7 +385,17 @@ export function ReaderPage() {
     setPageIndex(targetPage);
     if (chapterLoaded && (!visibleBlockIdRef.current || resolved.consumedEntry)) {
       const firstId = findFirstVisiblePagedBlockId(stage);
-      if (firstId) visibleBlockIdRef.current = firstId;
+      if (firstId) {
+        visibleBlockIdRef.current = firstId;
+        if (resolved.consumedEntry) {
+          const node = stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(firstId)}"]`);
+          const pageDelta = node ? Math.max(0, targetPage - pageOfElement(stage, node, stepWidth, pages)) : 0;
+          void progressRepository.saveProgress({
+            bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
+            blockId: firstId, intraBlockOffset: pageDelta, updatedAt: new Date().toISOString(),
+          });
+        }
+      }
     }
   }, [
     isPaged, currentChapter, restoreTarget, location.hash, stageBox.width, stageBox.height,
@@ -458,9 +475,11 @@ export function ReaderPage() {
     if (blockId) {
       visibleBlockIdRef.current = blockId;
       setLookaheadTick(t => t + 1);
+      const node = stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(blockId)}"]`);
+      const pageDelta = node ? Math.max(0, next - pageOfElement(stage, node, stepWidth, totalPages)) : 0;
       void progressRepository.saveProgress({
         bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
-        blockId, intraBlockOffset: 0, updatedAt: new Date().toISOString(),
+        blockId, intraBlockOffset: pageDelta, updatedAt: new Date().toISOString(),
       });
     }
   }, [isPaged, currentChapter, previousChapter, nextChapter, totalPages, stepWidth, progressRepository]);
@@ -1175,12 +1194,16 @@ function pageOfElement(stage: HTMLElement, el: HTMLElement, stepWidth: number, t
 }
 
 function findFirstVisiblePagedBlockId(stage: HTMLElement): string | undefined {
-  const leftEdge = stage.getBoundingClientRect().left + 4;
+  const stageRect = stage.getBoundingClientRect();
+  const leftEdge = stageRect.left + 4;
   const rows = stage.querySelectorAll<HTMLElement>(".reader-row[data-block-id]");
+  let spilling: string | undefined;
   for (const row of rows) {
-    if (row.getBoundingClientRect().right > leftEdge) return row.dataset.blockId;
+    const rect = row.getBoundingClientRect();
+    if (rect.left >= leftEdge - 8 && rect.left < stageRect.right - 4) return row.dataset.blockId;
+    if (!spilling && rect.right > leftEdge) spilling = row.dataset.blockId;
   }
-  return rows.item(0)?.dataset.blockId;
+  return spilling ?? rows.item(0)?.dataset.blockId;
 }
 
 function findTopVisibleRow(container: HTMLDivElement, rows: NodeListOf<HTMLElement>): HTMLElement | null {
