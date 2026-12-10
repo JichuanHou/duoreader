@@ -5,7 +5,7 @@ import {
 } from "../app/types";
 import { selectForLanguage } from "../services/glossary";
 import { nowIso, translationKey } from "../services/utils";
-import { dbDelete, dbDeleteMany, dbDeleteWhere, dbFirstChapter, dbGet, dbGetAll, dbGetAllByIndex, dbPut, dbPutMany, dbReplaceChapters } from "./db";
+import { dbDelete, dbDeleteMany, dbDeleteWhere, dbGet, dbGetAll, dbGetAllByIndex, dbPut, dbPutMany, dbReplaceChapters } from "./db";
 
 const BOOK_STORES = ["chapters", "progress", "glossaryEntries", "bookEntityAnalyses", "translationJobs", "translationSegments"] as const;
 const sortGlossary = (entries: GlossaryEntry[], targetLanguage: string) =>
@@ -48,7 +48,6 @@ export class LibraryRepository {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }
   }
-  getFirstChapter(bookId: string): Promise<ChapterRecord | undefined> { return dbFirstChapter(bookId); }
   async getChapters(bookId: string): Promise<ChapterRecord[]> {
     const cached = this.chaptersCache.get(bookId);
     if (cached) return cached;
@@ -80,7 +79,6 @@ export class ReaderProgressRepository {
   private progressCache: Record<string, ProgressRecord> | null = null;
 
   getCachedProgressMap(): Record<string, ProgressRecord> | null { return this.progressCache; }
-  getCachedProgress(bookId: string): ProgressRecord | undefined { return this.progressCache?.[bookId]; }
   dropCachedProgress(bookId: string): void {
     if (!this.progressCache || !(bookId in this.progressCache)) return;
     const next = { ...this.progressCache };
@@ -152,9 +150,6 @@ export class TranslationRepository {
   }
   getCachedJob(input: TranslationKey): TranslationJobRecord | undefined {
     return this.jobsCache.get(translationKey(input));
-  }
-  hasCachedJob(input: TranslationKey): boolean {
-    return this.jobsCache.has(translationKey(input));
   }
   invalidateBook(bookId: string): void {
     const prefix = `${bookId}::`;

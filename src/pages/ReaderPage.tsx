@@ -404,7 +404,7 @@ export function ReaderPage() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isPaged, sidebarOpen, bootLoading]);
+  }, [isPaged, bootLoading]);
 
   const handleMeasurePages = useCallback((chId: string, pages: number) => {
     measuredPagesRef.current.set(chId, pages);

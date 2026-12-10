@@ -3,9 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
-import { findOpeningChapter } from "../services/epub";
-
-const FRONTMATTER_LABEL_RE = /^(cover|title\s*page|half\s*title|copyright|colophon|dedication|epigraph|contents|table of contents|toc|front\s*matter|about the (author|book)|also by|praise|acknowledg(e)?ments?|illustrations|list of (figures|tables|illustrations)|foreword|preface)$/i;
+import { findOpeningChapter, isFrontmatterTitle } from "../services/epub";
 
 export function LibraryPage() {
   const { epubIngestService, libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
@@ -246,7 +244,7 @@ function orderedTocChapters(book: BookRecord) {
 
 function firstOpeningChapterId(book: BookRecord): string | undefined {
   const ordered = orderedTocChapters(book);
-  return (ordered.find(c => !FRONTMATTER_LABEL_RE.test(c.label.trim())) ?? ordered[0])?.chapterId;
+  return (ordered.find(c => !isFrontmatterTitle(c.label)) ?? ordered[0])?.chapterId;
 }
 
 function tocPercent(book: BookRecord, chapterId: string | undefined): number | null {

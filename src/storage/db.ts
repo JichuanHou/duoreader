@@ -111,8 +111,6 @@ export const dbDeleteMany = <K extends keyof StoreMap>(name: K, keys: IDBValidKe
 export const dbGetAll = <K extends keyof StoreMap>(name: K): Promise<StoreMap[K][]> => withTx(name, "readonly", (s) => s.getAll());
 export const dbGetAllByIndex = <K extends keyof StoreMap>(name: K, index: string, query: IDBValidKey | IDBKeyRange): Promise<StoreMap[K][]> =>
   withTx(name, "readonly", (s) => s.index(index).getAll(query));
-export const dbFirstChapter = (bookId: string): Promise<ChapterRecord | undefined> =>
-  withTx("chapters", "readonly", (s) => s.index("bookId_order").get(IDBKeyRange.bound([bookId, 0], [bookId, Number.MAX_SAFE_INTEGER])));
 
 export function dbReplaceChapters(bookId: string, chapters: ChapterRecord[]): Promise<void> {
   const live = new Set(chapters.map((c) => c.id));

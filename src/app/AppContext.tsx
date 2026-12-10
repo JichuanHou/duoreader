@@ -17,7 +17,7 @@ export const services = {
   translationOrchestrator: new TranslationOrchestrator(),
 };
 
-export type AppContextValue = typeof services & { settings: AppSettings; saveSettings: (s: AppSettings) => Promise<void> };
+type AppContextValue = typeof services & { settings: AppSettings; saveSettings: (s: AppSettings) => Promise<void> };
 export const appContext = createContext<AppContextValue | null>(null);
 export function useAppContext(): AppContextValue {
   const value = useContext(appContext);

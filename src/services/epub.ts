@@ -30,11 +30,12 @@ const MIME_TYPES: Record<string, string> = {
 export const PARSER_VERSION = 13;
 
 const FRONTMATTER_RE = /^(?:cover|title\s*page|half\s*title|copyright|colophon|imprint|dedication|epigraph|contents|table\s+of\s+contents|toc|also\s+by|praise|front\s*matter|about\s+the\s+author|acknowledg(?:e)?ments?|目录|封面|版权|扉页|献词|致谢)$/i;
+export const isFrontmatterTitle = (title: string): boolean => FRONTMATTER_RE.test(title.trim());
 
 export function findOpeningChapter(chapters: ChapterRecord[]): ChapterRecord | undefined {
   if (!chapters.length) return undefined;
   const prose = chapters.find((ch) => {
-    if (FRONTMATTER_RE.test(ch.title.trim())) return false;
+    if (isFrontmatterTitle(ch.title)) return false;
     const textBlocks = ch.blocks.filter((b) => b.translatable && b.sourceText.trim().length > 0);
     const totalChars = textBlocks.reduce((sum, b) => sum + b.sourceText.trim().length, 0);
     return textBlocks.length >= 2 && totalChars >= 120;

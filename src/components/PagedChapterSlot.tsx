@@ -3,7 +3,7 @@ import type { ChapterRecord, ReadingMode, TranslationSegmentRecord } from "../ap
 import { buildReaderTypographyOverrides } from "../services/readerStyles";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "./ReaderBlock";
 
-export interface PagedChapterSlotProps {
+interface PagedChapterSlotProps {
   chapter: ChapterRecord;
   role: "prev" | "current" | "next";
   bookLanguage?: string;

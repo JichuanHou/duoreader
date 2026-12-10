@@ -1,14 +1,9 @@
-.settings-column, .settings-section,
 .terms-rail-inner, .terms-rail-head, .terms-section, .term-call,
 .terms-rail-foot, .contents-head, .contents-list {
   display: flex;
   flex-direction: column;
 }
 
-.page-stack { display: grid; gap: var(--space-8); }
-.page-opening { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
-.page-opening p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
-.page-opening-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 14px; }
 .info-banner { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--panel-border); border-radius: var(--radius-md); font-size: 14px; }
 .info-banner p { margin: 0; color: var(--muted); }
 .error-banner { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -191,9 +186,6 @@
 .settings-row + .settings-row { border-top: 1px solid var(--panel-border-soft); }
 .settings-row > :is(label, span) { font-family: var(--font-heading); font-weight: 500; font-size: 13.5px; color: var(--text); }
 .field-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.range-field { display: flex; align-items: center; gap: 14px; }
-.range-field input[type="range"] { flex: 1; }
-.range-value { font-size: 13px; min-width: 44px; }
 .input-with-action { display: flex; align-items: center; gap: 8px; }
 .input-with-action .button { white-space: nowrap; flex: none; }
 .settings-advanced-summary {
@@ -563,9 +555,8 @@
 .term-arrow { color: var(--faint); }
 
 @media (max-width: 1200px) {
-  .reader-page, .reader-page.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto; }
+  .reader-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto; }
   .reader-page:has(.reader-paged-viewport) { grid-template-rows: minmax(0, 1fr); height: 100vh; }
-  .terms-rail { border-left: 0; border-top: 1px solid var(--panel-border-soft); }
   .reader-scroll { overflow: visible; }
 }
 @media (max-width: 1100px) {
@@ -573,7 +564,6 @@
 }
 @media (max-width: 960px) {
   .settings-row { grid-template-columns: 1fr; gap: 6px; }
-  .page-opening { flex-direction: column; align-items: flex-start; gap: 16px; }
 }
 @media (max-width: 620px) {
   .book-card-grid { grid-template-columns: 1fr; }

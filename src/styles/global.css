@@ -101,7 +101,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
-.fig, .table td, .table th, .toc-number, .reader-status-figure {
+.fig, .toc-number, .reader-status-figure {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
@@ -122,10 +122,6 @@ button { cursor: pointer; }
   letter-spacing: -0.02em;
   line-height: 1.1;
 }
-
-.rule-heading { display: flex; align-items: center; gap: 12px; }
-.rule-heading h6, .rule-heading > span:first-child { margin: 0; flex: none; }
-.rule { height: 1px; flex: 1; border: 0; margin: 0; background: var(--panel-border); }
 
 .button {
   display: inline-flex;
@@ -266,20 +262,5 @@ input[type="range"]::-moz-range-thumb {
   border: 1.5px solid var(--accent);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 20%, transparent);
 }
-
-.table { width: 100%; border-collapse: collapse; font-size: 15px; }
-.table th {
-  text-align: left;
-  font-family: var(--font-ui);
-  font-weight: var(--font-ui-weight);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--panel-border);
-}
-.table td { padding: var(--space-2); border-bottom: 1px solid var(--panel-border-soft); }
-.table tbody tr:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 
 .app-shell { min-height: 100vh; }
