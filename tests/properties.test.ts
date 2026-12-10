@@ -5,9 +5,12 @@ import test from "node:test";
 import type { ChapterRecord, GlossaryEntry, ReadingMode, TranslationBlockInput, TranslationSegmentRecord } from "../src/app/types";
 import { findOpeningChapter } from "../src/services/epub";
 import {
-  createTermEntry, detectGlossaryConflicts, detectTermContradictions,
+  alignContradictionTarget, createTermEntry, detectGlossaryConflicts, detectTermContradictions,
   filterRelevantGlossary, glossaryEntryId,
 } from "../src/services/glossary";
+import { extractStructuredPayload } from "../src/services/modelApi";
+import { findNote } from "../src/services/notes";
+import { services } from "../src/app/AppContext";
 import { computeBookProgress, resolveChapterEntryPage } from "../src/services/pagination";
 import { buildReaderTypographyOverrides } from "../src/services/readerStyles";
 import { deterministicGuard, orderBatchesByPriority, parseAnchored } from "../src/services/translation";
@@ -273,4 +276,53 @@ test("property: CSS and typography overrides preserve all fixed layout invariant
 
   const globalCss = readFileSync(resolve(process.cwd(), "src/styles/global.css"), "utf8");
   assert.ok(globalCss.includes("width: fit-content;"), "segmented controls must size to content");
+});
+
+test("regression: parseAnchored handles empty blocks, tight brackets, and padded code fences", () => {
+  const blocks: TranslationBlockInput[] = [
+    { blockId: "b1", kind: "p", sourceText: "One" },
+    { blockId: "b2", kind: "p", sourceText: "Two" },
+  ];
+  assert.deepEqual(parseAnchored("[1]\n[2] Second", blocks), [
+    { blockId: "b1", translatedText: "" },
+    { blockId: "b2", translatedText: "Second" },
+  ]);
+  assert.deepEqual(parseAnchored("[1] First\n[2]Second", blocks), [
+    { blockId: "b1", translatedText: "First" },
+    { blockId: "b2", translatedText: "Second" },
+  ]);
+  assert.deepEqual(parseAnchored("  ```text\n[1] First\n[2] Second\n```  ", blocks), [
+    { blockId: "b1", translatedText: "First" },
+    { blockId: "b2", translatedText: "Second" },
+  ]);
+});
+
+test("regression: extractStructuredPayload ignores unpaired quotes in prose before JSON", () => {
+  const raw = 'For the 6" blade, here is the JSON: {"voice": "terse", "terms": []}';
+  assert.deepEqual(extractStructuredPayload(raw), { voice: "terse", terms: [] });
+});
+
+test("regression: glossaryEntryId distinguishes non-Latin and accented terms", () => {
+  assert.notEqual(glossaryEntryId("book", "Иван", "b1", "en"), glossaryEntryId("book", "Анна", "b1", "en"));
+  assert.notEqual(glossaryEntryId("book", "café", "b1", "en"), glossaryEntryId("book", "cafè", "b1", "en"));
+  assert.equal(glossaryEntryId("book", "Kaladin", "b1", "zh"), glossaryEntryId("book", "KALADIN", "b1", "zh"));
+});
+
+test("regression: alignContradictionTarget replaces only the disagreeing word inside compound terms", () => {
+  assert.equal(alignContradictionTarget("卡拉丁·风暴祝福", "卡拉丹"), "卡拉丹·风暴祝福");
+  assert.equal(alignContradictionTarget("卡拉丹", "卡拉丁·风暴祝福"), "卡拉丁");
+  assert.equal(alignContradictionTarget("黑崎一护", "黑琦"), "黑琦一护");
+  assert.equal(alignContradictionTarget("黑琦", "黑崎一护"), "黑崎");
+});
+
+test("regression: findNote returns null instead of throwing on malformed percent-encoded fragments", () => {
+  const ch: ChapterRecord = {
+    id: "b1::c1", bookId: "b1", chapterId: "c1", href: "c1.xhtml", title: "C1", order: 0, styleText: "", blocks: [],
+  };
+  assert.equal(findNote({ href: "c1.xhtml#100%", sourceDocument: "c1.xhtml", linkText: "[1]", chapterOfDocument: () => ch }), null);
+});
+
+test("regression: AppContext translationOrchestrator shares services.translationRepository", () => {
+  const orchRepo = (services.translationOrchestrator as unknown as { repository: unknown }).repository;
+  assert.equal(orchRepo, services.translationRepository);
 });

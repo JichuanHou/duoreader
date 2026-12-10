@@ -16,7 +16,8 @@ export function findNote(args: {
   const chapter = args.chapterOfDocument(targetDocument);
   if (!chapter) return null;
 
-  const anchorId = decodeURIComponent(fragment);
+  let anchorId = fragment;
+  try { anchorId = decodeURIComponent(fragment); } catch {}
   for (const block of chapter.blocks) {
     if (documentOfBlock(block) !== targetDocument || !block.sourceHtml.includes(anchorId)) continue;
     const parsed = new DOMParser().parseFromString(block.sourceHtml, "text/html");

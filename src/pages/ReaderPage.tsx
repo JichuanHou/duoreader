@@ -17,7 +17,7 @@ import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
 import { findOpeningChapter, PARSER_VERSION } from "../services/epub";
 import {
-  createTermEntry, detectGlossaryConflicts, detectTermContradictions, glossaryEntryId,
+  alignContradictionTarget, createTermEntry, detectGlossaryConflicts, detectTermContradictions, glossaryEntryId,
   guessTargetTermInContext, selectForChapter, type GlossaryConflict, type TermContradiction,
 } from "../services/glossary";
 import { collectChapterNotes, documentOfBlock, findNote, noteBodyText, type NoteTarget } from "../services/notes";
@@ -746,7 +746,10 @@ export function ReaderPage() {
           ? segmentsByBlockId
           : (chapterCacheRef.current.get(chKey) ?? await readChapterTranslation(ch.chapterId)).segments;
         const missingIds = windowBlocks
-          .filter(b => !(segMap[b.blockId]?.status === "completed" && segMap[b.blockId]?.translatedText))
+          .filter(b => {
+            const seg = segMap[b.blockId];
+            return !(seg?.status === "completed" && seg.translatedText) && seg?.status !== "failed";
+          })
           .map(b => b.blockId);
         if (missingIds.length) {
           target = { chapter: ch, blockIds: missingIds };
@@ -769,7 +772,8 @@ export function ReaderPage() {
         chapterCacheRef.current.set(translationKey({ bookId, chapterId: targetId, targetLanguage }), fresh);
         setChapterSegments(targetId, fresh.segments);
         if (targetId === openChapterIdRef.current) setJob(fresh.job);
-        if (!stoppedChaptersRef.current.has(jobId)) {
+        const madeProgress = target.blockIds.some(id => fresh.segments[id]?.status === "completed" && !!fresh.segments[id]?.translatedText);
+        if (madeProgress && !stoppedChaptersRef.current.has(jobId)) {
           window.setTimeout(() => setLookaheadTick(t => t + 1), 60);
         }
       } finally {
@@ -938,13 +942,20 @@ export function ReaderPage() {
       return;
     }
     const [pathPart, rawFragment = ""] = link.href.split("#", 2);
-    const fragment = decodeURIComponent(rawFragment);
-    const resolvedHref = pathPart ? resolvePath(currentChapter.href, pathPart) : currentChapter.href;
+    let fragment = rawFragment;
+    if (rawFragment) try { fragment = decodeURIComponent(rawFragment); } catch {}
+    const resolvedHref = pathPart ? resolvePath(documentOfBlock(link.block) || currentChapter.href, pathPart) : currentChapter.href;
     const dest = chapterByDocument.get(stripFragment(resolvedHref));
     if (!dest) return;
     if (dest.chapterId === currentChapter.chapterId) {
-      const target = scrollRef.current && fragment && findFragment(scrollRef.current, fragment);
-      if (target) positionReader(scrollRef.current!, target, 0);
+      if (!fragment) return;
+      if (isPaged && pagedStageRef.current) {
+        const node = findFragment(pagedStageRef.current, fragment);
+        if (node) goToPage(pageOfElement(pagedStageRef.current, node, stepWidth, totalPages));
+      } else if (scrollRef.current) {
+        const target = findFragment(scrollRef.current, fragment);
+        if (target) positionReader(scrollRef.current, target, 0);
+      }
       return;
     }
     startTransition(() => {
@@ -976,7 +987,9 @@ export function ReaderPage() {
   const updateTerm = async (entry: GlossaryEntry) => { await saveTerm(entry); setBookTerms(await loadTerms()); };
   const resolveContradiction = async (contradiction: TermContradiction, targetTerm: string) => {
     if (!targetTerm) return;
-    for (const entry of contradiction.entries) await saveTerm({ ...entry, targetTerm, status: "confirmed" });
+    for (const entry of contradiction.entries) {
+      await saveTerm({ ...entry, targetTerm: alignContradictionTarget(entry.targetTerm, targetTerm), status: "confirmed" });
+    }
     setBookTerms(await loadTerms());
   };
 

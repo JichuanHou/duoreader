@@ -242,10 +242,11 @@ export class TranslationAdapter {
 }
 
 export class TranslationOrchestrator {
-  private readonly repository = new TranslationRepository();
   private readonly adapter = new TranslationAdapter();
   private readonly activeJobs = new Map<string, { controller: AbortController; getCurrentJob: () => TranslationJobRecord }>();
   private readonly listeners = new Map<string, Set<TranslationListener>>();
+
+  constructor(private readonly repository: TranslationRepository = new TranslationRepository()) {}
 
   subscribe(jobId: string, listener: TranslationListener): () => void {
     const bucket = this.listeners.get(jobId) ?? new Set<TranslationListener>();
@@ -267,58 +268,65 @@ export class TranslationOrchestrator {
   }
 
   async translateChapter(args: TranslateChapterArgs): Promise<void> {
-    const promptHash = args.promptHash?.trim() ? args.promptHash : (await sha256Hex(args.prompt)).slice(0, 16);
     const { bookId, chapterId, targetLanguage, model } = args;
     const key = { bookId, chapterId, targetLanguage };
-    const stamp = { ...key, model, promptHash };
     const jobId = translationKey(key);
     if (this.activeJobs.has(jobId)) return;
     const controller = new AbortController();
-
-    const scopedIds = args.onlyBlockIds?.length ? new Set(args.onlyBlockIds) : undefined;
-    const orderedBlocks = args.blocks.filter((b) => b.translatable && b.sourceText.trim());
-    const existingSegments = await this.repository.getSegments(key);
-    const existingMap = new Map(existingSegments.map((s) => [s.blockId, s]));
-    const blockPositions = new Map(orderedBlocks.map((b, i) => [b.blockId, i]));
-    const renderedText = new Map(
-      existingSegments.filter((s) => s.status === "completed" && s.translatedText.trim()).map((s) => [s.blockId, s.translatedText]),
-    );
-
-    const mode = args.mode ?? "resume";
-    const blocksToTranslate: TranslationBlockInput[] = orderedBlocks
-      .filter((b) => !scopedIds || scopedIds.has(b.blockId))
-      .map(({ blockId, kind, sourceText }) => ({ blockId, kind, sourceText }))
-      .filter((b) => {
-        if (mode === "retranslate") return true;
-        const existing = existingMap.get(b.blockId);
-        return !existing || (mode === "retryFailed" ? existing.status === "failed" : existing.status !== "completed");
-      });
-
-    let batches = orderBatchesByPriority(buildBatches(blocksToTranslate), args.priorityBlockId);
-    if (args.maxBatches && args.maxBatches > 0) batches = batches.slice(0, args.maxBatches);
-    const totalTargetBlocks = batches.reduce((sum, b) => sum + b.length, 0);
-    const baseJob: TranslationJobRecord = {
-      id: jobId, ...stamp, totalBatches: batches.length, completedBatches: 0, totalBlocks: totalTargetBlocks,
-      completedBlocks: 0, failedBlocks: 0, status: batches.length ? "running" : "completed", activeBatchIndex: 0, updatedAt: nowIso(),
+    let latestJob: TranslationJobRecord = {
+      id: jobId, ...key, model, promptHash: args.promptHash?.trim() ?? "",
+      totalBatches: 0, completedBatches: 0, totalBlocks: 0,
+      completedBlocks: 0, failedBlocks: 0, status: "running", activeBatchIndex: 0, updatedAt: nowIso(),
     };
-    let latestJob = baseJob;
     this.activeJobs.set(jobId, { controller, getCurrentJob: () => latestJob });
 
-    const publish = async (job: TranslationJobRecord, segments?: TranslationSegmentRecord[]) => {
-      latestJob = job;
-      await this.repository.saveJob(job);
-      this.emit(jobId, { job: toSnapshot(job), ...(segments && { segments }) });
-    };
-    const makeSegment = (blockId: string, translatedText: string, error?: string): TranslationSegmentRecord => ({
-      id: `${jobId}::${blockId}`, ...stamp, blockId, translatedText,
-      status: translatedText ? "completed" : "failed", error: translatedText ? undefined : error, updatedAt: nowIso(),
-    });
-
     try {
+      const promptHash = args.promptHash?.trim() ? args.promptHash : (await sha256Hex(args.prompt)).slice(0, 16);
+      const stamp = { ...key, model, promptHash };
+
+      const scopedIds = args.onlyBlockIds?.length ? new Set(args.onlyBlockIds) : undefined;
+      const orderedBlocks = args.blocks.filter((b) => b.translatable && b.sourceText.trim());
+      const existingSegments = await this.repository.getSegments(key);
+      const existingMap = new Map(existingSegments.map((s) => [s.blockId, s]));
+      const blockPositions = new Map(orderedBlocks.map((b, i) => [b.blockId, i]));
+      const renderedText = new Map(
+        existingSegments.filter((s) => s.status === "completed" && s.translatedText.trim()).map((s) => [s.blockId, s.translatedText]),
+      );
+
+      const mode = args.mode ?? "resume";
+      const blocksToTranslate: TranslationBlockInput[] = orderedBlocks
+        .filter((b) => !scopedIds || scopedIds.has(b.blockId))
+        .map(({ blockId, kind, sourceText }) => ({ blockId, kind, sourceText }))
+        .filter((b) => {
+          if (mode === "retranslate") return true;
+          const existing = existingMap.get(b.blockId);
+          return !existing || (mode === "retryFailed" ? existing.status === "failed" : existing.status !== "completed");
+        });
+
+      let batches = orderBatchesByPriority(buildBatches(blocksToTranslate), args.priorityBlockId);
+      if (args.maxBatches && args.maxBatches > 0) batches = batches.slice(0, args.maxBatches);
+      const totalTargetBlocks = batches.reduce((sum, b) => sum + b.length, 0);
+      const baseJob: TranslationJobRecord = {
+        id: jobId, ...stamp, totalBatches: batches.length, completedBatches: 0, totalBlocks: totalTargetBlocks,
+        completedBlocks: 0, failedBlocks: 0, status: batches.length ? "running" : "completed", activeBatchIndex: 0, updatedAt: nowIso(),
+      };
+      latestJob = baseJob;
+
+      const publish = async (job: TranslationJobRecord, segments?: TranslationSegmentRecord[]) => {
+        latestJob = job;
+        await this.repository.saveJob(job);
+        this.emit(jobId, { job: toSnapshot(job), ...(segments && { segments }) });
+      };
+      const makeSegment = (blockId: string, translatedText: string, error?: string): TranslationSegmentRecord => ({
+        id: `${jobId}::${blockId}`, ...stamp, blockId, translatedText,
+        status: translatedText ? "completed" : "failed", error: translatedText ? undefined : error, updatedAt: nowIso(),
+      });
+
       await publish(baseJob);
       if (!batches.length) return;
       if (mode === "retranslate") {
-        const clearedBlockIds = blocksToTranslate.map((b) => b.blockId);
+        const clearedBlockIds = batches.flat().map((b) => b.blockId);
+        for (const id of clearedBlockIds) renderedText.delete(id);
         await this.repository.deleteSegments({ ...key, blockIds: clearedBlockIds });
         this.emit(jobId, { clearedBlockIds, job: toSnapshot(baseJob) });
       }
@@ -534,9 +542,9 @@ Output ONLY the final numbered paragraphs [1]..[N] in exact order. No commentary
 }
 
 export function parseAnchored(raw: string, blocks: TranslationBlockInput[]): TranslationBatchResult[] {
-  const cleaned = raw.replace(/^```[^\n]*\n|\n```$/g, "").trim();
+  const cleaned = raw.trim().replace(/^```[^\n]*\r?\n/, "").replace(/\r?\n```$/, "").trim();
   const out = new Array<string>(blocks.length).fill("");
-  const re = /(?:^|\n)\[(\d+)\]\s*([\s\S]*?)(?=(?:\n\[\d+\]\s)|$)/g;
+  const re = /(?:^|\r?\n)\[(\d+)\][ \t]*([\s\S]*?)(?=(?:\r?\n\[\d+\])|$)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(cleaned)) !== null) {
     const idx = Number(m[1]) - 1;

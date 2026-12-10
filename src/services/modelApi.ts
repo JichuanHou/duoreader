@@ -31,12 +31,15 @@ function collectJsonCandidates(value: string): string[] {
   let start = 0, quoted = false;
   for (let i = 0; i < value.length; i++) {
     const char = value[i];
-    if (quoted && char === "\\") i++;
-    else if (char === '"') quoted = !quoted;
-    else if (!quoted && (char === "[" || char === "{")) {
-      if (!stack.length) start = i;
+    if (stack.length) {
+      if (quoted && char === "\\") { i++; continue; }
+      if (char === '"') { quoted = !quoted; continue; }
+      if (quoted) continue;
+    }
+    if (char === "[" || char === "{") {
+      if (!stack.length) { start = i; quoted = false; }
       stack.push(char === "[" ? "]" : "}");
-    } else if (!quoted && stack[stack.length - 1] === char) {
+    } else if (stack[stack.length - 1] === char) {
       stack.pop();
       if (!stack.length) candidates.push(value.slice(start, i + 1));
     }

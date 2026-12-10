@@ -11,7 +11,7 @@ export interface TermContradiction { word: string; entries: GlossaryEntry[] }
 
 const UNSPACED_SCRIPTS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
 const UNSPACED_SCRIPT = new RegExp(`[${UNSPACED_SCRIPTS}]`, "u");
-const UNSPACED_SCRIPT_ID_SAFE = new RegExp(`[^a-z0-9${UNSPACED_SCRIPTS}]+`, "giu");
+const ID_UNSAFE = /[^\p{L}\p{N}]+/gu;
 const HAN_CHARACTER = /\p{Script=Han}/u;
 const SENTENCE_BREAK = /[\s·・‧、。，；：！？…—“”‘’"'()（）\[\]【】]/u;
 const MAX_SHARED_RUN = 4;
@@ -61,7 +61,7 @@ export function createTermEntry(input: {
 }
 
 export function glossaryEntryId(scope: GlossaryScope, sourceTerm: string, bookId: string | undefined, targetLanguage: string): string {
-  const norm = (v: string) => v.trim().toLowerCase().replace(UNSPACED_SCRIPT_ID_SAFE, "-");
+  const norm = (v: string) => v.trim().toLowerCase().replace(ID_UNSAFE, "-");
   return [scope, bookId ?? "shared", norm(targetLanguage) || "any", norm(sourceTerm)].join("::");
 }
 
@@ -212,6 +212,27 @@ export function detectTermContradictions(entries: GlossaryEntry[]): TermContradi
     if (!held || word.length > held.word.length) best.set(key, { word, entries: disagreeing });
   }
   return Array.from(best.values()).sort((a, b) => a.word.localeCompare(b.word));
+}
+
+export function alignContradictionTarget(entryTarget: string, chosenTarget: string): string {
+  if (!chosenTarget || entryTarget === chosenTarget) return entryTarget;
+  const entryRuns = scriptRuns(entryTarget, 3);
+  const chosenRuns = scriptRuns(chosenTarget, 3);
+  let best: { from: string; to: string; dist: number } | undefined;
+  for (const a of entryRuns) {
+    for (const b of chosenRuns) {
+      const len = Math.min(a.length, b.length);
+      if (len < Math.max(minRunLength(a, 3), minRunLength(b, 3))) continue;
+      const from = a.slice(0, len);
+      const to = b.slice(0, len);
+      const dist = editDistance(from, to);
+      if (dist > 0 && dist <= Math.max(1, Math.floor(len / 3)) && (!best || dist < best.dist)) {
+        best = { from, to, dist };
+      }
+    }
+  }
+  if (best) return entryTarget.replace(best.from, best.to);
+  return entryRuns.length <= 1 && chosenRuns.length <= 1 ? chosenTarget : entryTarget;
 }
 
 function entriesDisagree(entry: GlossaryEntry, other: GlossaryEntry): boolean {

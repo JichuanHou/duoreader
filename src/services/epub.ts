@@ -301,7 +301,7 @@ async function sanitizeChapterDocument(doc: Document, zip: JSZip, chapterPath: s
     if (DISCARD_TAGS.has(tag)) { el.remove(); continue; }
     if (!el.hasAttributes()) continue;
     for (const { name, value } of Array.from(el.attributes)) {
-      if (/^on/i.test(name) || ((name === "href" || name === "xlink:href") && value.toLowerCase().startsWith("javascript:"))) {
+      if (/^on/i.test(name) || ((name === "href" || name === "xlink:href") && /^(?:javascript:|data:text\/html)/i.test(value.trim()))) {
         el.removeAttribute(name);
       } else if (name === "srcset") {
         const entries = await Promise.all(value.split(",").map(async (entry) => {

@@ -7,14 +7,16 @@ import {
 } from "../storage/repositories";
 import type { AppSettings } from "./types";
 
+const translationRepository = new TranslationRepository();
+
 export const services = {
   libraryRepository: new LibraryRepository(),
   glossaryRepository: new GlossaryRepository(),
   progressRepository: new ReaderProgressRepository(),
   settingsRepository: new SettingsRepository(),
-  translationRepository: new TranslationRepository(),
+  translationRepository,
   epubIngestService: new EpubIngestService(),
-  translationOrchestrator: new TranslationOrchestrator(),
+  translationOrchestrator: new TranslationOrchestrator(translationRepository),
 };
 
 type AppContextValue = typeof services & { settings: AppSettings; saveSettings: (s: AppSettings) => Promise<void> };
