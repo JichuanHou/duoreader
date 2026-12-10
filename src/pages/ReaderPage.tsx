@@ -1077,7 +1077,7 @@ export function ReaderPage() {
                 aria-label="Book terms"
                 title="Book terms"
               >
-                <Icon name="book-marked" size={15} />
+                <Icon name="book-open-text" size={15} />
                 {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
               </button>
               <div className="reader-overflow reader-appearance-wrap">
