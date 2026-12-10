@@ -3,49 +3,47 @@ import { useNavigate } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
-import { RuleHeading } from "../components/RuleHeading";
 import { findOpeningChapter } from "../services/epub";
 
 const FRONTMATTER_LABEL_RE = /^(cover|title\s*page|half\s*title|copyright|colophon|dedication|epigraph|contents|table of contents|toc|front\s*matter|about the (author|book)|also by|praise|acknowledg(e)?ments?|illustrations|list of (figures|tables|illustrations)|foreword|preface)$/i;
-
-interface ResumeState {
-  book: BookRecord; chapterId: string; chapterTitle: string; chapterIndex: number; chapterCount: number;
-  firstChapterId?: string; lastOpened: string;
-}
 
 export function LibraryPage() {
   const { epubIngestService, libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
   const [books, setBooks] = useState<BookRecord[]>(() => libraryRepository.getCachedBooks() ?? []);
   const [progressByBook, setProgressByBook] = useState<Record<string, ProgressRecord>>(() => progressRepository.getCachedProgressMap() ?? {});
   const [loading, setLoading] = useState(() => !(libraryRepository.getCachedBooks() && progressRepository.getCachedProgressMap()));
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [menuBookId, setMenuBookId] = useState<string | null>(null);
 
   useEffect(() => { void loadBooks(); }, []);
 
-  const resume = useMemo<ResumeState | null>(() => {
-    const latest = books
-      .map(book => ({ book, record: progressByBook[book.id] }))
-      .filter((e): e is { book: BookRecord; record: ProgressRecord } => !!e.record)
-      .sort((a, b) => b.record.updatedAt.localeCompare(a.record.updatedAt))[0];
-    if (!latest) return null;
-
-    const ordered = orderedTocChapters(latest.book);
-    const index = ordered.findIndex(c => c.chapterId === latest.record.chapterId);
-    const matched = index >= 0 ? ordered[index] : ordered[0];
-    const firstNonFrontmatter = ordered.find(c => !FRONTMATTER_LABEL_RE.test(c.label.trim()));
-    return {
-      book: latest.book,
-      chapterId: latest.record.chapterId,
-      chapterTitle: matched?.label ?? latest.book.title,
-      chapterIndex: Math.max(0, index),
-      chapterCount: Math.max(1, ordered.length),
-      firstChapterId: firstNonFrontmatter?.chapterId ?? ordered[0]?.chapterId,
-      lastOpened: latest.record.updatedAt,
+  useEffect(() => {
+    if (!menuBookId) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest(".book-card-menu-wrap")) setMenuBookId(null);
     };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuBookId(null); };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuBookId]);
+
+  const { continueBooks, libraryBooks } = useMemo(() => {
+    const opened = books
+      .filter(b => !!progressByBook[b.id])
+      .sort((a, b) => progressByBook[b.id].updatedAt.localeCompare(progressByBook[a.id].updatedAt));
+    const recent = opened.slice(0, 3);
+    const recentIds = new Set(recent.map(b => b.id));
+    const rest = books.filter(b => !recentIds.has(b.id));
+    return { continueBooks: recent, libraryBooks: rest };
   }, [books, progressByBook]);
 
   const loadBooks = async () => {
@@ -81,19 +79,21 @@ export function LibraryPage() {
     finally { setBusy(false); }
   };
 
-  const openBook = async (book: BookRecord) => {
-    const progress = progressByBook[book.id] ?? (await progressRepository.getProgress(book.id));
-    let chapterId = progress?.chapterId;
+  const openBook = async (book: BookRecord, fromBeginning = false) => {
+    let chapterId = fromBeginning ? undefined : (progressByBook[book.id] ?? (await progressRepository.getProgress(book.id)))?.chapterId;
     if (!chapterId) {
-      const chapters = await libraryRepository.getChapters(book.id);
-      chapterId = findOpeningChapter(chapters)?.chapterId ?? book.toc[0]?.chapterId;
+      chapterId = firstOpeningChapterId(book);
+      if (!chapterId) {
+        const chapters = await libraryRepository.getChapters(book.id);
+        chapterId = findOpeningChapter(chapters)?.chapterId ?? book.toc[0]?.chapterId;
+      }
     }
     if (chapterId) navigate(`/reader/${book.id}/${encodeURIComponent(chapterId)}`);
   };
 
-  const warmBook = (book: BookRecord, targetChapterId?: string) => {
+  const warmBook = (book: BookRecord) => {
     void libraryRepository.getChapters(book.id);
-    const chId = targetChapterId ?? progressByBook[book.id]?.chapterId ?? book.toc[0]?.chapterId;
+    const chId = progressByBook[book.id]?.chapterId ?? firstOpeningChapterId(book) ?? book.toc[0]?.chapterId;
     if (chId) {
       const key = { bookId: book.id, chapterId: chId, targetLanguage: settings.targetLanguage };
       void translationRepository.getSegments(key);
@@ -102,6 +102,7 @@ export function LibraryPage() {
   };
 
   const deleteBook = async (book: BookRecord) => {
+    setMenuBookId(null);
     if (!window.confirm(`Delete "${book.title}" and all cached translations?`)) return;
     await libraryRepository.deleteBook(book.id);
     progressRepository.dropCachedProgress(book.id);
@@ -109,138 +110,130 @@ export function LibraryPage() {
     await loadBooks();
   };
 
-  const resumePercent = resume ? ((resume.chapterIndex + 1) / Math.max(1, resume.chapterCount)) * 100 : 0;
+  const renderCard = (book: BookRecord, featured = false) => {
+    const progress = progressByBook[book.id];
+    const percent = tocPercent(book, progress?.chapterId);
+    const menuOpen = menuBookId === book.id;
+    const statusText = percent !== null ? `Book · ${percent}%` : progress ? "Book · Reading" : "Book · New";
+
+    return (
+      <article
+        key={book.id}
+        className={`book-card${featured ? " featured" : ""}${menuOpen ? " menu-open" : ""}`}
+        role="button"
+        tabIndex={0}
+        onMouseEnter={() => warmBook(book)}
+        onFocus={() => warmBook(book)}
+        onClick={() => void openBook(book)}
+        onKeyDown={e => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void openBook(book); }
+        }}
+      >
+        <div className="book-card-cover">
+          {book.coverDataUrl ? (
+            <img src={book.coverDataUrl} alt="" loading="lazy" />
+          ) : (
+            <span className="book-card-monogram">{book.title.slice(0, 1).toUpperCase()}</span>
+          )}
+        </div>
+        <div className="book-card-meta">
+          <div className="book-card-title" title={book.title}>{book.title}</div>
+          <div className="book-card-author" title={book.author}>{book.author || "Unknown author"}</div>
+          <div className="book-card-status fig">{statusText}</div>
+        </div>
+        <div className="book-card-menu-wrap" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+          <button
+            className="book-card-more"
+            type="button"
+            aria-label={`More actions for ${book.title}`}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => setMenuBookId(cur => (cur === book.id ? null : book.id))}
+          >
+            <Icon name="more-horizontal" size={16} strokeWidth={2} />
+          </button>
+          {menuOpen && (
+            <div className="book-card-menu" role="menu">
+              {progress && (
+                <button
+                  className="book-card-menu-item"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setMenuBookId(null); void openBook(book, true); }}
+                >
+                  Start from beginning
+                </button>
+              )}
+              <button
+                className="book-card-menu-item danger"
+                type="button"
+                role="menuitem"
+                onClick={() => void deleteBook(book)}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  };
 
   return (
-    <div className="page-stack">
+    <div
+      className="library-page"
+      onDragEnter={e => { e.preventDefault(); dragDepthRef.current += 1; setDragging(true); }}
+      onDragOver={e => { e.preventDefault(); }}
+      onDragLeave={() => { dragDepthRef.current = Math.max(0, dragDepthRef.current - 1); if (dragDepthRef.current === 0) setDragging(false); }}
+      onDrop={e => { e.preventDefault(); dragDepthRef.current = 0; setDragging(false); void importFile(e.dataTransfer.files?.[0]); }}
+    >
       {error && (
         <div className="info-banner error-banner"><strong>Import error</strong><p>{error}</p></div>
       )}
 
-      <div className="page-opening">
-        <div>
-          <h2 className="section-title">Library</h2>
-          <p>Everything — files, progress, translations — stays on this device.</p>
-        </div>
-        <div className="page-opening-actions">
-          <span className="fig page-stat">{books.length} book{books.length === 1 ? "" : "s"}</span>
-          <button className="button" type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-            <Icon name="plus" size={15} strokeWidth={2} />
-            {busy ? "Importing…" : "Import EPUB"}
-          </button>
-        </div>
+      <div className="library-head">
+        <h2 className="section-title">Library</h2>
+        <button className="button" type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+          <Icon name="plus" size={15} strokeWidth={2} />
+          {busy ? "Importing…" : "Import EPUB"}
+        </button>
       </div>
 
-      <div className="rule" />
       {loading && <p className="muted">Loading your library…</p>}
 
-      {resume && (
-        <section className="continue-section">
-          <div className="cover-plate">
-            {resume.book.coverDataUrl ? <img src={resume.book.coverDataUrl} alt={`${resume.book.title} cover`} /> : (
-              <div className="cover-typographic">
-                <div className="kicker fig muted">{resume.book.createdAt.slice(0, 4)}</div>
-                <div className="cover-typographic-foot">
-                  <span className="rule" />
-                  <div className="cover-title">{resume.book.title}</div>
-                  <div className="cover-author">{resume.book.author}</div>
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="continue-body">
-            <div className="kicker continue-kicker">Continue reading</div>
-            <div className="continue-title">
-              <h3>{resume.book.title}</h3>
-              <div className="continue-byline">{resume.book.author}{settings.targetLanguage ? ` · ${settings.targetLanguage}` : ""}</div>
-            </div>
-            <div className="continue-resume">
-              <div className="continue-resume-line">
-                <span>{resume.chapterTitle}</span>
-                <span className="fig">Chapter {String(resume.chapterIndex + 1).padStart(2, "0")} / {resume.chapterCount}</span>
-              </div>
-              <div className="progress-rule">
-                <div className="progress-rule-fill" style={{ width: `${resumePercent}%` }} />
-                <div className="progress-rule-tick" style={{ left: `${resumePercent}%` }} />
-              </div>
-              <div className="fig continue-note">Last opened {relativeTime(resume.lastOpened)}</div>
-            </div>
-            <div className="continue-actions">
-              <button
-                className="button" type="button"
-                onMouseEnter={() => warmBook(resume.book, resume.chapterId)}
-                onFocus={() => warmBook(resume.book, resume.chapterId)}
-                onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.chapterId)}`)}
-              >Continue reading</button>
-              {resume.firstChapterId && (
-                <button className="button secondary" type="button" onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.firstChapterId!)}`)}>Start from the beginning</button>
-              )}
-            </div>
+      {!loading && books.length === 0 && (
+        <div className="library-empty">
+          <p className="muted">No books yet. Drop an <span className="fig">.epub</span> anywhere or import one to start reading.</p>
+          <button className="button" type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+            <Icon name="plus" size={15} strokeWidth={2} />
+            Import EPUB
+          </button>
+        </div>
+      )}
+
+      {continueBooks.length > 0 && (
+        <section className="library-section">
+          <h3 className="library-section-title">Continue Reading</h3>
+          <div className="book-card-grid">
+            {continueBooks.map(book => renderCard(book, true))}
           </div>
         </section>
       )}
 
-      <section className="library-index">
-        <RuleHeading>All books</RuleHeading>
-        {books.length ? (
-          <div className="table-scroll">
-            <table className="table">
-              <thead><tr>
-                <th style={{ width: 56 }} /><th>Title</th><th style={{ width: 150 }}>Author</th>
-                <th style={{ width: 110, textAlign: "right" }}>Chapters</th>
-                <th style={{ width: 210 }}>Last read</th><th style={{ width: 180 }} />
-              </tr></thead>
-              <tbody>
-                {books.map(book => {
-                  const pos = tocPosition(book, progressByBook[book.id]?.chapterId);
-                  return (
-                    <tr key={book.id}>
-                      <td style={{ paddingBlock: 12 }}>
-                        <div className="book-thumb">
-                          {book.coverDataUrl ? <img src={book.coverDataUrl} alt="" /> : book.title.slice(0, 1).toUpperCase()}
-                        </div>
-                      </td>
-                      <td><span className="book-row-title" title={book.title}>{book.title}</span></td>
-                      <td className="book-row-author">{book.author}</td>
-                      <td style={{ textAlign: "right" }}>{new Set(book.toc.map(t => t.chapterId)).size || "—"}</td>
-                      <td>
-                        {pos ? (
-                          <div className="book-row-progress">
-                            <span className="fig">{pos.label} · {Math.round(pos.percent)}%</span>
-                            <div className="progress-rule"><div className="progress-rule-fill" style={{ width: `${pos.percent}%` }} /></div>
-                          </div>
-                        ) : <span className="muted">Not opened yet</span>}
-                      </td>
-                      <td>
-                        <div className="book-row-actions">
-                          <button
-                            className="button secondary compact" type="button"
-                            onMouseEnter={() => warmBook(book)}
-                            onFocus={() => warmBook(book)}
-                            onClick={() => void openBook(book)}
-                          >Open</button>
-                          <button className="button ghost compact" type="button" onClick={() => void deleteBook(book)}>Delete</button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {libraryBooks.length > 0 && (
+        <section className="library-section">
+          <h3 className="library-section-title">{continueBooks.length > 0 ? "All Books" : "Books"}</h3>
+          <div className="book-card-grid">
+            {libraryBooks.map(book => renderCard(book, false))}
           </div>
-        ) : !loading ? (
-          <p className="muted">No books yet. Import an <span className="fig">.epub</span> to start a bilingual shelf.</p>
-        ) : null}
+        </section>
+      )}
 
-        <div
-          className={dragging ? "drop-target over" : "drop-target"}
-          onDragOver={e => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={e => { e.preventDefault(); setDragging(false); void importFile(e.dataTransfer.files?.[0]); }}
-        >
-          Drop an <span className="fig">.epub</span> here to add it to the shelf
+      {dragging && (
+        <div className="library-drop-overlay" aria-hidden="true">
+          <div className="library-drop-card">Drop <span className="fig">.epub</span> to add to Library</div>
         </div>
-      </section>
+      )}
 
       <input
         ref={fileInputRef} type="file" accept=".epub,application/epub+zip" hidden
@@ -259,23 +252,14 @@ function orderedTocChapters(book: BookRecord) {
   });
 }
 
-function tocPosition(book: BookRecord, chapterId: string | undefined) {
+function firstOpeningChapterId(book: BookRecord): string | undefined {
+  const ordered = orderedTocChapters(book);
+  return (ordered.find(c => !FRONTMATTER_LABEL_RE.test(c.label.trim())) ?? ordered[0])?.chapterId;
+}
+
+function tocPercent(book: BookRecord, chapterId: string | undefined): number | null {
   if (!chapterId || !book.toc.length) return null;
   const ordered = orderedTocChapters(book);
   const index = ordered.findIndex(item => item.chapterId === chapterId);
-  return index < 0 ? null : { label: ordered[index].label, percent: ((index + 1) / ordered.length) * 100 };
-}
-
-function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "recently";
-  const mins = Math.round((Date.now() - then) / 60_000);
-  if (mins < 1) return "just now";
-  const units: [number, string][] = [[60, "minute"], [24, "hour"], [30, "day"], [Infinity, "month"]];
-  let n = mins;
-  for (const [limit, unit] of units) {
-    if (n < limit) return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
-    n = Math.round(n / limit);
-  }
-  return "recently";
+  return index < 0 ? null : Math.round(((index + 1) / ordered.length) * 100);
 }
