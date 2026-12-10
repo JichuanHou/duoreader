@@ -1,0 +1,164 @@
+[
+  {
+    "id": "nonfiction_energy",
+    "title": "Foundations of Industrial Power",
+    "author": "M. Lindholm",
+    "lang": "en",
+    "genre": "nonfiction-science",
+    "blocks": [
+      {
+        "blockId": "nf::0",
+        "kind": "h2",
+        "tagName": "h2",
+        "sourceHtml": "<h2>1. From Muscle to Coal</h2>",
+        "sourceText": "1. From Muscle to Coal",
+        "translatable": true,
+        "order": 0
+      },
+      {
+        "blockId": "nf::1",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>For millennia, every agrarian civilization operated within a tight photosynthetic ceiling: all mechanical work came from human muscles, draft animals, and modest waterwheels, while heat depended almost entirely on wood, charcoal, and crop residues.</p>",
+        "sourceText": "For millennia, every agrarian civilization operated within a tight photosynthetic ceiling: all mechanical work came from human muscles, draft animals, and modest waterwheels, while heat depended almost entirely on wood, charcoal, and crop residues.",
+        "translatable": true,
+        "order": 1
+      },
+      {
+        "blockId": "nf::2",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>Even after Thomas Newcomen installed his atmospheric pumping engine at a Staffordshire colliery in 1712, thermal efficiency barely exceeded half a percent—so wasteful that the machine made economic sense only at the pithead where unsalable coal dust lay free for the shoveling.</p>",
+        "sourceText": "Even after Thomas Newcomen installed his atmospheric pumping engine at a Staffordshire colliery in 1712, thermal efficiency barely exceeded half a percent—so wasteful that the machine made economic sense only at the pithead where unsalable coal dust lay free for the shoveling.",
+        "translatable": true,
+        "order": 2
+      },
+      {
+        "blockId": "nf::3",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>It took James Watt's separate condenser, refined in partnership with Matthew Boulton in Birmingham during the 1770s, to quadruple fuel economy and uncouple prime movers from both riverbanks and coalfields. By 1800, however, Boulton &amp; Watt had built fewer than five hundred engines; the age of steam had begun, yet animal sinew still moved the world.</p>",
+        "sourceText": "It took James Watt's separate condenser, refined in partnership with Matthew Boulton in Birmingham during the 1770s, to quadruple fuel economy and uncouple prime movers from both riverbanks and coalfields. By 1800, however, Boulton & Watt had built fewer than five hundred engines; the age of steam had begun, yet animal sinew still moved the world.",
+        "translatable": true,
+        "order": 3
+      },
+      {
+        "blockId": "nf::4",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>That lag is a recurring lesson in energy history: breakthroughs in principle are rapid, whereas transitions in material infrastructure unfold across generations.</p>",
+        "sourceText": "That lag is a recurring lesson in energy history: breakthroughs in principle are rapid, whereas transitions in material infrastructure unfold across generations.",
+        "translatable": true,
+        "order": 4
+      }
+    ]
+  },
+  {
+    "id": "historical_vienna",
+    "title": "Letters from the Ringstrasse",
+    "author": "H. von Berg",
+    "lang": "en",
+    "genre": "historical-literary-dialogue",
+    "blocks": [
+      {
+        "blockId": "hv::0",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>Dr. Josef Breuer set his spectacles beside the brass lamp and studied the envelope a second time. The handwriting was upright, clipped, and unmistakably impatient.</p>",
+        "sourceText": "Dr. Josef Breuer set his spectacles beside the brass lamp and studied the envelope a second time. The handwriting was upright, clipped, and unmistakably impatient.",
+        "translatable": true,
+        "order": 0
+      },
+      {
+        "blockId": "hv::1",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>\"You have already refused him once, Josef,\" Mathilde said without lifting her eyes from her ledger. \"Why invite another evening of migraines into this house?\"</p>",
+        "sourceText": "\"You have already refused him once, Josef,\" Mathilde said without lifting her eyes from her ledger. \"Why invite another evening of migraines into this house?\"",
+        "translatable": true,
+        "order": 1
+      },
+      {
+        "blockId": "hv::2",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>\"He is not asking for a consultation,\" Breuer replied quietly. \"He insists he is merely passing through Vienna on his way to Basel. Which, knowing the professor, means he is desperate and too proud to name it.\"</p>",
+        "sourceText": "\"He is not asking for a consultation,\" Breuer replied quietly. \"He insists he is merely passing through Vienna on his way to Basel. Which, knowing the professor, means he is desperate and too proud to name it.\"",
+        "translatable": true,
+        "order": 2
+      },
+      {
+        "blockId": "hv::3",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>Mathilde closed the ledger with a soft thud. \"Pride is a poor reason to let a man suffer, and a worse reason for a physician to play priest.\"</p>",
+        "sourceText": "Mathilde closed the ledger with a soft thud. \"Pride is a poor reason to let a man suffer, and a worse reason for a physician to play priest.\"",
+        "translatable": true,
+        "order": 3
+      },
+      {
+        "blockId": "hv::4",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>\"I have no wish to play priest,\" Breuer murmured, turning back toward the frosted window. \"Only to listen before the silence hardens into something neither of us can reach...\"</p>",
+        "sourceText": "\"I have no wish to play priest,\" Breuer murmured, turning back toward the frosted window. \"Only to listen before the silence hardens into something neither of us can reach...\"",
+        "translatable": true,
+        "order": 4
+      }
+    ]
+  },
+  {
+    "id": "jp_school_banter",
+    "title": "放課後の図書準備室",
+    "author": "佐伯 悠",
+    "lang": "ja",
+    "genre": "modern-japanese-light-novel",
+    "blocks": [
+      {
+        "blockId": "jp::0",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>２‐Ｅの教室を出て廊下を曲がると、夕焼けで赤く染まった窓際に、小鳥遊が缶コーヒーを持ったまま立っていた。</p>",
+        "sourceText": "２‐Ｅの教室を出て廊下を曲がると、夕焼けで赤く染まった窓際に、小鳥遊が缶コーヒーを持ったまま立っていた。",
+        "translatable": true,
+        "order": 0
+      },
+      {
+        "blockId": "jp::1",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>「遅いよ、高瀬。部室の鍵、職員室に返し忘れてたんでしょ」</p>",
+        "sourceText": "「遅いよ、高瀬。部室の鍵、職員室に返し忘れてたんでしょ」",
+        "translatable": true,
+        "order": 1
+      },
+      {
+        "blockId": "jp::2",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>「いや、忘れてたわけじゃなくて……ちょっと、担任に捕まったというか」</p>",
+        "sourceText": "「いや、忘れてたわけじゃなくて……ちょっと、担任に捕まったというか」",
+        "translatable": true,
+        "order": 2
+      },
+      {
+        "blockId": "jp::3",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>「ふーん。まあいいけど。あ、そういえば来週の文化祭、うちの班、展示パネルがまだ半分しかできてないらしいよ」</p>",
+        "sourceText": "「ふーん。まあいいけど。あ、そういえば来週の文化祭、うちの班、展示パネルがまだ半分しかできてないらしいよ」",
+        "translatable": true,
+        "order": 3
+      },
+      {
+        "blockId": "jp::4",
+        "kind": "p",
+        "tagName": "p",
+        "sourceHtml": "<p>彼女はプルタブを軽く鳴らして笑った。どこか他人事みたいな言い方だったが、机の端に置かれたカッターナイフと青い定規を見る限り、さっきまで一人で作業していたのは明らかだった。</p>",
+        "sourceText": "彼女はプルタブを軽く鳴らして笑った。どこか他人事みたいな言い方だったが、机の端に置かれたカッターナイフと青い定規を見る限り、さっきまで一人で作業していたのは明らかだった。",
+        "translatable": true,
+        "order": 4
+      }
+    ]
+  }
+]

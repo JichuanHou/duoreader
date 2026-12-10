@@ -66,3 +66,23 @@ Source of truth: `src/pages/LibraryPage.tsx`, `src/pages/ReaderPage.tsx`, `src/p
 - Run `npm test` (property-based regression suite in `tests/properties.test.ts`) and `npm run build` before every commit.
 - Bump `PARSER_VERSION` in `src/services/epub.ts` whenever EPUB HTML/CSS parsing changes so previously imported books reparse automatically while preserving saved translations.
 - Keep `tsc --noEmit --noUnusedLocals --noUnusedParameters` clean; bias toward deleting dead code and unused CSS over adding compatibility layers.
+
+### Mandatory Translation Evaluation Workflow
+Whenever an agent modifies `src/services/translation.ts`, `DEFAULT_PROMPT` (`src/app/types.ts`), `src/services/glossary.ts`, or `BookDossier` logic, it **must** run the 5-axis translation benchmark (`tests/eval-translation.ts`, fixtures in `tests/eval-fixtures.json`) against the real production pipeline before committing:
+
+1. **Capture baseline before editing** (or from `HEAD`):
+   ```bash
+   DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_DOSSIER_MODEL=gemini-4-neon DUOREADER_JUDGE_MODEL=gemini-4-neon \
+     npm run eval:translation -- --out /tmp/duoreader-eval-base.json
+   ```
+   Pass `--dataset <path>` to evaluate against a larger local multi-book dataset when available.
+2. **Evaluate candidate after editing** with blind swapped-order A/B comparison against the baseline:
+   ```bash
+   DUOREADER_API_KEY=... DUOREADER_MODEL=gemini-3.8-flash DUOREADER_DOSSIER_MODEL=gemini-4-neon DUOREADER_JUDGE_MODEL=gemini-4-neon \
+     npm run eval:translation -- --baseline /tmp/duoreader-eval-base.json --out /tmp/duoreader-eval-after.json
+   ```
+3. **Pass criteria (all required)**:
+   - **5-axis score** (`fidelity_restraint`, `register_era`, `literary_fluency`, `coherence`, `terminology`, 0–10 each, `/50` total): average must not regress below baseline (target `>= 45 / 50` with a strong judge model).
+   - **Blind A/B pairwise check** (forward + swapped A/B order to eliminate position bias): net-positive or tie across books; investigate any clear loss before shipping.
+   - **Token & reliability gate**: `failedBlocks === 0`, `httpErrors === 0`, and `totalTokens` must not increase substantially without a clear, measured quality gain.
+   - Never hardcode or commit API keys, `.env` files, or copyrighted book dumps into the repository.

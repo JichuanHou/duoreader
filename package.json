@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "esbuild tests/properties.test.ts --bundle --platform=node --format=esm --outfile=/tmp/duoreader-props.mjs && node --test /tmp/duoreader-props.mjs"
+    "test": "esbuild tests/properties.test.ts --bundle --platform=node --format=esm --outfile=/tmp/duoreader-props.mjs && node --test /tmp/duoreader-props.mjs",
+    "eval:translation": "esbuild tests/eval-translation.ts --bundle --platform=node --format=esm --outfile=/tmp/duoreader-eval.mjs && NODE_USE_ENV_PROXY=1 node /tmp/duoreader-eval.mjs"
   },
   "dependencies": {
     "jszip": "^3.10.1",
