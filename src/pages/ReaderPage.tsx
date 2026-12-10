@@ -1068,6 +1068,18 @@ export function ReaderPage() {
                   <Icon name="languages" size={15} />
                 </button>
               )}
+              <button
+                className={sidebarOpen ? "pill-button overflow-trigger active" : "pill-button overflow-trigger"}
+                type="button"
+                onClick={() => setSidebarOpen(c => !c)}
+                aria-expanded={sidebarOpen}
+                aria-haspopup="dialog"
+                aria-label="Book terms"
+                title="Book terms"
+              >
+                <Icon name="book-marked" size={15} />
+                {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
+              </button>
               <div className="reader-overflow reader-appearance-wrap">
                 <button
                   className={appearanceOpen ? "pill-button aa-pill active" : "pill-button aa-pill"}
@@ -1090,11 +1102,9 @@ export function ReaderPage() {
                   aria-expanded={overflowOpen} aria-haspopup="menu" aria-label="More actions" title="More"
                 >
                   <Icon name="more-horizontal" size={16} strokeWidth={2} />
-                  {attentionCount > 0 && <span className="overflow-dot" aria-hidden="true" />}
                 </button>
                 {overflowOpen && (
                   <div className="reader-overflow-menu" role="menu">
-                    {menuItem(sidebarOpen ? "Hide terms" : "Book terms", false, () => setSidebarOpen(c => !c), attentionCount)}
                     {!translationBusy && translationEnabled && translatedCount < totalBlocks && (
                       menuItem("Translate full chapter", !currentChapter, () => void runTranslation("resume", { priorityBlockId: visibleBlockIdRef.current }))
                     )}
