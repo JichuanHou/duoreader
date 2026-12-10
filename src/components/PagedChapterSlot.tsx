@@ -10,6 +10,7 @@ export interface PagedChapterSlotProps {
   segmentsByBlockId: Record<string, TranslationSegmentRecord>;
   translating: boolean;
   readingMode: ReadingMode;
+  useBookFont: boolean;
   stageWidth: number;
   stageHeight: number;
   colWidth: number;
@@ -29,7 +30,7 @@ export interface PagedChapterSlotProps {
 }
 
 const PagedChapterBody = memo(function PagedChapterBody({
-  chapter, bookLanguage, segmentsByBlockId, translating, readingMode,
+  chapter, bookLanguage, segmentsByBlockId, translating, readingMode, useBookFont,
   stageHeight, colWidth, colGap, onLinkActivate, onRetryBlock,
   reviewingBlockId, reviewBusy, reviewNotes, onReviewBlock, onDismissReview, onRevertReview,
 }: Omit<PagedChapterSlotProps, "role" | "stageWidth" | "stepWidth" | "pageIndex" | "onMeasurePages" | "stageRef">) {
@@ -43,7 +44,7 @@ const PagedChapterBody = memo(function PagedChapterBody({
       }}
     >
       <style>{chapter.styleText ?? ""}</style>
-      <style>{buildReaderTypographyOverrides(chapter.chapterId)}</style>
+      <style>{buildReaderTypographyOverrides(chapter.chapterId, useBookFont)}</style>
       {chapter.blocks.map(block => (
         <ReaderBlock
           key={block.blockId} block={block} chapterScopeId={chapter.chapterId}
@@ -112,6 +113,7 @@ export const PagedChapterSlot = memo(function PagedChapterSlot(props: PagedChapt
         segmentsByBlockId={segmentsByBlockId}
         translating={props.translating}
         readingMode={readingMode}
+        useBookFont={props.useBookFont}
         stageHeight={stageHeight}
         colWidth={props.colWidth}
         colGap={colGap}

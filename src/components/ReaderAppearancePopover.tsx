@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { DEFAULT_SETTINGS, type AppSettings, type ReadingMode, type ThemeId } from "../app/types";
+import { BOOK_FONT_FAMILY } from "../services/readerStyles";
 import { SegmentedControl } from "./SegmentedControl";
 
 const FONT_OPTIONS = [
+  [BOOK_FONT_FAMILY, "Original — book font"],
   ['"Lora", Georgia, serif', "Lora — book serif"],
   ['"Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif', "Iowan Old Style"],
   ['"Charter", "Bitstream Charter", Georgia, serif', "Charter"],

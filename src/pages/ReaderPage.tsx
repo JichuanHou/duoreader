@@ -22,7 +22,7 @@ import {
 } from "../services/glossary";
 import { collectChapterNotes, documentOfBlock, findNote, noteBodyText, type NoteTarget } from "../services/notes";
 import { computeBookProgress, resolveChapterEntryPage, type ChapterEntryIntent } from "../services/pagination";
-import { buildReaderTypographyOverrides } from "../services/readerStyles";
+import { buildReaderTypographyOverrides, isBookFontFamily } from "../services/readerStyles";
 import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
 import { resolvePath, sha256Hex, stripFragment, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
@@ -1149,6 +1149,7 @@ export function ReaderPage() {
                     segmentsByBlockId={segmentsByChapter[chapter.chapterId] ?? EMPTY_SEGMENTS}
                     translating={role === "current" && translationBusy}
                     readingMode={readingMode}
+                    useBookFont={isBookFontFamily(settings.fontFamily)}
                     stageWidth={stageBox.width}
                     stageHeight={stageBox.height}
                     colWidth={colWidth}
@@ -1185,7 +1186,7 @@ export function ReaderPage() {
             <div className="reader-scroll" ref={scrollRef} onMouseUp={handleSourceSelection} onMouseDown={() => setTermDraft(null)}>
               <div className="reader-grid">
                 <style>{currentChapter?.styleText ?? ""}</style>
-                <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId) : ""}</style>
+                <style>{currentChapter ? buildReaderTypographyOverrides(currentChapter.chapterId, isBookFontFamily(settings.fontFamily)) : ""}</style>
                 {currentChapter?.blocks.map(block => (
                   <ReaderBlock
                     key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}

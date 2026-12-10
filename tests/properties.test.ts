@@ -263,6 +263,10 @@ test("property: CSS and typography overrides preserve all fixed layout invariant
   assert.ok(css.includes("font-family: inherit !important;"), "prose children must inherit reader font-family");
   assert.ok(css.includes(":not(pre):not(code)"), "code blocks must keep monospace");
 
+  const bookFontCss = buildReaderTypographyOverrides("test-scope-1", true);
+  assert.ok(!bookFontCss.includes("font-family:"), "book font mode must not override embedded EPUB font-family");
+  assert.ok(bookFontCss.includes("font-size: inherit !important;"), "book font mode must still honor reader font size");
+
   const pagesCss = readFileSync(resolve(process.cwd(), "src/styles/pages.css"), "utf8");
   assert.ok(pagesCss.includes(".reader-main { display: flex; flex-direction: column;"), "reader-main must stay flex column");
   assert.ok(pagesCss.includes(".reader-page:has(.reader-paged-viewport) { grid-template-rows: minmax(0, 1fr); height: 100vh; }"), "paged viewport must keep 100vh below 1200px");

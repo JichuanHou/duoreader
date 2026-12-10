@@ -1,5 +1,5 @@
 const READER_OWNED_ROOT_PROP =
-  /^(?:all|background(?:-.+)?|color|font|font-family|font-size(?:-.+)?|line-height|margin(?:-.+)?|padding(?:-.+)?|border(?:-.+)?|(?:min-|max-)?(?:width|height|inline-size|block-size)|display|position|top|right|bottom|left|inset(?:-.+)?|float|clear|overflow(?:-.+)?|box-sizing)$/;
+  /^(?:all|background(?:-.+)?|color|font|font-size(?:-.+)?|line-height|margin(?:-.+)?|padding(?:-.+)?|border(?:-.+)?|(?:min-|max-)?(?:width|height|inline-size|block-size)|display|position|top|right|bottom|left|inset(?:-.+)?|float|clear|overflow(?:-.+)?|box-sizing)$/;
 
 interface ScopedSelector { selector: string; targetsRoot: boolean; }
 interface SelectorParts { compounds: string[]; combinators: string[]; }

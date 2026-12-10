@@ -27,7 +27,7 @@ const MIME_TYPES: Record<string, string> = {
   svg: "image/svg+xml", woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf",
 };
 
-export const PARSER_VERSION = 12;
+export const PARSER_VERSION = 13;
 
 const FRONTMATTER_RE = /^(?:cover|title\s*page|half\s*title|copyright|colophon|imprint|dedication|epigraph|contents|table\s+of\s+contents|toc|also\s+by|praise|front\s*matter|about\s+the\s+author|acknowledg(?:e)?ments?|目录|封面|版权|扉页|献词|致谢)$/i;
 
