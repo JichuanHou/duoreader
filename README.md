@@ -1,5 +1,7 @@
 # DuoReader
 
+English | [简体中文](./README.zh-CN.md)
+
 Local-first bilingual EPUB reader built with React, Vite, and TypeScript. Books, reading progress, translations, glossaries, and API credentials stay locally in your browser.
 
 ## Features
@@ -53,3 +55,7 @@ npm run eval:translation
 ```
 
 - **Browser EPUB style suite**: start `npm run dev` and open `http://localhost:5173/tests/epub-styles.html`.
+
+## License
+
+[MIT](./LICENSE)
