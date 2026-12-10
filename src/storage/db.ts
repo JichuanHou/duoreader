@@ -25,7 +25,7 @@ const stores: Record<keyof StoreMap, { keyPath: string; indexes?: Record<string,
 
 let dbPromise: Promise<IDBDatabase> | undefined;
 
-export function openDatabase(): Promise<IDBDatabase> {
+function openDatabase(): Promise<IDBDatabase> {
   return (dbPromise ??= new Promise((resolve, reject) => {
     const req = indexedDB.open("duoreader-db", 4);
     req.onerror = () => { dbPromise = undefined; reject(req.error); };

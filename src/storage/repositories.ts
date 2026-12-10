@@ -166,6 +166,18 @@ export class TranslationRepository {
     this.setBounded(this.segmentsCache, cacheKey, list);
     return list;
   }
+  async getBookSegments(bookId: string, targetLanguage: string): Promise<Map<string, TranslationSegmentRecord[]>> {
+    const range = IDBKeyRange.bound([bookId], [bookId, []]);
+    const all = await dbGetAllByIndex("translationSegments", "translationLookup", range);
+    const byChapter = new Map<string, TranslationSegmentRecord[]>();
+    for (const seg of all) {
+      if (seg.targetLanguage !== targetLanguage) continue;
+      const list = byChapter.get(seg.chapterId);
+      if (list) list.push(seg);
+      else byChapter.set(seg.chapterId, [seg]);
+    }
+    return byChapter;
+  }
   async getJob(input: TranslationKey): Promise<TranslationJobRecord | undefined> {
     const cacheKey = translationKey(input);
     if (this.jobsCache.has(cacheKey)) return this.jobsCache.get(cacheKey);

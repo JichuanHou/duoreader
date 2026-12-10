@@ -10,6 +10,8 @@ import {
 } from "../src/services/glossary";
 import { extractStructuredPayload } from "../src/services/modelApi";
 import { findNote } from "../src/services/notes";
+import { ChapterSegmentsStore } from "../src/storage/segmentsStore";
+import { analyzeGlossaryAsync } from "../src/workers/computeClient";
 import { services } from "../src/app/AppContext";
 import { computeBookProgress, resolveChapterEntryPage } from "../src/services/pagination";
 import { buildReaderTypographyOverrides } from "../src/services/readerStyles";
@@ -325,4 +327,52 @@ test("regression: findNote returns null instead of throwing on malformed percent
 test("regression: AppContext translationOrchestrator shares services.translationRepository", () => {
   const orchRepo = (services.translationOrchestrator as unknown as { repository: unknown }).repository;
   assert.equal(orchRepo, services.translationRepository);
+});
+
+test("property: ChapterSegmentsStore notifies only changed block listeners out of 250 blocks", () => {
+  const store = new ChapterSegmentsStore();
+  const counts = new Array<number>(250).fill(0);
+  const unsubs = counts.map((_, i) => store.subscribeBlock("ch1", `b${i}`, () => { counts[i] += 1; }));
+  let chapterCalls = 0;
+  const unsubCh = store.subscribeChapter("ch1", () => { chapterCalls += 1; });
+
+  const seg = (i: number, text: string): TranslationSegmentRecord => ({
+    id: `s${i}`, bookId: "b1", chapterId: "ch1", targetLanguage: "zh", model: "m", promptHash: "p",
+    blockId: `b${i}`, translatedText: text, status: "completed", updatedAt: "2026-01-01T00:00:00Z",
+  });
+
+  store.patchBlocks("ch1", [seg(42, "译文42")]);
+  assert.equal(counts[42], 1);
+  assert.equal(counts.reduce((a, b) => a + b, 0), 1, "only 1 of 250 block listeners may fire");
+  assert.equal(chapterCalls, 1);
+
+  // Identical patch must be a no-op
+  store.patchBlocks("ch1", [seg(42, "译文42")]);
+  assert.equal(counts[42], 1);
+  assert.equal(chapterCalls, 1);
+
+  // Delete notifies only the deleted block
+  store.deleteBlocks("ch1", ["b42"]);
+  assert.equal(counts[42], 2);
+  assert.equal(counts.reduce((a, b) => a + b, 0), 2);
+  assert.equal(store.getBlock("ch1", "b42"), undefined);
+
+  unsubs.forEach((u) => u());
+  unsubCh();
+});
+
+test("regression: analyzeGlossaryAsync returns matching conflicts and contradictions", async () => {
+  const now = "2026-01-01T00:00:00Z";
+  const c1 = createTermEntry({ sourceTerm: "Kaladin Stormblessed", targetTerm: "卡拉丁·风暴祝福", bookId: "b1", targetLanguage: "zh", status: "confirmed", origin: "manual", now });
+  const c2 = createTermEntry({ sourceTerm: "Kaladin", targetTerm: "卡拉丹", bookId: "b1", targetLanguage: "zh", status: "confirmed", origin: "manual", now });
+  const ch: ChapterRecord = {
+    id: "b1::c1", bookId: "b1", chapterId: "c1", href: "c1.xhtml", title: "C1", order: 0, styleText: "",
+    blocks: [{ blockId: "b0", kind: "p", tagName: "p", sourceHtml: "<p>Kaladin walked.</p>", sourceText: "Kaladin walked.", translatable: true, order: 0 }],
+  };
+  const segs: Record<string, TranslationSegmentRecord> = {
+    b0: { id: "s0", bookId: "b1", chapterId: "c1", targetLanguage: "zh", model: "m", promptHash: "p", blockId: "b0", translatedText: "某人走了。", status: "completed", updatedAt: now },
+  };
+  const res = await analyzeGlossaryAsync([c1, c2], ch, segs);
+  assert.equal(res.conflicts.length, 1);
+  assert.equal(res.contradictions.length, 1);
 });

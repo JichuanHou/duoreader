@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAppContext } from "../app/AppContext";
+import { importEpubBook, useAppContext } from "../app/AppContext";
+import { useDismiss } from "../app/useDismiss";
 import type { BookRecord, ProgressRecord } from "../app/types";
 import { Icon } from "../components/Icon";
 import { findOpeningChapter, isFrontmatterTitle } from "../services/epub";
 
 export function LibraryPage() {
-  const { epubIngestService, libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
+  const { libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -20,19 +21,8 @@ export function LibraryPage() {
 
   useEffect(() => { void loadBooks(); }, []);
 
-  useEffect(() => {
-    if (!menuBookId) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement | null)?.closest(".book-card-menu-wrap")) setMenuBookId(null);
-    };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuBookId(null); };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuBookId]);
+  const closeMenu = useCallback(() => setMenuBookId(null), []);
+  useDismiss(!!menuBookId, closeMenu, { selector: ".book-card-menu-wrap" });
 
   const { continueBooks, libraryBooks } = useMemo(() => {
     const opened = books
@@ -63,15 +53,9 @@ export function LibraryPage() {
     if (!file) return;
     setBusy(true);
     try {
-      const { book, chapters } = await epubIngestService.ingest(file);
-      await libraryRepository.saveBook(book);
-      await libraryRepository.replaceChapters(book.id, chapters);
+      const target = await importEpubBook(file);
       setError(null);
-      const opening = findOpeningChapter(chapters);
-      if (opening?.chapterId) {
-        navigate(`/reader/${book.id}/${encodeURIComponent(opening.chapterId)}`);
-        return;
-      }
+      if (target) { navigate(target); return; }
       await loadBooks();
     } catch (err) { setError(err instanceof Error ? err.message : "Failed to import EPUB."); }
     finally { setBusy(false); }

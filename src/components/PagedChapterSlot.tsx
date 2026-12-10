@@ -1,13 +1,13 @@
 import { memo, useLayoutEffect, useRef } from "react";
-import type { ChapterRecord, ReadingMode, TranslationSegmentRecord } from "../app/types";
+import type { ChapterRecord, ReadingMode } from "../app/types";
 import { buildReaderTypographyOverrides } from "../services/readerStyles";
+import { useChapterSegmentsVersion } from "../storage/segmentsStore";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "./ReaderBlock";
 
 interface PagedChapterSlotProps {
   chapter: ChapterRecord;
   role: "prev" | "current" | "next";
   bookLanguage?: string;
-  segmentsByBlockId: Record<string, TranslationSegmentRecord>;
   translating: boolean;
   readingMode: ReadingMode;
   useBookFont: boolean;
@@ -30,7 +30,7 @@ interface PagedChapterSlotProps {
 }
 
 const PagedChapterBody = memo(function PagedChapterBody({
-  chapter, bookLanguage, segmentsByBlockId, translating, readingMode, useBookFont,
+  chapter, bookLanguage, translating, readingMode, useBookFont,
   stageHeight, colWidth, colGap, onLinkActivate, onRetryBlock,
   reviewingBlockId, reviewBusy, reviewNotes, onReviewBlock, onDismissReview, onRevertReview,
 }: Omit<PagedChapterSlotProps, "role" | "stageWidth" | "stepWidth" | "pageIndex" | "onMeasurePages" | "stageRef">) {
@@ -49,7 +49,7 @@ const PagedChapterBody = memo(function PagedChapterBody({
         <ReaderBlock
           key={block.blockId} block={block} chapterScopeId={chapter.chapterId}
           bodyClassName={chapter.bodyClassName} bodyDir={chapter.bodyDir}
-          bodyLang={chapter.bodyLang ?? bookLanguage} translation={segmentsByBlockId[block.blockId]}
+          bodyLang={chapter.bodyLang ?? bookLanguage}
           translating={translating} readingMode={readingMode}
           onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
           reviewing={reviewingBlockId === block.blockId}
@@ -63,11 +63,11 @@ const PagedChapterBody = memo(function PagedChapterBody({
   );
 });
 
-export const PagedChapterSlot = memo(function PagedChapterSlot(props: PagedChapterSlotProps) {
-  const {
-    chapter, role, segmentsByBlockId, readingMode,
-    stageWidth, stageHeight, colGap, stepWidth, pageIndex, onMeasurePages, stageRef,
-  } = props;
+export const PagedChapterSlot = memo(function PagedChapterSlot({
+  role, stageWidth, stepWidth, pageIndex, onMeasurePages, stageRef, ...bodyProps
+}: PagedChapterSlotProps) {
+  const { chapter, readingMode, stageHeight, colGap } = bodyProps;
+  const segmentsVersion = useChapterSegmentsVersion(chapter.chapterId);
   const localRef = useRef<HTMLDivElement | null>(null);
   const measuredPagesRef = useRef(1);
   const active = role === "current";
@@ -80,7 +80,7 @@ export const PagedChapterSlot = memo(function PagedChapterSlot(props: PagedChapt
     onMeasurePages(chapter.chapterId, pages);
     if (role === "prev") stage.scrollLeft = Math.max(0, pages - 1) * stepWidth;
     else if (role === "next") stage.scrollLeft = 0;
-  }, [chapter.chapterId, stageWidth, stageHeight, colGap, stepWidth, segmentsByBlockId, readingMode, onMeasurePages]);
+  }, [chapter.chapterId, stageWidth, stageHeight, colGap, stepWidth, segmentsVersion, readingMode, onMeasurePages]);
 
   useLayoutEffect(() => {
     const stage = localRef.current;
@@ -107,25 +107,7 @@ export const PagedChapterSlot = memo(function PagedChapterSlot(props: PagedChapt
         if (active && stageRef) stageRef(el);
       }}
     >
-      <PagedChapterBody
-        chapter={chapter}
-        bookLanguage={props.bookLanguage}
-        segmentsByBlockId={segmentsByBlockId}
-        translating={props.translating}
-        readingMode={readingMode}
-        useBookFont={props.useBookFont}
-        stageHeight={stageHeight}
-        colWidth={props.colWidth}
-        colGap={colGap}
-        onLinkActivate={props.onLinkActivate}
-        onRetryBlock={props.onRetryBlock}
-        reviewingBlockId={props.reviewingBlockId}
-        reviewBusy={props.reviewBusy}
-        reviewNotes={props.reviewNotes}
-        onReviewBlock={props.onReviewBlock}
-        onDismissReview={props.onDismissReview}
-        onRevertReview={props.onRevertReview}
-      />
+      <PagedChapterBody {...bodyProps} />
     </div>
   );
 });

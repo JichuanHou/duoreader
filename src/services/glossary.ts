@@ -109,6 +109,13 @@ function usableAliases(entry: GlossaryEntry): string[] {
 }
 
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const WORD_TOKEN_RE = /[\p{L}\p{N}_]+/gu;
+
+function termWordTokens(term: string): string[] | null {
+  if (UNSPACED_SCRIPT.test(term)) return null;
+  const tokens = term.toLowerCase().match(WORD_TOKEN_RE);
+  return tokens?.length ? tokens : null;
+}
 
 function sourceTermMatcher(sourceTerm: string): (text: string, lower?: string) => boolean {
   if (UNSPACED_SCRIPT.test(sourceTerm)) return (text) => text.includes(sourceTerm);
@@ -122,14 +129,25 @@ function sourceTermMatcher(sourceTerm: string): (text: string, lower?: string) =
   };
 }
 
-const containsSourceTerm = (text: string, sourceTerm: string) => sourceTermMatcher(sourceTerm)(text);
+function matchesWithWordSet(term: string, wordSet: Set<string>, haystack: string, lower: string): boolean {
+  const tokens = termWordTokens(term);
+  if (tokens) {
+    for (const token of tokens) if (!wordSet.has(token)) return false;
+    if (tokens.length === 1 && tokens[0].length === term.length) return true;
+  }
+  return sourceTermMatcher(term)(haystack, lower);
+}
 
 export function filterRelevantGlossary(entries: GlossaryEntry[], blockTexts: string[]): GlossaryEntry[] {
   const active = activeGlossaryEntries(entries);
   if (!active.length) return [];
   const haystack = blockTexts.join("\n");
   const lower = haystack.toLowerCase();
-  return active.filter((e) => sourceTermMatcher(e.sourceTerm)(haystack, lower) || usableAliases(e).some((a) => sourceTermMatcher(a)(haystack, lower)));
+  const wordSet = new Set(lower.match(WORD_TOKEN_RE) ?? []);
+  return active.filter((e) =>
+    matchesWithWordSet(e.sourceTerm, wordSet, haystack, lower) ||
+    usableAliases(e).some((a) => matchesWithWordSet(a, wordSet, haystack, lower)),
+  );
 }
 
 export function buildGlossaryPrompt(entries: GlossaryEntry[]): string {
@@ -152,30 +170,66 @@ export function detectGlossaryConflicts(
 ): GlossaryConflict[] {
   if (!chapter) return [];
   const translatedBlocks: { blockId: string; source: string; lower: string; translated: string }[] = [];
+  const blocksByWord = new Map<string, number[]>();
   for (const b of chapter.blocks) {
     const translated = segmentsByBlockId[b.blockId]?.translatedText;
-    if (b.sourceText && translated) translatedBlocks.push({ blockId: b.blockId, source: b.sourceText, lower: b.sourceText.toLowerCase(), translated });
+    if (!b.sourceText || !translated) continue;
+    const idx = translatedBlocks.length;
+    const lower = b.sourceText.toLowerCase();
+    translatedBlocks.push({ blockId: b.blockId, source: b.sourceText, lower, translated });
+    const seen = new Set<string>();
+    for (const token of lower.match(WORD_TOKEN_RE) ?? []) {
+      if (seen.has(token)) continue;
+      seen.add(token);
+      const list = blocksByWord.get(token);
+      if (list) list.push(idx);
+      else blocksByWord.set(token, [idx]);
+    }
   }
   if (!translatedBlocks.length) return [];
-  const chapterText = translatedBlocks.map((b) => b.source).join("\n");
-  const chapterLower = translatedBlocks.map((b) => b.lower).join("\n");
+  let chapterText: string | undefined;
 
   const findings: GlossaryConflict[] = [];
   for (const entry of entries) {
     if (termStatus(entry) !== "confirmed" || !entry.targetTerm.trim()) continue;
-    const match = sourceTermMatcher(entry.sourceTerm);
-    if (!match(chapterText, chapterLower)) continue;
+    const tokens = termWordTokens(entry.sourceTerm);
+    let candidateIndices: number[] | undefined;
+    let exactTokenMatch = false;
+    if (tokens) {
+      for (const token of tokens) {
+        const list = blocksByWord.get(token);
+        if (!list) { candidateIndices = []; break; }
+        if (!candidateIndices || list.length < candidateIndices.length) candidateIndices = list;
+      }
+      if (!candidateIndices?.length) continue;
+      exactTokenMatch = tokens.length === 1 && tokens[0].length === entry.sourceTerm.length;
+    } else {
+      chapterText ??= translatedBlocks.map((b) => b.source).join("\n");
+      if (!chapterText.includes(entry.sourceTerm)) continue;
+    }
+
+    const match = exactTokenMatch ? undefined : sourceTermMatcher(entry.sourceTerm);
     let matchedCount = 0;
     const blockIds: string[] = [];
     const observed = new Map<string, number>();
     let example = "";
+    let preparedRuns: PreparedRun[] | undefined;
 
-    for (const block of translatedBlocks) {
-      if (!match(block.source, block.lower)) continue;
-      if (block.translated.includes(entry.targetTerm)) { matchedCount += 1; continue; }
+    const visit = (block: { blockId: string; source: string; lower: string; translated: string }) => {
+      if (match && !match(block.source, block.lower)) return;
+      if (block.translated.includes(entry.targetTerm)) { matchedCount += 1; return; }
       blockIds.push(block.blockId);
       if (!example) example = block.translated.slice(0, 140);
-      for (const term of findRenderingVariants(entry.targetTerm, block.translated)) observed.set(term, (observed.get(term) ?? 0) + 1);
+      preparedRuns ??= prepareVariantRuns(entry.targetTerm);
+      for (const term of findRenderingVariants(preparedRuns, block.translated)) {
+        observed.set(term, (observed.get(term) ?? 0) + 1);
+      }
+    };
+
+    if (candidateIndices) {
+      for (const idx of candidateIndices) visit(translatedBlocks[idx]);
+    } else {
+      for (const block of translatedBlocks) visit(block);
     }
 
     if (!blockIds.length) continue;
@@ -271,16 +325,29 @@ function longestCommonSubstring(left: string, right: string): string {
   return best;
 }
 
+let editBufA = new Int32Array(64);
+let editBufB = new Int32Array(64);
+
 function editDistance(left: string, right: string): number {
-  let prev = Array.from({ length: right.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= left.length; i += 1) {
-    const curr = [i];
-    for (let j = 1; j <= right.length; j += 1) {
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
-    }
-    prev = curr;
+  const m = left.length, n = right.length;
+  if (n + 1 > editBufA.length) {
+    editBufA = new Int32Array(n + 16);
+    editBufB = new Int32Array(n + 16);
   }
-  return prev[right.length];
+  let prev = editBufA, curr = editBufB;
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    const lc = left.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j += 1) {
+      const sub = prev[j - 1] + (lc === right.charCodeAt(j - 1) ? 0 : 1);
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      curr[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+    }
+    const tmp = prev; prev = curr; curr = tmp;
+  }
+  return prev[n];
 }
 
 export function guessTargetTermInContext(
@@ -289,12 +356,13 @@ export function guessTargetTermInContext(
   segmentsByBlockId: Record<string, TranslationSegmentRecord>,
 ): string | undefined {
   if (!chapter || !sourceTerm.trim()) return undefined;
+  const match = sourceTermMatcher(sourceTerm);
   const naming: string[] = [];
   const rest: string[] = [];
   for (const block of chapter.blocks) {
     const translated = segmentsByBlockId[block.blockId]?.translatedText;
     if (!translated) continue;
-    (block.sourceText && containsSourceTerm(block.sourceText, sourceTerm) ? naming : rest).push(translated);
+    (block.sourceText && match(block.sourceText) ? naming : rest).push(translated);
   }
   if (!naming.length) return undefined;
 
@@ -317,21 +385,38 @@ export function guessTargetTermInContext(
   return viable.filter(([, hits]) => hits >= best * 0.8).sort((a, b) => b[0].length - a[0].length || b[1] - a[1])[0][0];
 }
 
-function findRenderingVariants(expected: string, text: string): string[] {
-  const found = new Set<string>();
+interface PreparedRun { run: string; tolerance: number; minOverlap: number; chars: Set<number>; }
+
+function prepareVariantRuns(expected: string): PreparedRun[] {
+  const runs: PreparedRun[] = [];
   for (const run of new Set<string>([expected, ...scriptRuns(expected, 2)])) {
     if (run.length < 2) continue;
     const tolerance = Math.max(1, Math.floor(run.length / 3));
-    const minOverlap = run.length - tolerance;
-    const runChars = new Set(run);
-    for (let i = 0; i + run.length <= text.length; i += 1) {
-      let overlap = 0;
-      for (let k = 0; k < run.length; k += 1) if (runChars.has(text[i + k])) overlap += 1;
-      if (overlap < minOverlap) continue;
-      const window = text.slice(i, i + run.length);
-      if (window === run || SENTENCE_BREAK.test(window)) continue;
-      const dist = editDistance(window, run);
-      if (dist > 0 && dist <= tolerance) found.add(window);
+    const chars = new Set<number>();
+    for (let i = 0; i < run.length; i += 1) chars.add(run.charCodeAt(i));
+    runs.push({ run, tolerance, minOverlap: run.length - tolerance, chars });
+  }
+  return runs;
+}
+
+function findRenderingVariants(runs: PreparedRun[], text: string): string[] {
+  const found = new Set<string>();
+  for (const { run, tolerance, minOverlap, chars } of runs) {
+    const rlen = run.length;
+    if (rlen > text.length) continue;
+    let overlap = 0;
+    for (let k = 0; k < rlen; k += 1) if (chars.has(text.charCodeAt(k))) overlap += 1;
+    for (let i = 0; ; i += 1) {
+      if (overlap >= minOverlap) {
+        const window = text.slice(i, i + rlen);
+        if (window !== run && !SENTENCE_BREAK.test(window)) {
+          const dist = editDistance(window, run);
+          if (dist > 0 && dist <= tolerance) found.add(window);
+        }
+      }
+      if (i + rlen >= text.length) break;
+      if (chars.has(text.charCodeAt(i))) overlap -= 1;
+      if (chars.has(text.charCodeAt(i + rlen))) overlap += 1;
     }
   }
   return Array.from(found);

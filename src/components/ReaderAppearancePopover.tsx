@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useDismiss } from "../app/useDismiss";
 import { DEFAULT_SETTINGS, type AppSettings, type ReadingMode, type ThemeId } from "../app/types";
 import { BOOK_FONT_FAMILY } from "../services/readerStyles";
 import { SegmentedControl } from "./SegmentedControl";
@@ -47,19 +48,7 @@ interface ReaderAppearancePopoverProps {
 export function ReaderAppearancePopover({ settings, onChange, onClose }: ReaderAppearancePopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (ref.current && !ref.current.contains(target) && !target?.closest(".reader-appearance-wrap")) onClose();
-    };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [onClose]);
+  useDismiss(true, onClose, { ref, selector: ".reader-appearance-wrap" });
 
   return (
     <div className="reader-appearance-popover" ref={ref} role="dialog" aria-label="Reading appearance">

@@ -1,6 +1,6 @@
-import JSZip from "jszip";
 import type { BookRecord, ChapterRecord, NormalizedBlock, TocItem } from "../app/types";
-import { chapterStorageId, createSentenceIds, escapeHtml, resolvePath, stripFragment, sha256Hex } from "./utils";
+import { unpackEpubAsync, type UnpackedEpub } from "../workers/computeClient";
+import { chapterStorageId, createSentenceIds, escapeHtml, resolvePath, safeDecode, stripFragment } from "./utils";
 import { scopeEpubCssText } from "./epubStyles";
 
 interface ManifestItem { id: string; href: string; mediaType: string; properties: string[] }
@@ -47,17 +47,15 @@ export class EpubIngestService {
   async ingest(file: File): Promise<{ book: BookRecord; chapters: ChapterRecord[] }> {
     if (!file.name.toLowerCase().endsWith(".epub")) throw new Error("Only .epub files are supported.");
     const buffer = await file.arrayBuffer();
-    const zip = await JSZip.loadAsync(buffer);
-    const bookId = (await sha256Hex(buffer)).slice(0, 24);
-    const pkg = await parsePackage(zip, bookId);
+    const unpacked = await unpackEpubAsync(buffer);
+    const { bookId } = unpacked;
+    const pkg = parsePackage(unpacked, bookId);
     const groups = groupSpine(bookId, pkg);
-    const sheets = new Map<string, Promise<string>>();
+    const sheets = new Map<string, string>();
     const chapters: ChapterRecord[] = [];
-    for (let start = 0; start < groups.length; start += 4) {
-      const batch = await Promise.all(
-        groups.slice(start, start + 4).map((g, offset) => parseChapter(zip, bookId, g, start + offset, sheets)),
-      );
-      for (const ch of batch) if (ch) chapters.push(ch);
+    for (let i = 0; i < groups.length; i += 1) {
+      const ch = parseChapter(unpacked, bookId, groups[i], i, sheets);
+      if (ch) chapters.push(ch);
     }
     const now = new Date().toISOString();
     return {
@@ -76,17 +74,17 @@ export class EpubIngestService {
 const childByLocalName = (root: ParentNode | null | undefined, localName: string): Element | undefined =>
   root ? Array.from(root.childNodes).find((n): n is Element => n.nodeType === Node.ELEMENT_NODE && (n as Element).localName === localName) : undefined;
 
-async function parsePackage(zip: JSZip, bookId: string): Promise<ParsedPackage> {
-  const container = zip.file("META-INF/container.xml");
-  if (!container) throw new Error("EPUB container.xml is missing.");
+function parsePackage(epub: UnpackedEpub, bookId: string): ParsedPackage {
+  const containerText = epub.textFiles["META-INF/container.xml"];
+  if (!containerText) throw new Error("EPUB container.xml is missing.");
   const parser = new DOMParser();
-  const opfPath = parser.parseFromString(await container.async("text"), "application/xml")
+  const opfPath = parser.parseFromString(containerText, "application/xml")
     .getElementsByTagNameNS("*", "rootfile")[0]?.getAttribute("full-path");
   if (!opfPath) throw new Error("Unable to locate the EPUB package document.");
-  const opfEntry = zip.file(opfPath);
-  if (!opfEntry) throw new Error("The EPUB package document could not be read.");
+  const opfText = epub.textFiles[opfPath];
+  if (!opfText) throw new Error("The EPUB package document could not be read.");
 
-  const opfDoc = parser.parseFromString(await opfEntry.async("text"), "application/xml");
+  const opfDoc = parser.parseFromString(opfText, "application/xml");
   const metadata = opfDoc.getElementsByTagNameNS("*", "metadata")[0];
   const title = childByLocalName(metadata, "title")?.textContent?.trim() ?? "";
   const author = childByLocalName(metadata, "creator")?.textContent?.trim() ?? "";
@@ -105,7 +103,7 @@ async function parsePackage(zip: JSZip, bookId: string): Promise<ParsedPackage> 
     Array.from(metadata?.getElementsByTagNameNS("*", "meta") ?? []).find((m) => m.getAttribute("name") === "cover")?.getAttribute("content") ??
     Array.from(manifest.values()).find((i) => i.properties.includes("cover-image"))?.id;
   const cover = coverId ? manifest.get(coverId) : undefined;
-  const coverDataUrl = cover && (await zipAssetToDataUrl(zip, cover.href, cover.mediaType));
+  const coverDataUrl = cover && assetToDataUrl(epub, cover.href, cover.mediaType);
 
   const rawSpine: SpineEntry[] = [];
   for (const ref of Array.from(opfDoc.getElementsByTagNameNS("*", "itemref"))) {
@@ -117,18 +115,18 @@ async function parsePackage(zip: JSZip, bookId: string): Promise<ParsedPackage> 
   }
   const nonNav = rawSpine.filter(({ item }) => !item.properties.includes("nav"));
   const spine = nonNav.length ? nonNav : rawSpine;
-  return { title, author, language, coverDataUrl, spine, tocItems: await parseToc(zip, manifest, spine, bookId) };
+  return { title, author, language, coverDataUrl, spine, tocItems: parseToc(epub, manifest, spine, bookId) };
 }
 
-async function parseToc(zip: JSZip, manifest: Map<string, ManifestItem>, spineEntries: SpineEntry[], bookId: string): Promise<TocItem[]> {
+function parseToc(epub: UnpackedEpub, manifest: Map<string, ManifestItem>, spineEntries: SpineEntry[], bookId: string): TocItem[] {
   const items = Array.from(manifest.values());
   const navItem = items.find((i) => i.properties.includes("nav")) ?? items.find((i) => i.mediaType.includes("ncx"));
-  const entry = navItem && zip.file(navItem.href);
-  if (!navItem || !entry) return [];
+  const navText = navItem && epub.textFiles[navItem.href];
+  if (!navItem || !navText) return [];
 
   const spine = new Map(spineEntries.map(({ item, spineIndex }) => [stripFragment(item.href), chapterIdFromHref(bookId, item.href, spineIndex)]));
   const ncx = navItem.mediaType.includes("ncx");
-  const doc = new DOMParser().parseFromString(await entry.async("text"), ncx ? "application/xml" : "application/xhtml+xml");
+  const doc = new DOMParser().parseFromString(navText, ncx ? "application/xml" : "application/xhtml+xml");
 
   const rawEntries: { href: string; label: string; depth: number }[] = [];
   if (ncx) {
@@ -175,8 +173,7 @@ async function parseToc(zip: JSZip, manifest: Map<string, ManifestItem>, spineEn
     const resolved = resolvePath(navItem.href, raw.href);
     const [rawPath, rawFragment = ""] = resolved.split("#", 2);
     const path = stripFragment(rawPath);
-    let fragment = rawFragment.trim();
-    if (fragment) try { fragment = decodeURIComponent(fragment); } catch {}
+    const fragment = safeDecode(rawFragment.trim());
     const chapterId = spine.get(path);
     const dedupeKey = `${path}#${fragment}`;
     if (!chapterId || claimed.has(dedupeKey)) continue;
@@ -213,9 +210,9 @@ function groupSpine(bookId: string, pkg: ParsedPackage): SpineGroup[] {
   return groups;
 }
 
-async function parseChapter(
-  zip: JSZip, bookId: string, group: SpineGroup, order: number, sheets: Map<string, Promise<string>>,
-): Promise<ChapterRecord | undefined> {
+function parseChapter(
+  epub: UnpackedEpub, bookId: string, group: SpineGroup, order: number, sheets: Map<string, string>,
+): ChapterRecord | undefined {
   const chapterId = chapterIdFromHref(bookId, group.lead.href, group.leadIndex);
   const seenStyles = new Set<string>();
   const styleChunks: string[] = [];
@@ -224,18 +221,18 @@ async function parseChapter(
   let fallbackTitle = "";
 
   for (const item of group.items) {
-    const entry = zip.file(item.href);
-    if (!entry) continue;
-    const doc = new DOMParser().parseFromString(await entry.async("text"), "application/xhtml+xml");
+    const html = epub.textFiles[item.href];
+    if (!html) continue;
+    const doc = new DOMParser().parseFromString(html, "application/xhtml+xml");
     if (!group.title && !fallbackTitle) {
       const heading = doc.body?.querySelector("h1, h2, h3")?.textContent?.replace(/\s+/g, " ").trim();
       const docTitle = doc.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
       const candidate = heading || (docTitle && !/\.(?:x?html?)$/i.test(docTitle) ? docTitle : "");
       if (candidate) fallbackTitle = candidate.slice(0, 120);
     }
-    const styleText = await collectChapterStyles(zip, item.href, chapterId, doc, seenStyles, sheets);
+    const styleText = collectChapterStyles(epub, item.href, chapterId, doc, seenStyles, sheets);
     if (styleText) styleChunks.push(styleText);
-    await sanitizeChapterDocument(doc, zip, item.href);
+    sanitizeChapterDocument(doc, epub, item.href);
 
     body ??= {
       className: doc.body?.getAttribute("class") ?? undefined,
@@ -267,35 +264,35 @@ async function parseChapter(
   };
 }
 
-async function collectChapterStyles(
-  zip: JSZip, chapterPath: string, chapterId: string, doc: Document, seen: Set<string>, sheets: Map<string, Promise<string>>,
-): Promise<string> {
+function collectChapterStyles(
+  epub: UnpackedEpub, chapterPath: string, chapterId: string, doc: Document, seen: Set<string>, sheets: Map<string, string>,
+): string {
   const scopeSelector = `.chapter-scope[data-chapter-scope="${chapterId}"] .reader-block-html`;
   const chunks: string[] = [];
   for (const style of Array.from(doc.querySelectorAll("style"))) {
     const source = style.textContent ?? "";
     if (seen.has(`inline:${source}`)) continue;
     seen.add(`inline:${source}`);
-    chunks.push(scopeEpubCssText(await rewriteCssUrls(source, chapterPath, zip), scopeSelector));
+    chunks.push(scopeEpubCssText(rewriteCssUrls(source, chapterPath, epub), scopeSelector));
   }
   for (const link of Array.from(doc.querySelectorAll('link[rel="stylesheet"]'))) {
     const href = link.getAttribute("href");
     if (!href) continue;
     const resolved = resolvePath(chapterPath, href);
-    const entry = !seen.has(`link:${resolved}`) ? zip.file(resolved) : null;
-    if (!entry) continue;
+    const source = !seen.has(`link:${resolved}`) ? epub.textFiles[resolved] : undefined;
+    if (!source) continue;
     seen.add(`link:${resolved}`);
     let css = sheets.get(resolved);
-    if (!css) {
-      css = entry.async("text").then((source) => rewriteCssUrls(source, resolved, zip));
+    if (css === undefined) {
+      css = rewriteCssUrls(source, resolved, epub);
       sheets.set(resolved, css);
     }
-    chunks.push(scopeEpubCssText(await css, scopeSelector));
+    chunks.push(scopeEpubCssText(css, scopeSelector));
   }
   return chunks.join("\n");
 }
 
-async function sanitizeChapterDocument(doc: Document, zip: JSZip, chapterPath: string): Promise<void> {
+function sanitizeChapterDocument(doc: Document, epub: UnpackedEpub, chapterPath: string): void {
   for (const el of Array.from(doc.querySelectorAll("*"))) {
     const tag = el.tagName.toUpperCase();
     if (DISCARD_TAGS.has(tag)) { el.remove(); continue; }
@@ -304,29 +301,27 @@ async function sanitizeChapterDocument(doc: Document, zip: JSZip, chapterPath: s
       if (/^on/i.test(name) || ((name === "href" || name === "xlink:href") && /^(?:javascript:|data:text\/html)/i.test(value.trim()))) {
         el.removeAttribute(name);
       } else if (name === "srcset") {
-        const entries = await Promise.all(value.split(",").map(async (entry) => {
+        const entries = value.split(",").map((entry) => {
           const [url, desc] = entry.trim().split(/\s+/, 2);
-          const resolved = (await resolveAssetUrl(url, chapterPath, zip)) ?? url;
+          const resolved = resolveAssetUrl(url, chapterPath, epub) ?? url;
           return desc ? `${resolved} ${desc}` : resolved;
-        }));
+        });
         el.setAttribute(name, entries.join(", "));
       } else if (name === "style") {
-        el.setAttribute(name, await rewriteCssUrls(value, chapterPath, zip));
+        if (value.includes("url(")) el.setAttribute(name, rewriteCssUrls(value, chapterPath, epub));
       } else if (name === "src" || name === "xlink:href" || (name === "href" && (tag === "IMAGE" || tag === "USE"))) {
-        const resolved = await resolveAssetUrl(value, chapterPath, zip);
+        const resolved = resolveAssetUrl(value, chapterPath, epub);
         if (resolved) el.setAttribute(name, resolved);
       }
     }
   }
 }
 
-async function rewriteCssUrls(cssText: string, basePath: string, zip: JSZip): Promise<string> {
-  let result = cssText;
-  for (const match of cssText.matchAll(/url\((.*?)\)/g)) {
-    const resolved = await resolveAssetUrl(match[1].trim().replace(/^['"]|['"]$/g, ""), basePath, zip);
-    if (resolved) result = result.replace(match[0], `url("${resolved}")`);
-  }
-  return result;
+function rewriteCssUrls(cssText: string, basePath: string, epub: UnpackedEpub): string {
+  return cssText.replace(/url\((.*?)\)/g, (full, raw) => {
+    const resolved = resolveAssetUrl(String(raw).trim().replace(/^['"]|['"]$/g, ""), basePath, epub);
+    return resolved ? `url("${resolved}")` : full;
+  });
 }
 
 function normalizeChapter(body: Element | null, chapterPath: string): NormalizedBlock[] {
@@ -478,18 +473,18 @@ function collectTextWithBreaks(node: Node): string {
   return STRUCTURAL_TAGS.has(tag) ? `${LINE_BREAK_MARKER}${inner}${LINE_BREAK_MARKER}` : inner;
 }
 
-async function resolveAssetUrl(rawUrl: string, basePath: string, zip: JSZip): Promise<string | undefined> {
+function resolveAssetUrl(rawUrl: string, basePath: string, epub: UnpackedEpub): string | undefined {
   if (!rawUrl || rawUrl.startsWith("#") || /^data:/i.test(rawUrl) || /^[a-z]+:/i.test(rawUrl)) return rawUrl;
   const [pathPart, fragment] = rawUrl.split("#", 2);
   const resolved = resolvePath(basePath, pathPart);
   const suffix = /\.([a-z0-9]+)$/i.exec(resolved)?.[1].toLowerCase() ?? "";
-  const dataUrl = await zipAssetToDataUrl(zip, resolved, MIME_TYPES[suffix] ?? "application/octet-stream");
+  const dataUrl = assetToDataUrl(epub, resolved, MIME_TYPES[suffix] ?? "application/octet-stream");
   return fragment && dataUrl ? `${dataUrl}#${fragment}` : dataUrl;
 }
 
-const zipAssetToDataUrl = async (zip: JSZip, assetPath: string, mediaType: string): Promise<string | undefined> => {
-  const asset = zip.file(assetPath);
-  return asset ? `data:${mediaType};base64,${await asset.async("base64")}` : undefined;
+const assetToDataUrl = (epub: UnpackedEpub, assetPath: string, mediaType: string): string | undefined => {
+  const b64 = epub.base64Files[assetPath];
+  return b64 ? `data:${mediaType};base64,${b64}` : undefined;
 };
 
 const chapterIdFromHref = (bookId: string, href: string, order: number): string =>

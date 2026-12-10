@@ -11,6 +11,11 @@ export async function sha256Hex(input: ArrayBuffer | string): Promise<string> {
 
 export const stripFragment = (href: string): string => href.split("#", 1)[0];
 
+export function safeDecode(value: string): string {
+  if (!value) return "";
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
 export function resolvePath(basePath: string, relativePath: string): string {
   if (/^[a-z]+:/i.test(relativePath) || relativePath.startsWith("/")) return relativePath.replace(/^\/+/, "");
   const baseParts = basePath.split("/").slice(0, -1);

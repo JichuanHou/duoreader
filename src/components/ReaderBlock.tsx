@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { NormalizedBlock, ReadingMode, TranslationSegmentRecord } from "../app/types";
 import { annotateSourceHtmlWithSentences, buildTranslatedHtmlWithSentences } from "../services/utils";
+import { useBlockTranslation } from "../storage/segmentsStore";
 
 export interface ActivatedLink {
   href: string;
@@ -21,12 +22,8 @@ interface ReaderBlockProps {
   bodyClassName?: string;
   bodyDir?: string;
   bodyLang?: string;
-  translation?: TranslationSegmentRecord;
   translating?: boolean;
   readingMode?: ReadingMode;
-  activeSentenceId?: string;
-  onSentenceEnter?: (sentenceId: string) => void;
-  onSentenceLeave?: () => void;
   onLinkActivate?: (link: ActivatedLink) => void;
   onRetryBlock?: (blockId: string) => void;
   reviewing?: boolean;
@@ -73,12 +70,12 @@ function getTargetMarkup(block: NormalizedBlock, translation?: TranslationSegmen
 }
 
 export const ReaderBlock = memo(function ReaderBlock({
-  block, chapterScopeId, bodyClassName, bodyDir, bodyLang, translation,
+  block, chapterScopeId, bodyClassName, bodyDir, bodyLang,
   translating = false, readingMode = "bilingual",
-  activeSentenceId, onSentenceEnter, onSentenceLeave,
   onLinkActivate, onRetryBlock, reviewing = false, reviewBusy = false,
   reviewNote, onReviewBlock, onDismissReview, onRevertReview,
 }: ReaderBlockProps) {
+  const translation = useBlockTranslation(chapterScopeId, block.blockId);
   const [failureDismissed, setFailureDismissed] = useState(false);
   const hadTranslationRef = useRef(!!translation?.translatedText);
   const [justTranslated, setJustTranslated] = useState(false);
@@ -90,19 +87,18 @@ export const ReaderBlock = memo(function ReaderBlock({
     if (hasNow && !hadTranslationRef.current) setJustTranslated(true);
     hadTranslationRef.current = hasNow;
   }, [translation?.translatedText]);
-  const active = activeSentenceId ?? hovered;
   const showSource = readingMode !== "target-focus";
   const showTarget = readingMode !== "source-focus";
   const source = showSource ? getSourceMarkup(block) : undefined;
   const target = useMemo(() => (showTarget ? getTargetMarkup(block, translation) : undefined), [block, translation, showTarget]);
 
   useLayoutEffect(() => {
-    if (!active || !rowRef.current) return;
+    if (!hovered || !rowRef.current) return;
     const spans = Array.from(rowRef.current.querySelectorAll<HTMLElement>(".sentence-token[data-sentence-id]"))
-      .filter(span => span.dataset.sentenceId === active);
+      .filter(span => span.dataset.sentenceId === hovered);
     for (const span of spans) span.classList.add("active");
     return () => { for (const span of spans) span.classList.remove("active"); };
-  }, [active, source, target]);
+  }, [hovered, source, target]);
 
   const failed = translation?.status === "failed" && !failureDismissed;
   const missing = block.translatable && !translation?.translatedText && translation?.status !== "failed";
@@ -110,7 +106,7 @@ export const ReaderBlock = memo(function ReaderBlock({
 
   const handleMouseOver = (e: MouseEvent<HTMLElement>) => {
     const id = (e.target as HTMLElement).closest<HTMLElement>("[data-sentence-id]")?.dataset.sentenceId;
-    if (id) { setHovered(id); onSentenceEnter?.(id); }
+    if (id) setHovered(id);
   };
 
   const handleClick = (e: MouseEvent<HTMLElement>) => {
@@ -125,7 +121,7 @@ export const ReaderBlock = memo(function ReaderBlock({
   const paneProps = {
     "data-chapter-scope": chapterScopeId, dir: bodyDir, lang: bodyLang,
     onMouseOver: handleMouseOver, onClick: handleClick,
-    onMouseLeave: () => { setHovered(undefined); onSentenceLeave?.(); },
+    onMouseLeave: () => setHovered(undefined),
   };
   const content = (markup: { __html: string }, extraClass = "") => (
     <div className={`reader-block-html ${bodyClassName ?? ""} ${extraClass}`.trim()} dir={bodyDir} lang={bodyLang} dangerouslySetInnerHTML={markup} />

@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAppContext } from "../app/AppContext";
 import { useAsyncEffect } from "../app/useAsyncEffect";
+import { useDismiss } from "../app/useDismiss";
 import type {
   BookDossier, BookRecord, ChapterRecord, GlossaryEntry, ProgressRecord, ReadingMode,
   TranslationBatchPhase, TranslationJobRecord, TranslationProgressSnapshot,
@@ -17,20 +18,21 @@ import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
 import { findOpeningChapter, PARSER_VERSION } from "../services/epub";
 import {
-  alignContradictionTarget, createTermEntry, detectGlossaryConflicts, detectTermContradictions, glossaryEntryId,
+  alignContradictionTarget, createTermEntry, glossaryEntryId,
   guessTargetTermInContext, selectForChapter, type GlossaryConflict, type TermContradiction,
 } from "../services/glossary";
+import { analyzeGlossaryAsync } from "../workers/computeClient";
 import { collectChapterNotes, documentOfBlock, findNote, noteBodyText, type NoteTarget } from "../services/notes";
 import { computeBookProgress, resolveChapterEntryPage, type ChapterEntryIntent } from "../services/pagination";
 import { buildReaderTypographyOverrides, isBookFontFamily } from "../services/readerStyles";
 import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
-import { resolvePath, sha256Hex, stripFragment, translationKey } from "../services/utils";
+import { resolvePath, safeDecode, sha256Hex, stripFragment, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
+import { segmentsStore, useChapterSegments } from "../storage/segmentsStore";
 
 const translationAdapter = new TranslationAdapter();
 const LOOKAHEAD_CHAR_BUDGET = 4800;
 const LOOKAHEAD_BLOCK_BUDGET = 36;
-const EMPTY_SEGMENTS: Record<string, TranslationSegmentRecord> = {};
 const PHASE_VERB: Record<TranslationBatchPhase, string> = { translate: "Translating", improve: "Refining" };
 const viewportOf = (el: HTMLElement) => getComputedStyle(el).overflowY === "visible" ? document.documentElement : el;
 const findFragment = (el: HTMLElement, id: string) => {
@@ -88,11 +90,13 @@ export function ReaderPage() {
     if (!cachedSegments) return null;
     const cachedJob = translationRepository.getCachedJob(key);
     const progress = cachedProgressMap[bookId];
+    const hydratedSegments = Object.fromEntries(cachedSegments.map(s => [s.blockId, s]));
+    segmentsStore.setChapter(resolved.chapterId, hydratedSegments);
     return {
       book: cachedBook,
       chapters: cachedChapters,
       chapterId: resolved.chapterId,
-      segments: Object.fromEntries(cachedSegments.map(s => [s.blockId, s])),
+      segments: hydratedSegments,
       job: cachedJob ? toSnapshot(cachedJob) : null,
       progress: progress?.chapterId === resolved.chapterId ? progress : null,
     };
@@ -104,17 +108,7 @@ export function ReaderPage() {
     [chapters, chapterId],
   );
   openChapterIdRef.current = currentChapter?.chapterId;
-  const [segmentsByChapter, setSegmentsByChapter] = useState<Record<string, Record<string, TranslationSegmentRecord>>>(
-    () => (initialHydration ? { [initialHydration.chapterId]: initialHydration.segments } : {}),
-  );
-  const segmentsByBlockId = currentChapter ? (segmentsByChapter[currentChapter.chapterId] ?? EMPTY_SEGMENTS) : EMPTY_SEGMENTS;
-  const setChapterSegments = useCallback((chId: string, updater: Record<string, TranslationSegmentRecord> | ((cur: Record<string, TranslationSegmentRecord>) => Record<string, TranslationSegmentRecord>)) => {
-    setSegmentsByChapter(cur => {
-      const prev = cur[chId] ?? EMPTY_SEGMENTS;
-      const next = typeof updater === "function" ? updater(prev) : updater;
-      return next === prev ? cur : { ...cur, [chId]: next };
-    });
-  }, []);
+  const segmentsByBlockId = useChapterSegments(currentChapter?.chapterId);
   const [job, setJob] = useState<TranslationProgressSnapshot | null>(() => initialHydration?.job ?? null);
   const [bootLoading, setBootLoading] = useState(() => !initialHydration);
   const [neighborsReady, setNeighborsReady] = useState(false);
@@ -141,12 +135,6 @@ export function ReaderPage() {
   const [windowCenterId, setWindowCenterId] = useState<string | undefined>(undefined);
   const [lookaheadTick, setLookaheadTick] = useState(0);
   const measuredPagesRef = useRef<Map<string, number>>(new Map());
-  const chapterCacheRef = useRef<Map<string, { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }>>(
-    new Map(initialHydration ? [[
-      translationKey({ bookId, chapterId: initialHydration.chapterId, targetLanguage }),
-      { segments: initialHydration.segments, job: initialHydration.job },
-    ]] : []),
-  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
@@ -177,8 +165,15 @@ export function ReaderPage() {
   const notesRemaining = currentChapter ? (notesRemainingByChapter[currentChapter.chapterId] ?? 0) : 0;
   const canRetranslate = translatedCount > 0 && !translationBusy;
   const chapterTerms = useMemo(() => selectForChapter(bookTerms, currentChapter?.chapterId), [bookTerms, currentChapter?.chapterId]);
-  const glossaryConflicts = useMemo(() => detectGlossaryConflicts(chapterTerms, currentChapter, segmentsByBlockId), [chapterTerms, currentChapter, segmentsByBlockId]);
-  const termContradictions = useMemo(() => detectTermContradictions(chapterTerms), [chapterTerms]);
+  const [glossaryConflicts, setGlossaryConflicts] = useState<GlossaryConflict[]>([]);
+  const [termContradictions, setTermContradictions] = useState<TermContradiction[]>([]);
+  useAsyncEffect(async signal => {
+    const res = await analyzeGlossaryAsync(chapterTerms, currentChapter, segmentsByBlockId);
+    if (!signal.aborted) {
+      setGlossaryConflicts(res.conflicts);
+      setTermContradictions(res.contradictions);
+    }
+  }, [chapterTerms, currentChapter, segmentsByBlockId]);
   const attentionCount = glossaryConflicts.length + termContradictions.length;
   const completedBlocks = Math.min(translatedCount, totalBlocks);
   const jobId = currentChapter ? translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }) : "";
@@ -247,9 +242,7 @@ export function ReaderPage() {
           ? initialTranslation
           : await readChapterTranslation(resolvedChapter.chapterId);
         if (signal.aborted) return;
-        const cacheKey = translationKey({ bookId, chapterId: resolvedChapter.chapterId, targetLanguage });
-        chapterCacheRef.current.set(cacheKey, resolvedTranslation);
-        setChapterSegments(resolvedChapter.chapterId, resolvedTranslation.segments);
+        segmentsStore.setChapter(resolvedChapter.chapterId, resolvedTranslation.segments);
         setJob(resolvedTranslation.job);
         setRestoreTarget({
           chapterId: resolvedChapter.chapterId,
@@ -302,8 +295,7 @@ export function ReaderPage() {
     const nextCtx = `${bookId}::${targetLanguage}`;
     if (cacheContextRef.current === nextCtx) return;
     cacheContextRef.current = nextCtx;
-    chapterCacheRef.current.clear();
-    setSegmentsByChapter({});
+    segmentsStore.clear();
   }, [bookId, targetLanguage]);
 
   useEffect(() => {
@@ -322,8 +314,7 @@ export function ReaderPage() {
 
   useAsyncEffect(async signal => {
     if (!currentChapter) { setJob(null); return; }
-    const cacheKey = translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage });
-    const cached = chapterCacheRef.current.get(cacheKey);
+    const cached = getCachedChapter(currentChapter.chapterId);
     if (!cached) setChapterLoading(true);
     try {
       const [progress, translation] = await Promise.all([
@@ -334,9 +325,8 @@ export function ReaderPage() {
         && segmentsEqual(cached.segments, translation.segments)
         && cached.job?.status === translation.job?.status
         && cached.job?.completedBlocks === translation.job?.completedBlocks;
-      chapterCacheRef.current.set(cacheKey, translation);
       if (!unchanged) {
-        setChapterSegments(currentChapter.chapterId, translation.segments);
+        segmentsStore.setChapter(currentChapter.chapterId, translation.segments);
         setJob(translation.job);
       }
       if (!cached) {
@@ -345,7 +335,7 @@ export function ReaderPage() {
       setError(null);
     } catch (err) { if (!signal.aborted) setError(err instanceof Error ? err.message : "Failed to load chapter."); }
     finally { if (!signal.aborted) setChapterLoading(false); }
-  }, [bookId, currentChapter, progressRepository, setChapterSegments, targetLanguage, translationRepository]);
+  }, [bookId, currentChapter, progressRepository, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
     if (!neighborsReady) return;
@@ -353,26 +343,23 @@ export function ReaderPage() {
     const neighbors = indices.map(i => chapters[i]).filter((c): c is ChapterRecord => !!c);
     await Promise.all(neighbors.map(async neighbor => {
       if (signal.aborted) return;
-      const cacheKey = translationKey({ bookId, chapterId: neighbor.chapterId, targetLanguage });
-      let data = chapterCacheRef.current.get(cacheKey);
-      if (!data) {
-        data = await readChapterTranslation(neighbor.chapterId);
-        if (signal.aborted) return;
-        chapterCacheRef.current.set(cacheKey, data);
-      }
-      setChapterSegments(neighbor.chapterId, data.segments);
+      const data = getCachedChapter(neighbor.chapterId) ?? await readChapterTranslation(neighbor.chapterId);
+      if (signal.aborted) return;
+      segmentsStore.setChapter(neighbor.chapterId, data.segments);
     }));
-  }, [bookId, chapters, currentIndex, neighborsReady, setChapterSegments, targetLanguage, translationRepository]);
+  }, [bookId, chapters, currentIndex, neighborsReady, targetLanguage, translationRepository]);
 
   useAsyncEffect(async signal => {
     if (!contentsOpen || !chapters.length) return;
-    const entries = await Promise.all(chapters.map(async c => {
-      const segs = await translationRepository.getSegments({ bookId, chapterId: c.chapterId, targetLanguage });
+    const byChapter = await translationRepository.getBookSegments(bookId, targetLanguage);
+    if (signal.aborted) return;
+    const entries = chapters.map(c => {
+      const segs = byChapter.get(c.chapterId) ?? [];
       const total = c.blocks.filter(b => b.translatable && b.sourceText.trim()).length;
       const completed = segs.filter(s => s.status === "completed" && !!s.translatedText).length;
       return [c.chapterId, { completedBlocks: completed, totalBlocks: total, complete: total > 0 && completed >= total }] as const;
-    }));
-    if (!signal.aborted) setChapterStates(Object.fromEntries(entries));
+    });
+    setChapterStates(Object.fromEntries(entries));
   }, [bookId, chapters, contentsOpen, targetLanguage, translationRepository]);
 
   useLayoutEffect(() => {
@@ -427,11 +414,9 @@ export function ReaderPage() {
     measuredPagesRef.current.set(currentChapter.chapterId, pages);
     setTotalPages(pages);
 
-    const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
-    let fragment = rawHash;
-    if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
+    const fragment = safeDecode(location.hash.replace(/^#/, ""));
 
-    const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId || chapterCacheRef.current.has(translationKey({ bookId, chapterId: currentChapter.chapterId, targetLanguage }));
+    const chapterLoaded = restoreTarget?.chapterId === currentChapter.chapterId || !!translationRepository.getCachedSegments({ bookId, chapterId: currentChapter.chapterId, targetLanguage });
     let anchorPage: number | undefined;
     if (fragment) {
       const node = findFragment(stage, fragment);
@@ -462,14 +447,7 @@ export function ReaderPage() {
       const firstId = findFirstVisiblePagedBlockId(stage);
       if (firstId) {
         visibleBlockIdRef.current = firstId;
-        if (resolved.consumedEntry) {
-          const node = stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(firstId)}"]`);
-          const pageDelta = node ? Math.max(0, targetPage - pageOfElement(stage, node, stepWidth, pages)) : 0;
-          void progressRepository.saveProgress({
-            bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
-            blockId: firstId, intraBlockOffset: pageDelta, updatedAt: new Date().toISOString(),
-          });
-        }
+        if (resolved.consumedEntry) savePagedProgress(stage, targetPage, pages, firstId);
       }
     }
   }, [
@@ -483,9 +461,7 @@ export function ReaderPage() {
     const container = scrollRef.current;
     if (!container || !currentChapter || restoreTarget?.chapterId !== currentChapter.chapterId) return;
     const settle = () => { restorePendingRef.current = false; };
-    const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
-    let fragment = rawHash;
-    if (rawHash) try { fragment = decodeURIComponent(rawHash); } catch {}
+    const fragment = safeDecode(location.hash.replace(/^#/, ""));
     const progress = restoreTarget.progress;
     const node = fragment
       ? findFragment(container, fragment)
@@ -550,12 +526,7 @@ export function ReaderPage() {
     if (blockId) {
       visibleBlockIdRef.current = blockId;
       setLookaheadTick(t => t + 1);
-      const node = stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(blockId)}"]`);
-      const pageDelta = node ? Math.max(0, next - pageOfElement(stage, node, stepWidth, totalPages)) : 0;
-      void progressRepository.saveProgress({
-        bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
-        blockId, intraBlockOffset: pageDelta, updatedAt: new Date().toISOString(),
-      });
+      savePagedProgress(stage, next, totalPages, blockId);
     }
   }, [isPaged, currentChapter, previousChapter, nextChapter, totalPages, stepWidth, progressRepository]);
 
@@ -587,14 +558,8 @@ export function ReaderPage() {
     void blockActionsRef.current.ensureLookahead();
   }, [bootLoading, chapterLoading, currentChapter, book, jobId, translationEnabled, apiKey, baseUrl, model, restoreTarget, lookaheadTick]);
 
-  useEffect(() => {
-    if (!overflowOpen) return;
-    const onDown = (e: MouseEvent) => { if (!overflowRef.current?.contains(e.target as Node)) setOverflowOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOverflowOpen(false); };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
-  }, [overflowOpen]);
+  const closeOverflow = useCallback(() => setOverflowOpen(false), []);
+  useDismiss(overflowOpen, closeOverflow, { ref: overflowRef });
 
   const subscribedChapterId = currentChapter?.chapterId;
   useEffect(() => {
@@ -603,46 +568,54 @@ export function ReaderPage() {
     if (active) setJob(active);
     return translationOrchestrator.subscribe(jobId, ({ job: nextJob, segments: nextSegs, clearedBlockIds }) => {
       setJob(nextJob);
-      if (clearedBlockIds?.length) {
-        const discarded = new Set(clearedBlockIds);
-        setChapterSegments(subscribedChapterId, cur => Object.fromEntries(Object.entries(cur).filter(([id]) => !discarded.has(id))));
-      }
-      if (nextSegs?.length) {
-        setChapterSegments(subscribedChapterId, cur => ({ ...cur, ...Object.fromEntries(nextSegs.map(s => [s.blockId, s])) }));
-      }
+      if (clearedBlockIds?.length) segmentsStore.deleteBlocks(subscribedChapterId, clearedBlockIds);
+      if (nextSegs?.length) segmentsStore.patchBlocks(subscribedChapterId, nextSegs);
       if (nextJob.status !== "running") void reloadChapter(subscribedChapterId);
     });
-  }, [jobId, setChapterSegments, subscribedChapterId, translationOrchestrator]);
+  }, [jobId, subscribedChapterId, translationOrchestrator]);
+
+  const savePagedProgress = (stage: HTMLElement, targetPage: number, pages: number, blockId: string) => {
+    if (!currentChapter) return;
+    const node = stage.querySelector<HTMLElement>(`.reader-row[data-block-id="${CSS.escape(blockId)}"]`);
+    const pageDelta = node ? Math.max(0, targetPage - pageOfElement(stage, node, stepWidth, pages)) : 0;
+    void progressRepository.saveProgress({
+      bookId: currentChapter.bookId, chapterId: currentChapter.chapterId,
+      blockId, intraBlockOffset: pageDelta, updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const jumpToFragment = (fragment: string): boolean => {
+    if (isPaged && pagedStageRef.current) {
+      const node = findFragment(pagedStageRef.current, fragment);
+      if (node) { goToPage(pageOfElement(pagedStageRef.current, node, stepWidth, totalPages)); return true; }
+    } else if (scrollRef.current) {
+      const target = findFragment(scrollRef.current, fragment);
+      if (target) { positionReader(scrollRef.current, target, 0); return true; }
+    }
+    return false;
+  };
 
   const navigateChapter = (id: string, fragment?: string) => {
-    if (fragment && id === currentChapter?.chapterId) {
-      if (isPaged && pagedStageRef.current) {
-        const node = findFragment(pagedStageRef.current, fragment);
-        if (node) { goToPage(pageOfElement(pagedStageRef.current, node, stepWidth, totalPages)); return; }
-      } else if (scrollRef.current) {
-        const target = findFragment(scrollRef.current, fragment);
-        if (target) { positionReader(scrollRef.current, target, 0); return; }
-      }
-    }
+    if (fragment && id === currentChapter?.chapterId && jumpToFragment(fragment)) return;
     if (chapterEntryRef.current?.chapterId !== id && !fragment) {
       chapterEntryRef.current = { chapterId: id, mode: "start" };
     }
     const commitNav = (loaded: { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }) => {
-      setChapterSegments(id, loaded.segments);
+      segmentsStore.setChapter(id, loaded.segments);
       navigate(`/reader/${bookId}/${encodeURIComponent(id)}${fragment ? `#${encodeURIComponent(fragment)}` : ""}`);
     };
-    const cacheKey = translationKey({ bookId, chapterId: id, targetLanguage });
-    const cached = chapterCacheRef.current.get(cacheKey);
-    if (cached) {
-      commitNav(cached);
-      return;
-    }
-    void readChapterTranslation(id).then(loaded => {
-      chapterCacheRef.current.set(cacheKey, loaded);
-      commitNav(loaded);
-    });
+    const cached = getCachedChapter(id);
+    if (cached) { commitNav(cached); return; }
+    void readChapterTranslation(id).then(commitNav);
   };
   const chapterGlossary = (id: string) => glossaryRepository.listResolvedEntries(bookId, targetLanguage).then(e => selectForChapter(e, id));
+  const getCachedChapter = (id: string) => {
+    const key = { bookId, chapterId: id, targetLanguage };
+    const segs = translationRepository.getCachedSegments(key);
+    if (!segs) return undefined;
+    const cachedJob = translationRepository.getCachedJob(key);
+    return { segments: Object.fromEntries(segs.map(s => [s.blockId, s])), job: cachedJob ? toSnapshot(cachedJob) : null };
+  };
   const readChapterTranslation = async (id: string) => {
     const key = { bookId, chapterId: id, targetLanguage };
     const [segs, storedJob] = await Promise.all([translationRepository.getSegments(key), translationRepository.getJob(key)]);
@@ -650,8 +623,7 @@ export function ReaderPage() {
   };
   const reloadChapter = async (id: string) => {
     const t = await readChapterTranslation(id);
-    chapterCacheRef.current.set(translationKey({ bookId, chapterId: id, targetLanguage }), t);
-    setChapterSegments(id, t.segments);
+    segmentsStore.setChapter(id, t.segments);
     if (openChapterIdRef.current === id) setJob(t.job);
   };
   const setNotesRemaining = (id: string, n: number) => setNotesRemainingByChapter(cur => {
@@ -741,10 +713,9 @@ export function ReaderPage() {
         }
         if (!windowBlocks.length) continue;
 
-        const chKey = translationKey({ bookId, chapterId: ch.chapterId, targetLanguage });
         const segMap = idx === currentIndex
           ? segmentsByBlockId
-          : (chapterCacheRef.current.get(chKey) ?? await readChapterTranslation(ch.chapterId)).segments;
+          : (getCachedChapter(ch.chapterId) ?? await readChapterTranslation(ch.chapterId)).segments;
         const missingIds = windowBlocks
           .filter(b => {
             const seg = segMap[b.blockId];
@@ -769,8 +740,7 @@ export function ReaderPage() {
           onlyBlockIds: target.blockIds, maxBatches: 1,
         });
         const fresh = await readChapterTranslation(targetId);
-        chapterCacheRef.current.set(translationKey({ bookId, chapterId: targetId, targetLanguage }), fresh);
-        setChapterSegments(targetId, fresh.segments);
+        segmentsStore.setChapter(targetId, fresh.segments);
         if (targetId === openChapterIdRef.current) setJob(fresh.job);
         const madeProgress = target.blockIds.some(id => fresh.segments[id]?.status === "completed" && !!fresh.segments[id]?.translatedText);
         if (madeProgress && !stoppedChaptersRef.current.has(jobId)) {
@@ -867,7 +837,7 @@ export function ReaderPage() {
           status: "completed", error: undefined, updatedAt: new Date().toISOString(),
         };
         await translationRepository.saveSegments([revised]);
-        setChapterSegments(chapter.chapterId, cur => ({ ...cur, [blockId]: revised }));
+        segmentsStore.patchBlocks(chapter.chapterId, [revised]);
       }
       setReviewNotes(cur => ({ ...cur, [blockId]: { suggestions: result.suggestions, changed: result.changed, previousText: result.changed ? existing.translatedText : cur[blockId]?.previousText } }));
     } catch (err) { setError(err instanceof Error ? err.message : "Reviewing this line failed."); }
@@ -879,7 +849,7 @@ export function ReaderPage() {
     if (!note?.previousText || !existing || reviewingBlock) return;
     const restored: TranslationSegmentRecord = { ...existing, translatedText: note.previousText, updatedAt: new Date().toISOString() };
     await translationRepository.saveSegments([restored]);
-    if (currentChapter) setChapterSegments(currentChapter.chapterId, cur => ({ ...cur, [blockId]: restored }));
+    if (currentChapter) segmentsStore.patchBlocks(currentChapter.chapterId, [restored]);
     setReviewNotes(({ [blockId]: _, ...rest }) => rest);
   }
 
@@ -942,20 +912,12 @@ export function ReaderPage() {
       return;
     }
     const [pathPart, rawFragment = ""] = link.href.split("#", 2);
-    let fragment = rawFragment;
-    if (rawFragment) try { fragment = decodeURIComponent(rawFragment); } catch {}
+    const fragment = safeDecode(rawFragment);
     const resolvedHref = pathPart ? resolvePath(documentOfBlock(link.block) || currentChapter.href, pathPart) : currentChapter.href;
     const dest = chapterByDocument.get(stripFragment(resolvedHref));
     if (!dest) return;
     if (dest.chapterId === currentChapter.chapterId) {
-      if (!fragment) return;
-      if (isPaged && pagedStageRef.current) {
-        const node = findFragment(pagedStageRef.current, fragment);
-        if (node) goToPage(pageOfElement(pagedStageRef.current, node, stepWidth, totalPages));
-      } else if (scrollRef.current) {
-        const target = findFragment(scrollRef.current, fragment);
-        if (target) positionReader(scrollRef.current, target, 0);
-      }
+      if (fragment) jumpToFragment(fragment);
       return;
     }
     startTransition(() => {
@@ -1169,7 +1131,6 @@ export function ReaderPage() {
                     chapter={chapter}
                     role={role}
                     bookLanguage={book?.language}
-                    segmentsByBlockId={segmentsByChapter[chapter.chapterId] ?? EMPTY_SEGMENTS}
                     translating={role === "current" && translationBusy}
                     readingMode={readingMode}
                     useBookFont={isBookFontFamily(settings.fontFamily)}
@@ -1214,7 +1175,7 @@ export function ReaderPage() {
                   <ReaderBlock
                     key={block.blockId} block={block} chapterScopeId={currentChapter.chapterId}
                     bodyClassName={currentChapter.bodyClassName} bodyDir={currentChapter.bodyDir}
-                    bodyLang={currentChapter.bodyLang ?? book?.language} translation={segmentsByBlockId[block.blockId]}
+                    bodyLang={currentChapter.bodyLang ?? book?.language}
                     translating={translationBusy} readingMode={readingMode}
                     onLinkActivate={onLinkActivate} onRetryBlock={onRetryBlock}
                     reviewing={reviewingBlock?.blockId === block.blockId}

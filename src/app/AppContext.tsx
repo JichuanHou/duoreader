@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { EpubIngestService } from "../services/epub";
+import { EpubIngestService, findOpeningChapter } from "../services/epub";
 import { TranslationOrchestrator } from "../services/translation";
 import {
   GlossaryRepository, LibraryRepository, ReaderProgressRepository,
@@ -18,6 +18,14 @@ export const services = {
   epubIngestService: new EpubIngestService(),
   translationOrchestrator: new TranslationOrchestrator(translationRepository),
 };
+
+export async function importEpubBook(file: File): Promise<string | undefined> {
+  const { book, chapters } = await services.epubIngestService.ingest(file);
+  await services.libraryRepository.saveBook(book);
+  await services.libraryRepository.replaceChapters(book.id, chapters);
+  const opening = findOpeningChapter(chapters);
+  return opening?.chapterId ? `/reader/${book.id}/${encodeURIComponent(opening.chapterId)}` : undefined;
+}
 
 type AppContextValue = typeof services & { settings: AppSettings; saveSettings: (s: AppSettings) => Promise<void> };
 export const appContext = createContext<AppContextValue | null>(null);

@@ -1,7 +1,6 @@
 import { useRef, useState, type PropsWithChildren } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useAppContext } from "../app/AppContext";
-import { findOpeningChapter } from "../services/epub";
+import { importEpubBook } from "../app/AppContext";
 import { Icon } from "./Icon";
 
 const navClass = ({ isActive }: { isActive: boolean }) => (isActive ? "top-nav-link active" : "top-nav-link");
@@ -9,7 +8,6 @@ const navClass = ({ isActive }: { isActive: boolean }) => (isActive ? "top-nav-l
 export function AppShell({ children }: PropsWithChildren) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { epubIngestService, libraryRepository } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -22,16 +20,9 @@ export function AppShell({ children }: PropsWithChildren) {
     if (!file) return;
     setBusy(true);
     try {
-      const { book, chapters } = await epubIngestService.ingest(file);
-      await libraryRepository.saveBook(book);
-      await libraryRepository.replaceChapters(book.id, chapters);
+      const target = await importEpubBook(file);
       setImportError(null);
-      const opening = findOpeningChapter(chapters);
-      if (opening?.chapterId) {
-        navigate(`/reader/${book.id}/${encodeURIComponent(opening.chapterId)}`);
-      } else {
-        navigate("/library");
-      }
+      navigate(target ?? "/library");
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "Failed to import EPUB.");
     } finally {

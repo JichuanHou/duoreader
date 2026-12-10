@@ -36,20 +36,10 @@
   padding: 0 20px;
 }
 .reader-bar-left, .reader-bar-centre, .reader-bar-right { display: flex; align-items: center; min-width: 0; }
-.reader-bar-left {
-  gap: 8px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 150ms ease;
-}
+.reader-bar-left, .reader-bar-right { opacity: 0; pointer-events: none; transition: opacity 150ms ease; }
+.reader-bar-left { gap: 8px; }
 .reader-bar-centre { justify-self: center; max-width: 56vw; }
-.reader-bar-right {
-  gap: 10px;
-  justify-content: flex-end;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 150ms ease;
-}
+.reader-bar-right { gap: 10px; justify-content: flex-end; }
 .reader-header-flat.controls-visible .reader-bar-left,
 .reader-header-flat.controls-visible .reader-bar-right {
   opacity: 1;

@@ -1,5 +1,5 @@
 import type { ChapterRecord, NormalizedBlock } from "../app/types";
-import { resolvePath } from "./utils";
+import { resolvePath, safeDecode } from "./utils";
 
 export interface NoteTarget { chapter: ChapterRecord; block: NormalizedBlock; marker: string; backLinkTexts: string[]; }
 const NOTE_MARKER = /^[[(（【〔]?\s*[\d０-９①-⑳⒈-⒛*＊※注†‡.-]{1,4}\s*[\])）】〕]?$/u;
@@ -16,8 +16,7 @@ export function findNote(args: {
   const chapter = args.chapterOfDocument(targetDocument);
   if (!chapter) return null;
 
-  let anchorId = fragment;
-  try { anchorId = decodeURIComponent(fragment); } catch {}
+  const anchorId = safeDecode(fragment);
   for (const block of chapter.blocks) {
     if (documentOfBlock(block) !== targetDocument || !block.sourceHtml.includes(anchorId)) continue;
     const parsed = new DOMParser().parseFromString(block.sourceHtml, "text/html");
