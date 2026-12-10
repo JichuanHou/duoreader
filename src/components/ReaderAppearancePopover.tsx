@@ -18,10 +18,10 @@ const FONT_OPTIONS = [
   ['"Seravek", "Segoe UI", "Helvetica Neue", sans-serif', "Seravek — sans"],
 ] as const;
 
-const THEMES: { value: ThemeId; label: string }[] = [
-  { value: "paper", label: "Paper" },
-  { value: "night", label: "Night" },
-  { value: "forest", label: "Forest" },
+const THEMES: { value: ThemeId; label: string; bg: string; fg: string }[] = [
+  { value: "paper", label: "Paper", bg: "#f5f0e6", fg: "#2e2418" },
+  { value: "night", label: "Night", bg: "#191713", fg: "#e9e4da" },
+  { value: "forest", label: "Forest", bg: "#eef1ea", fg: "#1d2620" },
 ];
 
 const MODES: { value: ReadingMode; label: string }[] = [
@@ -63,22 +63,34 @@ export function ReaderAppearancePopover({ settings, onChange, onClose }: ReaderA
 
   return (
     <div className="reader-appearance-popover" ref={ref} role="dialog" aria-label="Reading appearance">
+      <div className="appearance-swatches" role="radiogroup" aria-label="Theme">
+        {THEMES.map(theme => {
+          const active = settings.theme === theme.value;
+          return (
+            <button
+              key={theme.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              className={`theme-swatch${active ? " active" : ""}`}
+              style={{ background: theme.bg, color: theme.fg }}
+              onClick={() => onChange({ theme: theme.value })}
+            >
+              <span className="theme-swatch-sample">Aa</span>
+              <span className="theme-swatch-label">{theme.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="appearance-row">
-        <span>Layout</span>
         <SegmentedControl
           label="Reading layout" name="reading-mode" options={MODES}
           value={settings.readingMode ?? "bilingual"}
           onChange={readingMode => onChange({ readingMode })}
         />
       </div>
-      <div className="appearance-row">
-        <span>Theme</span>
-        <SegmentedControl
-          label="Theme" name="reader-theme" options={THEMES}
-          value={settings.theme}
-          onChange={theme => onChange({ theme })}
-        />
-      </div>
+
       <div className="appearance-row">
         <label htmlFor="reader-font-family">Typeface</label>
         <select
@@ -91,25 +103,26 @@ export function ReaderAppearancePopover({ settings, onChange, onClose }: ReaderA
           )}
         </select>
       </div>
-      {RANGES.map(({ field, label, min, max, step }) => {
-        const val = settings[field] ?? DEFAULT_SETTINGS[field] ?? min;
-        const pct = Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100));
-        return (
-          <div className="appearance-row" key={field}>
-            <label htmlFor={`reader-${field}`}>{label}</label>
-            <div className="range-field">
+
+      <div className="appearance-sliders">
+        {RANGES.map(({ field, label, min, max, step }) => {
+          const val = settings[field] ?? DEFAULT_SETTINGS[field] ?? min;
+          const pct = Math.min(100, Math.max(0, ((val - min) / (max - min)) * 100));
+          return (
+            <div className="appearance-slider-row" key={field}>
+              <label htmlFor={`reader-${field}`}>{label}</label>
               <input
                 id={`reader-${field}`} type="range" min={min} max={max} step={step} value={val}
-                style={{ background: `linear-gradient(to right, var(--accent) 0 ${pct}%, var(--panel-border) ${pct}% 100%)` }}
+                style={{ background: `linear-gradient(to right, var(--accent) 0 ${pct}%, color-mix(in srgb, var(--text) 14%, transparent) ${pct}% 100%)` }}
                 onChange={e => onChange({ [field]: Number(e.target.value) || DEFAULT_SETTINGS[field] })}
               />
               <span className="fig range-value">
-                {field === "lineHeight" ? val.toFixed(2) : `${val} px`}
+                {field === "lineHeight" ? val.toFixed(2) : `${val}`}
               </span>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

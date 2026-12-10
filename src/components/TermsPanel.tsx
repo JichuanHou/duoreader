@@ -55,8 +55,8 @@ export function TermsPanel({
 
   const sectionHead = (label: string, count?: number, accent = false) => (
     <div className={accent ? "terms-section-head accent" : "terms-section-head"}>
-      <h6>{label}</h6><span className="rule" />
-      {count !== undefined && <span className="fig terms-section-count">{String(count).padStart(2, "0")}</span>}
+      <h6>{label}</h6>
+      {count !== undefined && <span className="fig terms-section-count">{count}</span>}
     </div>
   );
 
@@ -141,23 +141,31 @@ export function TermsPanel({
       {(visiblePinned.length > 0 || visibleDismissed.length > 0) && (
         <section className="terms-section">
           {sectionHead("Pinned", visiblePinned.length)}
-          {visiblePinned.map(entry => (
-            <div className="term-agreed" key={entry.id}>
-              <span className="term-agreed-source" title={entry.note}>{entry.sourceTerm}</span>
-              <TermTargetInput id={entry.id} sourceTerm={entry.sourceTerm} value={entry.targetTerm}
-                onCommit={next => onRetarget(entry, next)} className="term-target agreed" />
-              {statusBtn("Dismiss", entry)}
+          {visiblePinned.length > 0 && (
+            <div className="terms-card">
+              {visiblePinned.map(entry => (
+                <div className="term-agreed" key={entry.id}>
+                  <span className="term-agreed-source" title={entry.note}>{entry.sourceTerm}</span>
+                  <TermTargetInput id={entry.id} sourceTerm={entry.sourceTerm} value={entry.targetTerm}
+                    onCommit={next => onRetarget(entry, next)} className="term-target agreed" />
+                  {statusBtn("Dismiss", entry)}
+                </div>
+              ))}
             </div>
-          ))}
-          {showDismissed && visibleDismissed.map(entry => (
-            <div className="term-agreed dismissed" key={entry.id}>
-              <span className="term-agreed-source">{entry.sourceTerm}</span>
-              <span className="term-agreed-target">{entry.targetTerm}</span>
-              {statusBtn("Restore", entry)}
+          )}
+          {showDismissed && visibleDismissed.length > 0 && (
+            <div className="terms-card">
+              {visibleDismissed.map(entry => (
+                <div className="term-agreed dismissed" key={entry.id}>
+                  <span className="term-agreed-source">{entry.sourceTerm}</span>
+                  <span className="term-agreed-target">{entry.targetTerm}</span>
+                  {statusBtn("Restore", entry)}
+                </div>
+              ))}
             </div>
-          ))}
+          )}
           {visibleDismissed.length > 0 && (
-            <button className="button ghost terms-more" type="button" onClick={() => setShowDismissed(cur => !cur)}>
+            <button className="button ghost compact terms-more" type="button" onClick={() => setShowDismissed(cur => !cur)}>
               {showDismissed ? "Hide dismissed" : `${visibleDismissed.length} dismissed`}
             </button>
           )}
@@ -168,13 +176,17 @@ export function TermsPanel({
         <section className="terms-section">
           {sectionHead("Book dossier", visibleDossierTerms.length)}
           {!needle && dossier.voice && <p className="dossier-voice">{dossier.voice}</p>}
-          {visibleDossierTerms.map(t => (
-            <div className="term-agreed term-dossier" key={t.source}>
-              <span className="term-agreed-source">{t.source}</span>
-              <TermTargetInput id={`dossier:${t.source}`} sourceTerm={t.source} value={t.target}
-                onCommit={next => onPinDossierTerm(t.source, next)} className="term-target agreed" />
+          {visibleDossierTerms.length > 0 && (
+            <div className="terms-card">
+              {visibleDossierTerms.map(t => (
+                <div className="term-agreed term-dossier" key={t.source}>
+                  <span className="term-agreed-source">{t.source}</span>
+                  <TermTargetInput id={`dossier:${t.source}`} sourceTerm={t.source} value={t.target}
+                    onCommit={next => onPinDossierTerm(t.source, next)} className="term-target agreed" />
+                </div>
+              ))}
             </div>
-          ))}
+          )}
           {!needle && dossier.rules.length > 0 && (
             <ul className="dossier-rules">
               {dossier.rules.map(rule => <li key={rule}>{rule}</li>)}
