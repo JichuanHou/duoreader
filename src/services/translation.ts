@@ -12,7 +12,6 @@ interface TranslateBatchArgs extends ModelConnection {
   targetLanguage: string; prompt: string; glossaryEntries: GlossaryEntry[]; dossier?: BookDossier;
   blocks: TranslationBlockInput[]; contextBlocks?: TranslationContextBlock[];
   signal: AbortSignal; timeoutMs?: number; refine?: boolean;
-  onDraft?: (draft: TranslationBatchResult[]) => Promise<void> | void;
   onPhase?: (phase: TranslationBatchPhase) => void;
 }
 
@@ -106,7 +105,6 @@ export class TranslationAdapter {
       }
     }
 
-    if (args.onDraft) await args.onDraft(draft);
     if (!args.refine || !draft.some((d) => d.translatedText.trim())) return draft;
 
     try {
@@ -126,7 +124,7 @@ export class TranslationAdapter {
   }
 
   async reviewBlock(
-    args: Omit<TranslateBatchArgs, "blocks" | "refine" | "onDraft" | "onPhase"> & { block: TranslationBlockInput; currentTranslation: string },
+    args: Omit<TranslateBatchArgs, "blocks" | "refine" | "onPhase"> & { block: TranslationBlockInput; currentTranslation: string },
   ): Promise<{ suggestions: string[]; translatedText: string; changed: boolean }> {
     const batchArgs = { ...args, blocks: [args.block] };
     const dossierBlock = formatDossierSection(args.dossier, args.glossaryEntries, [args.block.sourceText]);
@@ -352,15 +350,6 @@ export class TranslationOrchestrator {
             onPhase: (phase) => {
               this.emit(jobId, { job: toSnapshot({ ...currentJob, lastError: undefined }, { phase }) });
             },
-            onDraft: args.refine
-              ? async (draft) => {
-                  if (controller.signal.aborted) return;
-                  const draftSegments = draft.filter((d) => d.translatedText.trim()).map((d) => makeSegment(d.blockId, d.translatedText));
-                  if (!draftSegments.length) return;
-                  await this.repository.saveSegments(draftSegments);
-                  this.emit(jobId, { job: toSnapshot({ ...currentJob, lastError: undefined }, { phase: "improve" }), segments: draftSegments });
-                }
-              : undefined,
           });
 
           const segmentMap = new Map(results.map((r) => [r.blockId, r.translatedText]));
