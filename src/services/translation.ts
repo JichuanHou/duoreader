@@ -6,11 +6,13 @@ import {
   type TranslationSegmentRecord,
 } from "../app/types";
 import { TranslationRepository } from "../storage/repositories";
+import { recordApiUsage, type RawApiUsage } from "../storage/usageStore";
 import { findOpeningChapter } from "./epub";
 import { buildGlossaryPrompt, filterRelevantGlossary } from "./glossary";
 import { nowIso, sha256Hex, translationKey } from "./utils";
 
 interface TranslateBatchArgs extends ModelConnection {
+  bookId?: string;
   targetLanguage: string; prompt: string; glossaryEntries: GlossaryEntry[]; dossier?: BookDossier;
   blocks: TranslationBlockInput[]; contextBlocks?: TranslationContextBlock[];
   signal: AbortSignal; timeoutMs?: number; refine?: boolean;
@@ -58,6 +60,7 @@ export class TranslationAdapter {
   }
 
   async buildBookDossier(args: ModelConnection & {
+    bookId?: string;
     title: string; author: string; sourceLanguage?: string; targetLanguage: string;
     excerpt: string; toc?: string[]; signal: AbortSignal; timeoutMs?: number;
   }): Promise<BookDossier | null> {
@@ -74,7 +77,9 @@ export class TranslationAdapter {
       temperature: 0,
     };
     const response = await this.sendChatCompletionRequest(request, args, false);
-    const raw = responseText(await response.json());
+    const json = await response.json() as { usage?: RawApiUsage; choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
+    recordApiUsage(args.bookId, args.model, json.usage);
+    const raw = responseText(json);
     const parsed = extractStructuredPayload(raw) as { voice?: string; terms?: { source?: string; target?: string }[]; rules?: string[] };
     const voice = typeof parsed.voice === "string" ? parsed.voice.trim() : "";
     const terms = Array.isArray(parsed.terms)
@@ -165,7 +170,9 @@ export class TranslationAdapter {
     } catch (error) {
       if (args.signal.aborted || (error instanceof Error && "httpStatus" in error)) throw error;
       const response = await this.sendChatCompletionRequest(request, args, false);
-      const text = responseText(await response.json());
+      const json = await response.json() as { usage?: RawApiUsage; choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
+      recordApiUsage(args.bookId, args.model, json.usage);
+      const text = responseText(json);
       if (!text.trim()) throw new Error("Non-streaming translation returned empty content.");
       return text;
     }
@@ -179,13 +186,16 @@ export class TranslationAdapter {
     let buffer = "";
     let streamedText = "";
     let cumulative: boolean | undefined;
+    let lastUsage: RawApiUsage | undefined;
 
     const consumeLine = (line: string) => {
       const trimmed = line.trim();
       if (!trimmed.startsWith("data:")) return;
       const payload = trimmed.slice(5).trim();
       if (!payload || payload === "[DONE]") return;
-      const chunk = responseText(JSON.parse(payload), "delta");
+      const parsed = JSON.parse(payload) as { usage?: RawApiUsage; choices?: Array<{ delta?: { content?: string | Array<{ type?: string; text?: string }> } }> };
+      if (parsed.usage) lastUsage = parsed.usage;
+      const chunk = responseText(parsed, "delta");
       if (!chunk) return;
       if (!streamedText) streamedText = chunk;
       else {
@@ -206,6 +216,7 @@ export class TranslationAdapter {
     }
     buffer += decoder.decode();
     for (const line of buffer.split("\n")) consumeLine(line);
+    recordApiUsage(args.bookId, args.model, lastUsage);
     if (!streamedText.trim()) throw new Error("Streaming translation returned empty content.");
     return streamedText;
   }
@@ -216,17 +227,19 @@ export class TranslationAdapter {
     stream: boolean,
   ): Promise<Response> {
     const timeoutMs = args.timeoutMs ?? TRANSLATION_REQUEST_TIMEOUT_MS;
-    const bodyPayload = {
+    let includeStreamUsage = stream;
+    const makePayload = () => ({
       model: args.model, stream,
+      ...(includeStreamUsage && { stream_options: { include_usage: true } }),
       ...(supportsCustomTemperature(args.model) && { temperature: request.temperature ?? 0.2 }),
       ...(request.json && { response_format: { type: "json_object" } }),
       messages: [{ role: "system", content: request.system }, { role: "user", content: request.user }],
-    };
+    });
     for (let attempt = 1; ; attempt += 1) {
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
       let response: Response;
       try {
-        response = await postChat(args.baseUrl.replace(/\/$/, ""), args.apiKey, bodyPayload, AbortSignal.any([args.signal, timeoutSignal]));
+        response = await postChat(args.baseUrl.replace(/\/$/, ""), args.apiKey, makePayload(), AbortSignal.any([args.signal, timeoutSignal]));
       } catch (error) {
         if (timeoutSignal.aborted && !args.signal.aborted) {
           throw new Error(`Translation request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
@@ -234,6 +247,11 @@ export class TranslationAdapter {
         throw error;
       }
       if (response.ok) return response;
+
+      if (response.status === 400 && includeStreamUsage) {
+        includeStreamUsage = false;
+        continue;
+      }
 
       const body = await response.text().catch(() => "");
       const failure = Object.assign(

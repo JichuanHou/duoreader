@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { createGlossaryEntries, parseGlossaryText, serializeGlossaryText } from "../services/glossary";
 import { TranslationAdapter } from "../services/translation";
+import { aggregateTotalUsage, formatTokens, sumModelUsage, usageStore, useApiUsage } from "../storage/usageStore";
 
 const REVIEW_CHOICES = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const TEXT_INPUTS = [
@@ -25,6 +26,9 @@ export function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [verifiedAt, setVerifiedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const allUsage = useApiUsage();
+  const usageByModel = Object.entries(aggregateTotalUsage(allUsage)).sort((a, b) => b[1].totalTokens - a[1].totalTokens);
+  const totalUsage = sumModelUsage(Object.fromEntries(usageByModel));
 
   useEffect(() => { setDraft(settings); }, [settings]);
   useAsyncEffect(async signal => {
@@ -102,6 +106,49 @@ export function SettingsPage() {
               onChange={refineTranslation => setDraft(cur => ({ ...cur, refineTranslation }))}
             />
           </div>
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <h3 className="library-section-title">API usage</h3>
+          {usageByModel.length > 0 ? (
+            <button className="button ghost compact" type="button" onClick={() => usageStore.reset()}>
+              Reset
+            </button>
+          ) : (
+            <span className="settings-group-note">Tracked locally per model</span>
+          )}
+        </div>
+        <div className="settings-card">
+          {usageByModel.length === 0 ? (
+            <div className="settings-row settings-usage-empty">
+              <span className="muted">No API usage recorded yet.</span>
+            </div>
+          ) : (
+            <>
+              {usageByModel.map(([modelName, u]) => (
+                <div className="settings-row settings-usage-row" key={modelName}>
+                  <span className="fig settings-usage-model">{modelName}</span>
+                  <span className="fig muted settings-usage-meta">
+                    {u.requests} req · in {formatTokens(u.promptTokens)} · out {formatTokens(u.completionTokens)}
+                    {u.thinkingTokens > 0 ? ` · think ${formatTokens(u.thinkingTokens)}` : ""}
+                    {" · "}<strong>{formatTokens(u.totalTokens)}</strong>
+                  </span>
+                </div>
+              ))}
+              {usageByModel.length > 1 && (
+                <div className="settings-row settings-usage-row settings-usage-total">
+                  <span>Total</span>
+                  <span className="fig settings-usage-meta">
+                    {totalUsage.requests} req · in {formatTokens(totalUsage.promptTokens)} · out {formatTokens(totalUsage.completionTokens)}
+                    {totalUsage.thinkingTokens > 0 ? ` · think ${formatTokens(totalUsage.thinkingTokens)}` : ""}
+                    {" · "}<strong>{formatTokens(totalUsage.totalTokens)}</strong>
+                  </span>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </section>
 

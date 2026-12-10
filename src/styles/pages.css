@@ -554,6 +554,13 @@
 }
 .term-arrow { color: var(--faint); }
 
+.settings-usage-row { grid-template-columns: minmax(0, 1fr) auto; }
+.settings-usage-model { font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-usage-meta { font-size: 12.5px; white-space: nowrap; }
+.settings-usage-meta strong { font-weight: 600; color: var(--text); }
+.settings-usage-total { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.settings-usage-empty { grid-template-columns: 1fr; font-size: 13.5px; }
+
 @media (max-width: 1200px) {
   .reader-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto; }
   .reader-page:has(.reader-paged-viewport) { grid-template-rows: minmax(0, 1fr); height: 100vh; }

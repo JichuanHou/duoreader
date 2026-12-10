@@ -179,8 +179,8 @@ export const ReaderBlock = memo(function ReaderBlock({
                       Review again
                     </button>
                     <button className="button ghost compact" type="button" onClick={() => onDismissReview?.(block.blockId)} disabled={reviewing}
-                      title={reviewNote.previousText ? "Close this note and leave the revision in place" : "Close this note"}>
-                      {reviewNote.previousText ? "Keep" : "Close"}
+                      title="Close this note">
+                      Close
                     </button>
                   </div>
                 </div>

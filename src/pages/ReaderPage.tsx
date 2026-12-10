@@ -29,6 +29,7 @@ import { buildDossierInput, toSnapshot, TranslationAdapter, type TranslationCont
 import { resolvePath, safeDecode, sha256Hex, stripFragment, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 import { segmentsStore, useChapterSegments } from "../storage/segmentsStore";
+import { formatTokens, sumModelUsage, useApiUsage } from "../storage/usageStore";
 
 const translationAdapter = new TranslationAdapter();
 const LOOKAHEAD_CHAR_BUDGET = 4800;
@@ -109,6 +110,9 @@ export function ReaderPage() {
   );
   openChapterIdRef.current = currentChapter?.chapterId;
   const segmentsByBlockId = useChapterSegments(currentChapter?.chapterId);
+  const allUsage = useApiUsage();
+  const bookUsageEntries = Object.entries(allUsage[bookId] ?? {}).sort((a, b) => b[1].totalTokens - a[1].totalTokens);
+  const bookUsageTotal = sumModelUsage(allUsage[bookId] ?? {});
   const [job, setJob] = useState<TranslationProgressSnapshot | null>(() => initialHydration?.job ?? null);
   const [bootLoading, setBootLoading] = useState(() => !initialHydration);
   const [neighborsReady, setNeighborsReady] = useState(false);
@@ -646,7 +650,7 @@ export function ReaderPage() {
       setDossierBusy(true);
       try {
         const dossier = await translationAdapter.buildBookDossier({
-          baseUrl, apiKey, model: settings.dossierModel?.trim() || model,
+          bookId, baseUrl, apiKey, model: settings.dossierModel?.trim() || model,
           sourceLanguage: book.language, targetLanguage,
           title: book.title, author: book.author, ...dossierInput,
           signal: controller.signal, timeoutMs: 120_000,
@@ -826,7 +830,7 @@ export function ReaderPage() {
         ? ordered.slice(Math.max(0, idx - 3), idx).map(b => ({ sourceText: b.sourceText, translatedText: segmentsByBlockId[b.blockId]?.translatedText || undefined }))
         : [];
       const result = await translationAdapter.reviewBlock({
-        ...connection, prompt, dossier: book?.dossier, glossaryEntries: await chapterGlossary(chapter.chapterId),
+        bookId, ...connection, prompt, dossier: book?.dossier, glossaryEntries: await chapterGlossary(chapter.chapterId),
         block: { blockId: block.blockId, kind: block.kind, sourceText: block.sourceText },
         currentTranslation: existing.translatedText, contextBlocks,
         signal: new AbortController().signal, timeoutMs: 120_000,
@@ -1086,6 +1090,20 @@ export function ReaderPage() {
                     {menuItem("Retranslate chapter", !canRetranslate, () => void runTranslation("retranslate"))}
                     {failedCount > 0 && menuItem("Retry failed", translationBusy, () => void runTranslation("retryFailed"), failedCount)}
                     {menuItem("Rebuild book dossier", dossierBusy || translationBusy, () => void ensureBookDossier(true))}
+                    {bookUsageEntries.length > 0 && (
+                      <div className="reader-overflow-usage">
+                        <div className="reader-overflow-usage-head">
+                          <span>This book</span>
+                          <span className="fig">{formatTokens(bookUsageTotal.totalTokens)} tok</span>
+                        </div>
+                        {bookUsageEntries.map(([m, u]) => (
+                          <div className="reader-overflow-usage-row fig muted" key={m}>
+                            <span>{m}</span>
+                            <span>{formatTokens(u.totalTokens)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

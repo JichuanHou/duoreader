@@ -11,6 +11,7 @@ import {
 import { extractStructuredPayload, supportsCustomTemperature } from "../src/services/modelApi";
 import { findNote } from "../src/services/notes";
 import { ChapterSegmentsStore } from "../src/storage/segmentsStore";
+import { aggregateTotalUsage, ApiUsageStore, formatTokens } from "../src/storage/usageStore";
 import { analyzeGlossaryAsync } from "../src/workers/computeClient";
 import { services } from "../src/app/AppContext";
 import { computeBookProgress, resolveChapterEntryPage } from "../src/services/pagination";
@@ -420,4 +421,29 @@ test("property: buildDossierInput stratifies opening/mid/late chapters and forma
   );
   assert.ok(section.includes("Weena => 薇娜"), "present term must be injected");
   assert.ok(!section.includes("Filby"), "absent term from earlier chapter must not clutter batch prompt");
+});
+
+test("property: ApiUsageStore tracks per-book and aggregated per-model tokens including thinking", () => {
+  const store = new ApiUsageStore(false);
+  store.record("b1", "gemini-4-neon", { prompt_tokens: 3000, completion_tokens: 800, total_tokens: 7800 });
+  store.record("b1", "gemini-3.8-flash", { prompt_tokens: 2000, completion_tokens: 600, total_tokens: 6000 });
+  store.record("b2", "gemini-3.8-flash", { prompt_tokens: 1500, completion_tokens: 500, total_tokens: 4500 });
+
+  const snap = store.getSnapshot();
+  assert.equal(snap.b1["gemini-4-neon"].thinkingTokens, 4000);
+  assert.equal(snap.b1["gemini-3.8-flash"].thinkingTokens, 3400);
+
+  const total = aggregateTotalUsage(snap);
+  assert.equal(total["gemini-4-neon"].requests, 1);
+  assert.equal(total["gemini-4-neon"].totalTokens, 7800);
+  assert.equal(total["gemini-3.8-flash"].requests, 2);
+  assert.equal(total["gemini-3.8-flash"].promptTokens, 3500);
+  assert.equal(total["gemini-3.8-flash"].totalTokens, 10500);
+
+  assert.equal(formatTokens(950), "950");
+  assert.equal(formatTokens(48200), "48.2k");
+  assert.equal(formatTokens(1_250_000), "1.25M");
+
+  store.reset();
+  assert.deepEqual(store.getSnapshot(), {});
 });
