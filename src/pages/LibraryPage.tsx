@@ -14,7 +14,7 @@ interface ResumeState {
 }
 
 export function LibraryPage() {
-  const { epubIngestService, libraryRepository, progressRepository, settings } = useAppContext();
+  const { epubIngestService, libraryRepository, progressRepository, translationRepository, settings } = useAppContext();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [books, setBooks] = useState<BookRecord[]>(() => libraryRepository.getCachedBooks() ?? []);
@@ -91,10 +91,21 @@ export function LibraryPage() {
     if (chapterId) navigate(`/reader/${book.id}/${encodeURIComponent(chapterId)}`);
   };
 
+  const warmBook = (book: BookRecord, targetChapterId?: string) => {
+    void libraryRepository.getChapters(book.id);
+    const chId = targetChapterId ?? progressByBook[book.id]?.chapterId ?? book.toc[0]?.chapterId;
+    if (chId) {
+      const key = { bookId: book.id, chapterId: chId, targetLanguage: settings.targetLanguage };
+      void translationRepository.getSegments(key);
+      void translationRepository.getJob(key);
+    }
+  };
+
   const deleteBook = async (book: BookRecord) => {
     if (!window.confirm(`Delete "${book.title}" and all cached translations?`)) return;
     await libraryRepository.deleteBook(book.id);
     progressRepository.dropCachedProgress(book.id);
+    translationRepository.invalidateBook(book.id);
     await loadBooks();
   };
 
@@ -157,8 +168,8 @@ export function LibraryPage() {
             <div className="continue-actions">
               <button
                 className="button" type="button"
-                onMouseEnter={() => { void libraryRepository.getChapters(resume.book.id); }}
-                onFocus={() => { void libraryRepository.getChapters(resume.book.id); }}
+                onMouseEnter={() => warmBook(resume.book, resume.chapterId)}
+                onFocus={() => warmBook(resume.book, resume.chapterId)}
                 onClick={() => navigate(`/reader/${resume.book.id}/${encodeURIComponent(resume.chapterId)}`)}
               >Continue reading</button>
               {resume.firstChapterId && (
@@ -204,8 +215,8 @@ export function LibraryPage() {
                         <div className="book-row-actions">
                           <button
                             className="button secondary compact" type="button"
-                            onMouseEnter={() => { void libraryRepository.getChapters(book.id); }}
-                            onFocus={() => { void libraryRepository.getChapters(book.id); }}
+                            onMouseEnter={() => warmBook(book)}
+                            onFocus={() => warmBook(book)}
                             onClick={() => void openBook(book)}
                           >Open</button>
                           <button className="button ghost compact" type="button" onClick={() => void deleteBook(book)}>Delete</button>

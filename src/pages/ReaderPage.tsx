@@ -76,14 +76,37 @@ export function ReaderPage() {
   const lookaheadRunningRef = useRef(false);
   const dossierPromiseRef = useRef<Promise<BookDossier | undefined> | null>(null);
   const dossierAbortRef = useRef<AbortController | null>(null);
-  const [book, setBook] = useState<BookRecord | null>(() => libraryRepository.getCachedBook(bookId) ?? null);
-  const [chapters, setChapters] = useState<ChapterRecord[]>(() => libraryRepository.getCachedChapters(bookId) ?? []);
+  const [initialHydration] = useState(() => {
+    const cachedBook = libraryRepository.getCachedBook(bookId);
+    const cachedChapters = libraryRepository.getCachedChapters(bookId);
+    const cachedProgressMap = progressRepository.getCachedProgressMap();
+    if (!cachedBook || !cachedChapters?.length || !cachedProgressMap) return null;
+    const resolved = cachedChapters.find(c => c.chapterId === chapterId) ?? cachedChapters[0];
+    if (!resolved) return null;
+    const key = { bookId, chapterId: resolved.chapterId, targetLanguage };
+    const cachedSegments = translationRepository.getCachedSegments(key);
+    if (!cachedSegments) return null;
+    const cachedJob = translationRepository.getCachedJob(key);
+    const progress = cachedProgressMap[bookId];
+    return {
+      book: cachedBook,
+      chapters: cachedChapters,
+      chapterId: resolved.chapterId,
+      segments: Object.fromEntries(cachedSegments.map(s => [s.blockId, s])),
+      job: cachedJob ? toSnapshot(cachedJob) : null,
+      progress: progress?.chapterId === resolved.chapterId ? progress : null,
+    };
+  });
+  const [book, setBook] = useState<BookRecord | null>(() => initialHydration?.book ?? null);
+  const [chapters, setChapters] = useState<ChapterRecord[]>(() => initialHydration?.chapters ?? []);
   const currentChapter = useMemo(
     () => (chapters.length ? (chapters.find(c => c.chapterId === chapterId) ?? chapters[0]) : null),
     [chapters, chapterId],
   );
   openChapterIdRef.current = currentChapter?.chapterId;
-  const [segmentsByChapter, setSegmentsByChapter] = useState<Record<string, Record<string, TranslationSegmentRecord>>>({});
+  const [segmentsByChapter, setSegmentsByChapter] = useState<Record<string, Record<string, TranslationSegmentRecord>>>(
+    () => (initialHydration ? { [initialHydration.chapterId]: initialHydration.segments } : {}),
+  );
   const segmentsByBlockId = currentChapter ? (segmentsByChapter[currentChapter.chapterId] ?? EMPTY_SEGMENTS) : EMPTY_SEGMENTS;
   const setChapterSegments = useCallback((chId: string, updater: Record<string, TranslationSegmentRecord> | ((cur: Record<string, TranslationSegmentRecord>) => Record<string, TranslationSegmentRecord>)) => {
     setSegmentsByChapter(cur => {
@@ -92,8 +115,8 @@ export function ReaderPage() {
       return next === prev ? cur : { ...cur, [chId]: next };
     });
   }, []);
-  const [job, setJob] = useState<TranslationProgressSnapshot | null>(null);
-  const [bootLoading, setBootLoading] = useState(() => !(libraryRepository.getCachedBook(bookId) && libraryRepository.getCachedChapters(bookId)?.length));
+  const [job, setJob] = useState<TranslationProgressSnapshot | null>(() => initialHydration?.job ?? null);
+  const [bootLoading, setBootLoading] = useState(() => !initialHydration);
   const [neighborsReady, setNeighborsReady] = useState(false);
   const [chapterLoading, setChapterLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,11 +141,18 @@ export function ReaderPage() {
   const [windowCenterId, setWindowCenterId] = useState<string | undefined>(undefined);
   const [lookaheadTick, setLookaheadTick] = useState(0);
   const measuredPagesRef = useRef<Map<string, number>>(new Map());
-  const chapterCacheRef = useRef<Map<string, { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }>>(new Map());
+  const chapterCacheRef = useRef<Map<string, { segments: Record<string, TranslationSegmentRecord>; job: TranslationProgressSnapshot | null }>>(
+    new Map(initialHydration ? [[
+      translationKey({ bookId, chapterId: initialHydration.chapterId, targetLanguage }),
+      { segments: initialHydration.segments, job: initialHydration.job },
+    ]] : []),
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reviewingBlock, setReviewingBlock] = useState<{ chapterId: string; blockId: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, ReviewNote>>({});
-  const [restoreTarget, setRestoreTarget] = useState<{ chapterId: string; progress: ProgressRecord | null } | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<{ chapterId: string; progress: ProgressRecord | null } | null>(
+    () => (initialHydration ? { chapterId: initialHydration.chapterId, progress: initialHydration.progress } : null),
+  );
 
   const currentIndex = chapters.findIndex(c => c.chapterId === currentChapter?.chapterId);
   const previousChapter = currentIndex > 0 ? chapters[currentIndex - 1] : undefined;
@@ -185,9 +215,8 @@ export function ReaderPage() {
   const cacheContextRef = useRef(`${bookId}::${targetLanguage}`);
 
   useAsyncEffect(async signal => {
-    const cachedBook = libraryRepository.getCachedBook(bookId);
-    const cachedChapters = libraryRepository.getCachedChapters(bookId);
-    if (!cachedBook || !cachedChapters?.length) setBootLoading(true);
+    const hasWarm = !!initialHydration && initialHydration.book.id === bookId;
+    if (!hasWarm) setBootLoading(true);
     setNeighborsReady(false);
     try {
       const [nextBook, nextChapters, initialProgress, initialTranslation] = await Promise.all([
@@ -207,16 +236,21 @@ export function ReaderPage() {
         const refreshed = { ...nextBook, ...reparsed.book, createdAt: nextBook.createdAt, updatedAt: new Date().toISOString() };
         await libraryRepository.saveBook(refreshed);
         await libraryRepository.replaceChapters(bookId, reparsed.chapters);
+        translationRepository.invalidateBook(bookId);
         if (signal.aborted) return;
         activeBook = refreshed;
         activeChapters = reparsed.chapters;
       }
       const resolvedChapter = activeChapters.find(c => c.chapterId === chapterId) ?? activeChapters[0];
-      if (resolvedChapter && initialTranslation && resolvedChapter.chapterId === chapterId) {
+      if (resolvedChapter) {
+        const resolvedTranslation = resolvedChapter.chapterId === chapterId && initialTranslation
+          ? initialTranslation
+          : await readChapterTranslation(resolvedChapter.chapterId);
+        if (signal.aborted) return;
         const cacheKey = translationKey({ bookId, chapterId: resolvedChapter.chapterId, targetLanguage });
-        chapterCacheRef.current.set(cacheKey, initialTranslation);
-        setChapterSegments(resolvedChapter.chapterId, initialTranslation.segments);
-        setJob(initialTranslation.job);
+        chapterCacheRef.current.set(cacheKey, resolvedTranslation);
+        setChapterSegments(resolvedChapter.chapterId, resolvedTranslation.segments);
+        setJob(resolvedTranslation.job);
         setRestoreTarget({
           chapterId: resolvedChapter.chapterId,
           progress: initialProgress?.chapterId === resolvedChapter.chapterId ? initialProgress : null,

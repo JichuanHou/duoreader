@@ -135,20 +135,83 @@ export class SettingsRepository {
 }
 
 export class TranslationRepository {
-  async getSegments(input: TranslationKey): Promise<TranslationSegmentRecord[]> {
-    const key = IDBKeyRange.only([input.bookId, input.chapterId, input.targetLanguage]);
-    return (await dbGetAllByIndex("translationSegments", "translationLookup", key)).sort((a, b) => a.blockId.localeCompare(b.blockId));
+  private segmentsCache = new Map<string, TranslationSegmentRecord[]>();
+  private jobsCache = new Map<string, TranslationJobRecord | undefined>();
+
+  private setBounded<V>(map: Map<string, V>, key: string, value: V, max = 16): void {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > max) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
   }
-  getJob(input: TranslationKey): Promise<TranslationJobRecord | undefined> { return dbGet("translationJobs", translationKey(input)); }
-  saveJob(job: TranslationJobRecord): Promise<void> { return dbPut("translationJobs", { ...job, updatedAt: nowIso() }); }
-  saveSegments(segments: TranslationSegmentRecord[]): Promise<void> {
+
+  getCachedSegments(input: TranslationKey): TranslationSegmentRecord[] | undefined {
+    return this.segmentsCache.get(translationKey(input));
+  }
+  getCachedJob(input: TranslationKey): TranslationJobRecord | undefined {
+    return this.jobsCache.get(translationKey(input));
+  }
+  hasCachedJob(input: TranslationKey): boolean {
+    return this.jobsCache.has(translationKey(input));
+  }
+  invalidateBook(bookId: string): void {
+    const prefix = `${bookId}::`;
+    for (const k of this.segmentsCache.keys()) if (k.startsWith(prefix)) this.segmentsCache.delete(k);
+    for (const k of this.jobsCache.keys()) if (k.startsWith(prefix)) this.jobsCache.delete(k);
+  }
+
+  async getSegments(input: TranslationKey): Promise<TranslationSegmentRecord[]> {
+    const cacheKey = translationKey(input);
+    const cached = this.segmentsCache.get(cacheKey);
+    if (cached) return cached;
+    const key = IDBKeyRange.only([input.bookId, input.chapterId, input.targetLanguage]);
+    const list = (await dbGetAllByIndex("translationSegments", "translationLookup", key)).sort((a, b) => a.blockId.localeCompare(b.blockId));
+    this.setBounded(this.segmentsCache, cacheKey, list);
+    return list;
+  }
+  async getJob(input: TranslationKey): Promise<TranslationJobRecord | undefined> {
+    const cacheKey = translationKey(input);
+    if (this.jobsCache.has(cacheKey)) return this.jobsCache.get(cacheKey);
+    const job = await dbGet("translationJobs", cacheKey);
+    this.setBounded(this.jobsCache, cacheKey, job);
+    return job;
+  }
+  async saveJob(job: TranslationJobRecord): Promise<void> {
+    const saved = { ...job, updatedAt: nowIso() };
+    this.setBounded(this.jobsCache, translationKey(saved), saved);
+    await dbPut("translationJobs", saved);
+  }
+  async saveSegments(segments: TranslationSegmentRecord[]): Promise<void> {
+    if (!segments.length) return;
     const updatedAt = nowIso();
-    return dbPutMany("translationSegments", segments.map((s) => ({ ...s, updatedAt })));
+    const stamped = segments.map((s) => ({ ...s, updatedAt }));
+    const byKey = new Map<string, TranslationSegmentRecord[]>();
+    for (const s of stamped) {
+      const k = translationKey(s);
+      const list = byKey.get(k);
+      if (list) list.push(s); else byKey.set(k, [s]);
+    }
+    for (const [k, incoming] of byKey) {
+      const existing = this.segmentsCache.get(k);
+      if (!existing) continue;
+      const merged = new Map(existing.map((s) => [s.blockId, s]));
+      for (const s of incoming) merged.set(s.blockId, s);
+      this.setBounded(this.segmentsCache, k, Array.from(merged.values()).sort((a, b) => a.blockId.localeCompare(b.blockId)));
+    }
+    await dbPutMany("translationSegments", stamped);
   }
   async deleteSegments(input: TranslationKey & { blockIds?: string[] }): Promise<void> {
     const wanted = input.blockIds?.length ? new Set(input.blockIds) : undefined;
-    const ids = (await this.getSegments(input)).filter((r) => !wanted || wanted.has(r.blockId)).map((r) => r.id);
+    const current = await this.getSegments(input);
+    const ids = current.filter((r) => !wanted || wanted.has(r.blockId)).map((r) => r.id);
     await dbDeleteMany("translationSegments", ids);
+    const cacheKey = translationKey(input);
+    if (this.segmentsCache.has(cacheKey)) {
+      const remaining = wanted ? current.filter((r) => !wanted.has(r.blockId)) : [];
+      this.setBounded(this.segmentsCache, cacheKey, remaining);
+    }
   }
 }
 
