@@ -27,6 +27,12 @@ export function TermsPanel({
   const [ignored, setIgnored] = useState<string[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const conflictBySource = new Map(conflicts.map(c => [c.sourceTerm, c]));
   const active = terms.filter(e => termStatus(e) !== "dismissed");
   const conflictRows = active
@@ -87,6 +93,7 @@ export function TermsPanel({
         )}
       </div>
 
+      <div className="terms-rail-body">
       {dossierBusy && <p className="terms-note muted">Analyzing book dossier…</p>}
 
       {(visibleConflicts.length > 0 || visibleContradictions.length > 0) && (
@@ -145,10 +152,12 @@ export function TermsPanel({
             <div className="terms-card">
               {visiblePinned.map(entry => (
                 <div className="term-agreed" key={entry.id}>
-                  <span className="term-agreed-source" title={entry.note}>{entry.sourceTerm}</span>
+                  <div className="term-agreed-head">
+                    <span className="term-agreed-source" title={entry.note}>{entry.sourceTerm}</span>
+                    {statusBtn("Dismiss", entry)}
+                  </div>
                   <TermTargetInput id={entry.id} sourceTerm={entry.sourceTerm} value={entry.targetTerm}
                     onCommit={next => onRetarget(entry, next)} className="term-target agreed" />
-                  {statusBtn("Dismiss", entry)}
                 </div>
               ))}
             </div>
@@ -157,9 +166,11 @@ export function TermsPanel({
             <div className="terms-card">
               {visibleDismissed.map(entry => (
                 <div className="term-agreed dismissed" key={entry.id}>
-                  <span className="term-agreed-source">{entry.sourceTerm}</span>
+                  <div className="term-agreed-head">
+                    <span className="term-agreed-source">{entry.sourceTerm}</span>
+                    {statusBtn("Restore", entry)}
+                  </div>
                   <span className="term-agreed-target">{entry.targetTerm}</span>
-                  {statusBtn("Restore", entry)}
                 </div>
               ))}
             </div>
@@ -175,7 +186,22 @@ export function TermsPanel({
       {dossier && (
         <section className="terms-section">
           {sectionHead("Book dossier", visibleDossierTerms.length)}
-          {!needle && dossier.voice && <p className="dossier-voice">{dossier.voice}</p>}
+          {!needle && (dossier.voice || dossier.rules.length > 0) && (
+            <details className="dossier-notes">
+              <summary className="dossier-notes-summary">
+                <span>Style &amp; translation notes</span>
+                <span className="settings-chevron" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
+              </summary>
+              <div className="dossier-notes-body">
+                {dossier.voice && <p className="dossier-voice">{dossier.voice}</p>}
+                {dossier.rules.length > 0 && (
+                  <ul className="dossier-rules">
+                    {dossier.rules.map(rule => <li key={rule}>{rule}</li>)}
+                  </ul>
+                )}
+              </div>
+            </details>
+          )}
           {visibleDossierTerms.length > 0 && (
             <div className="terms-card">
               {visibleDossierTerms.map(t => (
@@ -187,11 +213,6 @@ export function TermsPanel({
               ))}
             </div>
           )}
-          {!needle && dossier.rules.length > 0 && (
-            <ul className="dossier-rules">
-              {dossier.rules.map(rule => <li key={rule}>{rule}</li>)}
-            </ul>
-          )}
         </section>
       )}
 
@@ -202,6 +223,7 @@ export function TermsPanel({
             : "No dossier yet. It is generated automatically when translation starts, or via Rebuild book dossier in the menu."}
         </p>
       )}
+      </div>
 
       <div className="terms-rail-foot">
         <p className="muted">Edit any dossier term to pin it, or select a word in the source text.</p>

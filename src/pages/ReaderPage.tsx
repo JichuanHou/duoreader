@@ -1109,7 +1109,7 @@ export function ReaderPage() {
         </div>
       </header>
 
-      <div className={sidebarOpen ? "reader-page" : "reader-page sidebar-collapsed"}>
+      <div className="reader-page">
         <section className="reader-main">
           {((job?.status !== "cancelled" && job?.lastError) || error) && (
             <div className="reader-inline-status">
@@ -1206,23 +1206,28 @@ export function ReaderPage() {
           )}
         </section>
 
-        <aside id="reader-sidebar" className={sidebarOpen ? "terms-rail" : "terms-rail hidden"}>
-          <TermsPanel
-            terms={chapterTerms}
-            dossier={book?.dossier?.targetLanguage === targetLanguage ? book.dossier : undefined}
-            dossierBusy={dossierBusy}
-            conflicts={glossaryConflicts} contradictions={termContradictions}
-            fixingTerm={fixingTerm && fixingTerm.chapterId === currentChapter?.chapterId ? fixingTerm.sourceTerm : undefined}
-            onRetarget={(entry, targetTerm) => void updateTerm({ ...entry, targetTerm, status: "confirmed" })}
-            onPinDossierTerm={(sourceTerm, targetTerm) => void updateTerm(createTermEntry({
-              sourceTerm, targetTerm, bookId, targetLanguage, status: "confirmed", origin: "manual", now: new Date().toISOString(),
-            }))}
-            onSetStatus={(entry, status) => void updateTerm({ ...entry, status })}
-            onFixConflict={fixConflict}
-            onResolveContradiction={resolveContradiction}
-            onClose={() => setSidebarOpen(false)}
-          />
-        </aside>
+        {sidebarOpen && (
+          <>
+            <div className="terms-backdrop" onMouseDown={() => setSidebarOpen(false)} aria-hidden="true" />
+            <aside id="reader-sidebar" className="terms-drawer" role="dialog" aria-label="Book terms">
+              <TermsPanel
+                terms={chapterTerms}
+                dossier={book?.dossier?.targetLanguage === targetLanguage ? book.dossier : undefined}
+                dossierBusy={dossierBusy}
+                conflicts={glossaryConflicts} contradictions={termContradictions}
+                fixingTerm={fixingTerm && fixingTerm.chapterId === currentChapter?.chapterId ? fixingTerm.sourceTerm : undefined}
+                onRetarget={(entry, targetTerm) => void updateTerm({ ...entry, targetTerm, status: "confirmed" })}
+                onPinDossierTerm={(sourceTerm, targetTerm) => void updateTerm(createTermEntry({
+                  sourceTerm, targetTerm, bookId, targetLanguage, status: "confirmed", origin: "manual", now: new Date().toISOString(),
+                }))}
+                onSetStatus={(entry, status) => void updateTerm({ ...entry, status })}
+                onFixConflict={fixConflict}
+                onResolveContradiction={resolveContradiction}
+                onClose={() => setSidebarOpen(false)}
+              />
+            </aside>
+          </>
+        )}
 
         {noteDraft && (
           <NotePopover
