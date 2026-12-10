@@ -186,8 +186,10 @@
   justify-content: space-between;
   gap: 16px;
   padding-top: 12px;
-  font-size: 12px;
-  letter-spacing: 0.04em;
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
   color: var(--faint);
 }
 .reader-paged-chapter {
