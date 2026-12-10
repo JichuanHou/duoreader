@@ -10,16 +10,18 @@ Source of truth: `src/services/translation.ts`, `src/pages/ReaderPage.tsx`, `src
 - Analyze each book once into a compact `BookDossier` (`voice`, canonical `terms`, `rules`), optionally routed to a stronger `dossierModel` in Settings.
 - Never reintroduce per-chapter entity scanners or external Wikidata lookups.
 - User-pinned terms in `GlossaryRepository` always override dossier terms. Editing any dossier term in the `Book terms` drawer pins it immediately.
+- `glossaryEntryId` preserves all Unicode letters and numbers (`\p{L}\p{N}`), and resolving a term contradiction (`alignContradictionTarget`) replaces only the disagreeing word inside compound terms.
 
 ### Decouple Faithfulness from Literary Fluency
-- **Step 1 (Anchored faithful draft)**: Stream translations in `[1]..[N]` anchored blocks rather than fragile giant JSON arrays. Streaming reveals progress immediately while keeping block alignment lossless (`parseAnchored`).
-- **Step 2 (Full-batch literary rewrite)**: When `refineTranslation` is on (default), refine *every* block in the batch together against the dossier voice and terms. Never cherry-pick 2–5 blocks and leave 80–90% of the chapter unrefined.
+- **Step 1 (Anchored faithful draft)**: Stream translations in `[1]..[N]` anchored blocks rather than fragile giant JSON arrays, keeping block alignment lossless (`parseAnchored`).
+- **Step 2 (Full-batch literary rewrite)**: When `refineTranslation` is on (default), refine *every* block in the batch together against the dossier voice and terms. Never cherry-pick 2–5 blocks and leave 80–90% of the chapter unrefined. Do not display or persist Pass 1 drafts before Pass 2 completes (report `Translating` / `Refining` phase status instead, and fall back to Pass 1 only if Pass 2 fails).
 - **Step 3 (Zero-token mechanical guard)**: Run `deterministicGuard` on every translated block to normalize JP/ZH quotes, dashes, and fullwidth ASCII idempotently at zero token cost.
 - **Token discipline**: Do not add extra LLM passes unless a real multi-book evaluation proves a clear quality gain.
 
 ### Continuous Book-Wide Lookahead Stream
 - Treat the book as a continuous reading stream, not isolated chapter jobs.
-- `ensureLookahead` translates ahead of the reader's current block across chapter boundaries (`LOOKAHEAD_CHAR_BUDGET = 4800`, `LOOKAHEAD_BLOCK_BUDGET = 36`), so turning into the next chapter stays seamless.
+- `ensureLookahead` translates ahead of the reader's current block across chapter boundaries (`LOOKAHEAD_CHAR_BUDGET = 4800`, `LOOKAHEAD_BLOCK_BUDGET = 36`), skips `failed` blocks, and reschedules only when the batch produces completed segments.
+- `TranslationOrchestrator` registers `activeJobs` synchronously before its first `await` to enforce single-flight per chapter, and shares the single `TranslationRepository` instance from `AppContext`.
 - Translation is **opt-in per book**: `BookRecord.translationEnabled` defaults to `false` and persists per book. Readers can open untranslated books directly in `Original` mode and toggle translation from the top-right pill.
 
 ## 2. User Experience & Product Design Principles
@@ -35,12 +37,13 @@ Source of truth: `src/pages/LibraryPage.tsx`, `src/pages/ReaderPage.tsx`, `src/p
 - `Interleaved`, `Original`, and `Translation` use CSS Multi-column horizontal pagination (2-page spread when `stageBox.width >= 1060px`). `Split` (`bilingual`) remains vertical side-by-side scroll.
 - `PagedChapterSlot` pre-renders a 3-slot window (`[prev, current, next]`) layered with `opacity` and `contain: strict` for zero-flicker chapter turns.
 - On initial book open, mount only `[current]` for the first frame and mount `[prev, next]` 50 ms later so opening a book does 1/3 the initial DOM and multi-column layout work.
-- Keep translations isolated per chapter (`segmentsByChapter[chapterId]`) so React Router transitions never flash untranslated source-only frames.
+- Keep translations isolated per chapter and subscribed per block in `ChapterSegmentsStore` (`src/storage/segmentsStore.ts`, `useSyncExternalStore`) so React Router transitions never flash untranslated frames and incoming batches re-render only changed `ReaderBlock` instances without re-rendering `PagedChapterBody`.
 - **Exact position persistence**: `findFirstVisiblePagedBlockId` anchors to the first block starting on the visible page, stores `pageDelta` in `ProgressRecord.intraBlockOffset` for multi-page blocks, and persists immediately on chapter entry.
 
 ### Instant Startup & Zero Open-Book Flash
 - Open IndexedDB eagerly on module load (`src/storage/db.ts`) and mirror `AppSettings` in `localStorage` so repeat visits render on frame 0.
-- Keep in-memory caches in `LibraryRepository`, `ReaderProgressRepository`, and `TranslationRepository` (updated/invalidated on writes), and warm chapters + translations on Library card hover/focus.
+- Keep in-memory caches in `LibraryRepository`, `ReaderProgressRepository`, and `TranslationRepository` (updated/invalidated on writes, never duplicated inside components), warm chapters + translations on Library card hover/focus, and batch `ContentsOverlay` status reads into one IndexedDB range scan (`getBookSegments`).
+- Offload pure-JS heavy work (EPUB ZIP decompression/SHA-256/base64 extraction and glossary conflict/contradiction analysis) to `src/workers/compute.worker.ts` via `src/workers/computeClient.ts`, with transparent inline fallback when `Worker` is unavailable.
 - **No flash invariant**: Never exit `bootLoading` until book, chapters, progress, and opening-chapter translations are all available and committed in one React batch. Measure `stageBox` in `useLayoutEffect` so the very first painted frame is already in the right reading mode and exact saved page.
 
 ### Non-Reflowing Floating Overlays
