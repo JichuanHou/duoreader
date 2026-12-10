@@ -1,10 +1,12 @@
 import { responseText, extractStructuredPayload, postChat, supportsCustomTemperature, type ModelConnection } from "./modelApi";
 import {
-  DEFAULT_PROMPT, type BookDossier, type GlossaryEntry, type NormalizedBlock, type TranslationBatchPhase,
-  type TranslationBatchResult, type TranslationBatchUpdate, type TranslationBlockInput, type TranslationKey,
-  type TranslationJobRecord, type TranslationProgressSnapshot, type TranslationRunMode, type TranslationSegmentRecord,
+  DEFAULT_PROMPT, type BookDossier, type ChapterRecord, type GlossaryEntry, type NormalizedBlock, type TocItem,
+  type TranslationBatchPhase, type TranslationBatchResult, type TranslationBatchUpdate, type TranslationBlockInput,
+  type TranslationKey, type TranslationJobRecord, type TranslationProgressSnapshot, type TranslationRunMode,
+  type TranslationSegmentRecord,
 } from "../app/types";
 import { TranslationRepository } from "../storage/repositories";
+import { findOpeningChapter } from "./epub";
 import { buildGlossaryPrompt, filterRelevantGlossary } from "./glossary";
 import { nowIso, sha256Hex, translationKey } from "./utils";
 
@@ -57,13 +59,17 @@ export class TranslationAdapter {
 
   async buildBookDossier(args: ModelConnection & {
     title: string; author: string; sourceLanguage?: string; targetLanguage: string;
-    excerpt: string; signal: AbortSignal; timeoutMs?: number;
+    excerpt: string; toc?: string[]; signal: AbortSignal; timeoutMs?: number;
   }): Promise<BookDossier | null> {
-    const trimmed = args.excerpt.trim().slice(0, 4500);
+    const trimmed = args.excerpt.trim().slice(0, 12_000);
     if (!trimmed) return null;
+    const payload: Record<string, unknown> = {
+      title: args.title, author: args.author, sourceLanguage: args.sourceLanguage ?? "unknown", excerpt: trimmed,
+    };
+    if (args.toc?.length) payload.toc = args.toc.slice(0, 60);
     const request: ChatRequest = {
       system: buildDossierSystemPrompt(args.targetLanguage),
-      user: JSON.stringify({ title: args.title, author: args.author, sourceLanguage: args.sourceLanguage ?? "unknown", excerpt: trimmed }),
+      user: JSON.stringify(payload),
       json: true,
       temperature: 0,
     };
@@ -447,14 +453,19 @@ export function deterministicGuard(text: string): string {
     .trim();
 }
 
-function formatDossierSection(dossier: BookDossier | undefined, glossaryEntries: GlossaryEntry[], texts: string[]): string {
+export function formatDossierSection(dossier: BookDossier | undefined, glossaryEntries: GlossaryEntry[], texts: string[]): string {
   const sections: string[] = [];
   if (dossier) {
     const pinnedSources = new Set(glossaryEntries.filter((e) => (e.status ?? "confirmed") !== "dismissed").map((e) => e.sourceTerm.toLowerCase()));
-    const dossierTerms = dossier.terms.filter((t) => !pinnedSources.has(t.source.toLowerCase()));
+    const unpinnedAsGlossary: GlossaryEntry[] = dossier.terms
+      .filter((t) => !pinnedSources.has(t.source.toLowerCase()))
+      .map((t, i) => ({
+        id: `dossier::${i}`, scope: "book", sourceTerm: t.source, targetTerm: t.target, status: "confirmed", updatedAt: "",
+      }));
+    const dossierTerms = filterRelevantGlossary(unpinnedAsGlossary, texts);
     if (dossier.voice) sections.push(`Book Voice & Register: ${dossier.voice}`);
     if (dossierTerms.length) {
-      sections.push("Book Terminology (use verbatim):\n" + dossierTerms.map((t) => `- ${t.source} => ${t.target}`).join("\n"));
+      sections.push("Book Terminology (use verbatim):\n" + dossierTerms.map((t) => `- ${t.sourceTerm} => ${t.targetTerm}`).join("\n"));
     }
     if (dossier.rules.length) {
       sections.push("Book Editorial Rules:\n" + dossier.rules.map((r) => `- ${r}`).join("\n"));
@@ -478,14 +489,67 @@ function customPromptNote(prompt: string): string {
 function buildDossierSystemPrompt(targetLanguage: string): string {
   return `You are a chief editor at a premier publishing house preparing a one-time Book Translation Dossier for a ${targetLanguage} literary translation.
 
-Given the book's metadata (title, author, source language) and an opening excerpt, return valid JSON ONLY:
+Given the book's metadata (title, author, source language), optional table of contents (toc), and sampled excerpts from across the book, return valid JSON ONLY:
 {
   "voice": "2 concise sentences specifying genre, historical era, setting, narrative/dialogue voice, and exact ${targetLanguage} target register",
   "terms": [{"source": "exact source term or name", "target": "canonical published ${targetLanguage} rendering"}],
   "rules": ["3 concise book-specific editorial rules (name transliteration origin, slang era, motif/callback handling)"]
 }
 
-Use established authoritative ${targetLanguage} translations for well-known works, historical figures, places, botanical/medical terms, and fantasy/sci-fi series. Include 8 to 20 high-value terms appearing in the excerpt.`;
+Rules for terms and editorial rules:
+- Include 8 to 20 high-value recurring terms ONLY: proper nouns (characters, nicknames, places, institutions, work titles, fictional species/artifacts) and strict domain-specific technical terms that require verbatim consistency.
+- NEVER include ordinary common words, adjectives, or context-dependent everyday nouns (e.g., "products", "drawing-room", "juveniles", "incandescent").
+- Use established authoritative published ${targetLanguage} translations for well-known works, historical figures, authors, places, and scientific terms.
+- In "rules", NEVER ask for parenthetical annotations, footnotes, or explanations of puns or wordplay.`;
+}
+
+const DOSSIER_EXCERPT_BUDGET = 12_000;
+
+function takeSlice(chapters: ChapterRecord[], startIdx: number, budget: number, visited: Set<number>): string[] {
+  const parts: string[] = [];
+  let chars = 0;
+  for (let i = startIdx; i < chapters.length && chars < budget; i += 1) {
+    if (visited.has(i)) continue;
+    const text = chapters[i].blocks.filter((b) => b.translatable && b.sourceText.trim()).map((b) => b.sourceText.trim()).join("\n");
+    if (!text) continue;
+    visited.add(i);
+    const header = chapters[i].title ? `## ${chapters[i].title}\n` : "";
+    const chunk = (header + text).slice(0, budget - chars);
+    parts.push(chunk);
+    chars += chunk.length;
+  }
+  return parts;
+}
+
+export function buildDossierInput(chapters: ChapterRecord[], toc?: TocItem[]): { excerpt: string; toc: string[] } {
+  const tocTitles: string[] = [];
+  const seenTitles = new Set<string>();
+  const rawTitles = toc?.length ? toc.map((t) => t.label) : chapters.map((c) => c.title);
+  for (const raw of rawTitles) {
+    const label = raw.trim();
+    if (!label || seenTitles.has(label.toLowerCase())) continue;
+    seenTitles.add(label.toLowerCase());
+    tocTitles.push(label);
+    if (tocTitles.length >= 60) break;
+  }
+
+  const opener = findOpeningChapter(chapters);
+  const startIdx = opener ? Math.max(0, chapters.findIndex((c) => c.chapterId === opener.chapterId)) : 0;
+  const remaining = chapters.length - startIdx;
+  const visited = new Set<number>();
+  const parts: string[] = [];
+
+  if (remaining <= 4) {
+    parts.push(...takeSlice(chapters, startIdx, DOSSIER_EXCERPT_BUDGET, visited));
+  } else {
+    const midIdx = startIdx + Math.floor(remaining * 0.45);
+    const lateIdx = startIdx + Math.floor(remaining * 0.8);
+    parts.push(...takeSlice(chapters, startIdx, 6000, visited));
+    parts.push(...takeSlice(chapters, midIdx, 3000, visited));
+    parts.push(...takeSlice(chapters, lateIdx, 3000, visited));
+  }
+
+  return { excerpt: parts.join("\n\n").trim().slice(0, DOSSIER_EXCERPT_BUDGET), toc: tocTitles };
 }
 
 function buildPass1Request(args: TranslateBatchArgs): ChatRequest {

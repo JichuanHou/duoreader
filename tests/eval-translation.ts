@@ -7,7 +7,7 @@ import {
   type TranslationJobRecord, type TranslationSegmentRecord,
 } from "../src/app/types";
 import { supportsCustomTemperature } from "../src/services/modelApi";
-import { TranslationAdapter, TranslationOrchestrator } from "../src/services/translation";
+import { buildDossierInput, TranslationAdapter, TranslationOrchestrator } from "../src/services/translation";
 
 interface EvalBook {
   id: string;
@@ -290,11 +290,7 @@ async function evalBook(book: EvalBook, baselineBook?: BookEvalResult): Promise<
     const t0 = performance.now();
     let dossier: BookDossier | null = null;
     if (!SKIP_DOSSIER) {
-      const excerpt = chapters
-        .slice(0, 6)
-        .map((c) => `${c.title ? `## ${c.title}\n` : ""}${c.blocks.map((b) => b.sourceText).join("\n")}`)
-        .join("\n\n")
-        .slice(0, 4500);
+      const dossierInput = buildDossierInput(chapters, book.toc);
       dossier = await adapter.buildBookDossier({
         baseUrl: BASE_URL,
         apiKey: API_KEY,
@@ -303,7 +299,7 @@ async function evalBook(book: EvalBook, baselineBook?: BookEvalResult): Promise<
         author: book.author ?? "Unknown",
         sourceLanguage: book.lang ?? "unknown",
         targetLanguage: TARGET_LANG,
-        excerpt,
+        ...dossierInput,
         signal: new AbortController().signal,
       });
     }

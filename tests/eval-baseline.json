@@ -1,24 +1,24 @@
 {
-  "timestamp": "2026-12-10T12:54:35.814Z",
+  "timestamp": "2026-12-10T13:43:00.039Z",
   "model": "gemini-3.8-flash",
   "dossierModel": "gemini-4-neon",
   "judgeModel": "gemini-4-neon",
   "refine": true,
   "targetLanguage": "Chinese (Simplified)",
-  "averageScore": 43.6,
-  "totalTokens": 64714,
+  "averageScore": 44.57,
+  "totalTokens": 75371,
   "books": [
     {
       "id": "candle_faraday",
       "title": "The Chemical History of a Candle",
       "lang": "en",
       "sourceChars": 2505,
-      "elapsedMs": 122060,
+      "elapsedMs": 139604,
       "requests": 5,
       "httpErrors": 0,
-      "promptTokens": 6225,
-      "completionTokens": 1819,
-      "totalTokens": 21851,
+      "promptTokens": 6719,
+      "completionTokens": 1873,
+      "totalTokens": 23381,
       "completedBlocks": 7,
       "failedBlocks": 0,
       "checks": {
@@ -28,143 +28,134 @@
         "dossierTermChecks": 3
       },
       "dossier": {
-        "voice": "This 1860–1861 Victorian popular-science lecture series, delivered by Michael Faraday at London's Royal Institution, captures the live spoken warmth, wonder, and experimental rigor of an avuncular scientist guiding young listeners through natural philosophy. Render into a lucid, affectionate, and gracefully conversational Simplified Chinese popular-science lecture register (晓畅亲切、生动雅致的经典科普演讲体) that preserves the oral cadence, interactive asides, and gentle Victorian courtesy while maintaining precise scientific clarity.",
+        "voice": "This classic 1861 Victorian popular science work transcribes Michael Faraday's Royal Institution Christmas Lectures in London, delivered in an intimate, avuncular, and lively spoken-lecture voice directly addressing young listeners during live laboratory demonstrations. Render into clear, warm, and idiomatic Simplified Chinese that preserves Faraday's conversational cadence, intellectual rigor, and sense of wonder—balancing engaging oral storytelling with dignified nineteenth-century scientific elegance rather than dry modern textbook prose.",
         "terms": [
           {
-            "source": "juveniles",
-            "target": "少年们"
+            "source": "The Chemical History of a Candle",
+            "target": "《蜡烛的化学史》"
           },
           {
-            "source": "costermonger",
-            "target": "果蔬小贩"
-          },
-          {
-            "source": "lamp-glass",
-            "target": "玻璃灯罩"
-          },
-          {
-            "source": "gallery",
-            "target": "灯罩托架"
-          },
-          {
-            "source": "iron filings",
-            "target": "铁屑"
-          },
-          {
-            "source": "gunpowder",
-            "target": "火药"
-          },
-          {
-            "source": "vaporous state",
-            "target": "气态"
-          },
-          {
-            "source": "solid particles",
-            "target": "固体微粒"
-          },
-          {
-            "source": "charcoal",
-            "target": "木炭"
-          },
-          {
-            "source": "incandescent",
-            "target": "白炽的"
-          },
-          {
-            "source": "products",
-            "target": "产物"
-          },
-          {
-            "source": "condensable",
-            "target": "可冷凝的"
-          },
-          {
-            "source": "incondensable",
-            "target": "不可冷凝的"
+            "source": "Michael Faraday",
+            "target": "迈克尔·法拉第"
           },
           {
             "source": "Mr. Andersen",
             "target": "安德森先生"
           },
           {
-            "source": "flask",
-            "target": "烧瓶"
+            "source": "carbonic acid",
+            "target": "碳酸气"
           },
           {
             "source": "nitric acid",
             "target": "硝酸"
+          },
+          {
+            "source": "lime-water",
+            "target": "石灰水"
+          },
+          {
+            "source": "coal-gas",
+            "target": "煤气"
+          },
+          {
+            "source": "phosphorus",
+            "target": "磷"
+          },
+          {
+            "source": "carbon",
+            "target": "碳"
+          },
+          {
+            "source": "charcoal",
+            "target": "木炭"
+          },
+          {
+            "source": "iron filings",
+            "target": "铁屑"
+          },
+          {
+            "source": "taper",
+            "target": "细蜡烛"
+          },
+          {
+            "source": "respiration",
+            "target": "呼吸作用"
+          },
+          {
+            "source": "battery",
+            "target": "电池组"
           }
         ],
         "rules": [
-          "Transliterate British and European personal names following standard Simplified Chinese publishing conventions (e.g., Michael Faraday as 迈克尔·法拉第, lab assistant Mr. Andersen/Anderson as 安德森先生), and render 19th-century London everyday realia (such as costermonger and lamp-glass gallery) into clear, natural Chinese without anachronistic modernisms.",
-          "Preserve the Victorian Christmas Lecture oral register—including direct address, rhetorical wonder, and modest humor—in warm, unpretentious spoken Chinese free of contemporary internet slang, while keeping all chemical substances, apparatus, and states strictly aligned with standard modern Chinese scientific nomenclature.",
-          "Enforce strict terminology continuity across Faraday's cumulative cross-lecture callbacks (such as products/产物, solid particles/固体微粒, and condensable vs. incondensable/可冷凝的与不可冷凝的), and interpret 'philosophically' in its 19th-century natural-philosophy sense (严谨科学地/以自然哲学的方式) rather than abstract metaphysics."
+          "Transliterate English personal names following standard Simplified Chinese publishing conventions, and preserve nineteenth-century scientific usage such as \"carbonic acid\" (碳酸气) and \"philosophically\" (科学地/以自然哲学的方式) without anachronistically substituting modern IUPAC terminology.",
+          "Preserve the interactive oral rhythm of a live Victorian demonstration—retaining direct addresses to the audience, spontaneous benchside asides, and period London references—in natural, accessible Chinese that avoids both overly childish phrasing and stiff academic prose.",
+          "Maintain tight lexical continuity for recurring lecture callbacks, apparatus, and central analogies such as the parallel between candle combustion and respiration, while naturally distinguishing chemical elements (氢、氧、氮) from free gases (氢气、氧气、氮气) according to standard Chinese scientific usage."
         ],
         "targetLanguage": "Chinese (Simplified)",
-        "updatedAt": "2026-12-10T12:52:03.025Z"
+        "updatedAt": "2026-12-10T13:40:37.382Z"
       },
       "translations": {
-        "lec-4::0": "你们看，我们已经从这种溶液里提取出了一种大家此前并不知道的东西。现在，让我们从安德森先生手中接过那个烧瓶，看看又能从中提取出什么来。大家知道，这是我们刚才进行其他实验时，用铜和硝酸刚配制出的一种液体；尽管我做这个实验非常匆忙，手上也许会出点小差错，但我宁愿让你们亲眼看着我操作，也不愿事先准备好。",
-        "lec-4::1": "我们在这里完全是在探讨水，丝毫不涉及大气。蜡烛生成水时，有大气在其中协助；但通过这种方法，水却可以完全脱离空气生成。因此，水中理应含有蜡烛从空气中所摄取的那另一种物质，正是它与氢结合，生成了水。",
-        "lec-4::2": "刚才大家看到，这组电池的一端抓住了铜，把铜从盛有蓝色溶液的容器中提取了出来。这是通过这根导线实现的；那么我们自然可以说：既然电池对我们亲手配制又亲手分解的金属溶液具有这般威力，我们难道不会发现，把水的各组成部分拆解开来、分别送往此处和彼处也是可能的吗？假若我取来电极——也就是这组电池的金属两端——来看看在这个装置（图20）中，水会发生什么变化；在这套装置里，我们已经把两端远远隔开。",
-        "lec-4::3": "现在，我们将开始更清楚地理解我们的实验与探究；因为只要把这些事物检验过一两遍，我们很快就会明白蜡烛为什么能在空气中燃烧。当我们以这种方式分析了水——也就是说，把它的各个部分分离出来，或者说电解出来——我们就得到了两体积的氢，以及一体积助其燃烧的物质。下面这张图表向我们展示了这两种物质，同时也标明了它们的重量；而且我们会发现，与氢相比，氧是一种非常重的物质。它正是水中的另一种元素。",
-        "lec-4::4": "既然已经向大家展示了我们如何能把氧从水中分离出来，我现在或许最好告诉你们，我们该怎样大量获取这种氧。正如你们立刻就会想到的那样，氧存在于大气之中；因为如果没有它，蜡烛又怎能通过燃烧生成水呢？",
+        "lec-4::0": "你们看，我们已经从这溶液里提取出了一种我们此前所不知晓的物质。现在让我们从安德森先生手里接过那个烧瓶，瞧瞧又能从中提取出什么来。大家知道，刚才在进行其他实验的当口，我们才用铜和硝酸配制出这种液体；尽管我此刻做起这个实验来十分仓促，兴许会出点小纰漏，但我宁愿让大家亲眼看着我做，也不想事先在台下准备停当。",
+        "lec-4::1": "我们在这里完全是在跟水打交道，丝毫不涉及大气。蜡烛生成水，是有大气在一旁相助的；但通过这种方法，生成水却可以完全脱离空气。因此，水中理应包含蜡烛从空气中摄取的那另一种物质，正是它与氢化合，才生成了水。",
+        "lec-4::2": "刚才大家看到，这具电池组的一端抓住了铜，将铜从盛有蓝色溶液的容器里提取了出来。这是通过这根导线实现的；我们无疑可以说，既然电池组对我们亲手配制又亲手拆解的金属溶液有这般威力，那我们难道不会发现，将水的各个组成部分彻底拆开、分别送到这里和那里，也是完全可能的吗？假设我拿来两极——也就是这具电池组的金属末端——来看看在这套将两端远远隔开的装置（图20）里，水究竟会发生什么变化。",
+        "lec-4::3": "现在，我们就能更清楚地理解我们的实验与探究了；因为只要把这些现象审视上一两回，我们很快就会明白蜡烛为什么能在空气中燃烧。当我们用这种方式分析了水——也就是说，将它的各个组成部分分离开来，或者说电解出来——我们便得到了两体积的氢气，以及一体积助燃它的物质。这两者都呈现在下面这张图表上，并且注明了各自的重量；我们将会发现，与氢相比，氧是一种非常沉重的物质。它正是水中的另一种元素。",
+        "lec-4::4": "既然已经向大家演示了如何将氧从水中分离出来，我现在或许最好告诉你们，我们该怎样大量获取这种氧气。正如大家立刻就能想到的，氧就存在于大气之中；因为要是没有它，蜡烛又怎么可能燃烧生成水呢？",
         "lec-4::5": "_____________________ | | | | 1 | 8 | | | | | | 氧。 | 氧，. . . . 88.9 | | | | |_________| 氢，. . . 11.1 | 氢。 | ————— | | 9 水，. . . . . 100.0 | | | | | | |___________|",
-        "lec-4::6": "要是没有氧，这绝对不可能发生，在化学上也绝无可能。"
+        "lec-4::6": "要是没有氧气，这绝对不可能发生，在化学上也绝无可能。"
       },
       "rubric": {
-        "fidelity_restraint": 8.8,
-        "register_era": 8.3,
-        "literary_fluency": 7.8,
-        "coherence": 8.5,
-        "terminology": 9.2,
+        "fidelity_restraint": 9,
+        "register_era": 8.9,
+        "literary_fluency": 8.6,
+        "coherence": 8.8,
+        "terminology": 9.4,
         "defects": [
           {
-            "blockId": "lec-4::2",
-            "issue": "Dangling conditional syntax: '假若' requires a consequent clause, whereas 'Suppose I take... and see...' in a live lecture is a demonstrative suggestion (e.g., '不妨让我取来……看看……').",
-            "quote": "假若我取来电极——也就是这组电池的金属两端——来看看在这个装置（图20）中，水会发生什么变化"
+            "blockId": "lec-4::0",
+            "issue": "Minor unprompted addition ('在台下' is not in 'prepare it beforehand'), and '此前所不知晓的物质' is slightly bookish for Faraday's conversational lecture tone.",
+            "quote": "提取出了一种我们此前所不知晓的物质……也不想事先在台下准备停当。"
           },
           {
             "blockId": "lec-4::2",
-            "issue": "Noticeable translationese in the rhetorical question structure and overly bookish '此处和彼处' for Faraday's lively spoken 'this place and that place'.",
-            "quote": "我们难道不会发现，把水的各组成部分拆解开来、分别送往此处和彼处也是可能的吗？"
+            "issue": "Slight over-translation/embellishment ('亲手' added twice, '完全' added) and mild translationese in mirroring the English negative-interrogative structure ('may we not find that it is possible...').",
+            "quote": "对我们亲手配制又亲手拆解的金属溶液有这般威力，那我们难道不会发现，将水的各个组成部分彻底拆开、分别送到这里和那里，也是完全可能的吗？"
           },
           {
             "blockId": "lec-4::4",
-            "issue": "Stiff translationese ('或许最好告诉你们', '这种氧', '正如你们立刻就会想到的那样') and an unnecessary mid-sentence shift between '大家' and '你们'.",
-            "quote": "既然已经向大家展示了我们如何能把氧从水中分离出来，我现在或许最好告诉你们，我们该怎样大量获取这种氧。正如你们立刻就会想到的那样"
-          },
-          {
-            "blockId": "lec-4::5",
-            "issue": "Mechanical transfer of 19th-century English typographic punctuation inside the diagram labels into Chinese full-width '。' and '，'.",
-            "quote": "氧。 | 氧，. . . . 88.9"
+            "issue": "Mild translationese ('我现在或许最好告诉你们' mirrors 'I had better, perhaps, tell you now') and inconsistent audience address switching between '大家' and '你们' within the same sentence.",
+            "quote": "既然已经向大家演示了如何将氧从水中分离出来，我现在或许最好告诉你们"
           }
         ]
       },
-      "totalScore": 42.6
+      "totalScore": 44.7
     },
     {
       "id": "time_machine_wells",
       "title": "The Time Machine",
       "lang": "en",
       "sourceChars": 2897,
-      "elapsedMs": 105921,
+      "elapsedMs": 123442,
       "requests": 5,
       "httpErrors": 0,
-      "promptTokens": 6750,
-      "completionTokens": 2258,
-      "totalTokens": 20936,
+      "promptTokens": 7740,
+      "completionTokens": 2227,
+      "totalTokens": 23286,
       "completedBlocks": 5,
       "failedBlocks": 0,
       "checks": {
         "newlineMismatches": 0,
         "jpLeakCount": 0,
-        "dossierTermHits": 1,
-        "dossierTermChecks": 1
+        "dossierTermHits": 6,
+        "dossierTermChecks": 6
       },
       "dossier": {
-        "voice": "This 1895 late-Victorian scientific romance and foundational dystopian novella moves from an urbane Richmond gentleman's drawing-room to a melancholic far-future Earth, using a framed first-person narrative that blends lucid scientific exposition, witty clubland banter, and elegiac observation. Render the text into refined, crisp modern literary Simplified Chinese (典雅凝练的现代文学书面语) with understated late-19th-century British poise and technical clarity, steering clear of both stiff translationese and anachronistic modern slang.",
+        "voice": "A foundational Victorian scientific romance moving from a late-nineteenth-century London suburban salon to Earth's far-distant future, told through a frame narrative that blends urbane after-dinner dialogue with an analytical yet deeply haunted first-person account. Translate into refined, classic literary Chinese (Simplified) that preserves a composed, slightly formal Victorian gentlemanly register in drawing-room exchanges while delivering crisp scientific clarity and evocative, gothic-tinged prose in the futuristic episodes.",
         "terms": [
+          {
+            "source": "Time Machine",
+            "target": "时间机器"
+          },
           {
             "source": "Time Traveller",
             "target": "时间旅行者"
@@ -186,110 +177,119 @@
             "target": "编辑"
           },
           {
+            "source": "Mrs. Watchett",
+            "target": "沃切特太太"
+          },
+          {
             "source": "Richmond",
             "target": "里士满"
           },
           {
-            "source": "Mrs. Watchett",
-            "target": "瓦切特太太"
+            "source": "White Sphinx",
+            "target": "白色斯芬克斯"
           },
           {
-            "source": "Time Travelling",
-            "target": "时间旅行"
+            "source": "Eloi",
+            "target": "埃洛伊人"
           },
           {
-            "source": "Golden Age",
-            "target": "黄金时代"
+            "source": "Morlocks",
+            "target": "莫洛克人"
           },
           {
-            "source": "The Sunset of Mankind",
-            "target": "人类的黄昏"
+            "source": "Weena",
+            "target": "威娜"
           },
           {
-            "source": "Dresden china",
-            "target": "德累斯顿瓷器"
+            "source": "Palace of Green Porcelain",
+            "target": "绿瓷宫"
           },
           {
-            "source": "drawing-room",
-            "target": "客厅"
+            "source": "Wandsworth",
+            "target": "旺兹沃思"
           },
           {
-            "source": "starting lever",
-            "target": "启动杆"
-          },
-          {
-            "source": "incandescent lights",
-            "target": "白炽灯"
+            "source": "Battersea",
+            "target": "巴特西"
           }
         ],
         "rules": [
-          "Follow standard British English transliteration conventions for personal and place names (e.g., Filby → 菲尔比, Mrs. Watchett → 瓦切特太太, Richmond → 里士满), and keep Wells's capitalized anonymous guest titles natural and uniform (unifying both 'the Medical Man' and 'the Doctor' as 医生).",
-          "Reflect late-Victorian 1890s social register and material culture in measured, slightly formal Chinese dialogue and description, avoiding modern Chinese colloquialisms, internet slang, or anachronistic contemporary sci-fi terminology.",
-          "Preserve strict lexical continuity for recurring mechanical parts and thematic callbacks—including the machine's levers ('white lever', 'starting lever'), light-and-dark temporal acceleration imagery, and the future beings' fragile, childlike 'lack of interest'—so the frame narrative and later plot turns resonate cleanly."
+          "Follow standard mainland Chinese transliterations for British personal names and London geography, and translate the unnamed Victorian dinner guests' capitalized role titles consistently as epithets rather than domesticating or renaming them.",
+          "Preserve the late-Victorian educated salon tone in framing dialogues without introducing modern colloquialisms or anachronistic slang, while differentiating the lyrical fragility of the Eloi episodes from the stark horror of the Morlock encounters through lexical choice and cadence.",
+          "Maintain strict lexical consistency for recurring motifs and narrative callbacks—such as the lever mechanism, the White Sphinx, the two withered white flowers, and the pervasive light-and-darkness imagery—so the frame narrative's physical tokens echo accurately across chapters."
         ],
         "targetLanguage": "Chinese (Simplified)",
-        "updatedAt": "2026-12-10T12:51:57.370Z"
+        "updatedAt": "2026-12-10T13:40:20.090Z"
       },
       "translations": {
-        "ch-10::0": "“眼下，我的处境委实显得比先前更为险恶了。在此之前，除了丢失时间机器那一夜的痛苦焦虑之外，我心中始终维系着一线最终得以逃脱的希望，然而这些新发现却沉重动摇了这线希望。在此之前，我仅仅以为阻碍自己的是那些娇小之人孩童般的单纯，以及某些只要弄清便能克服的未知力量；然而莫洛克人那令人作呕的特质中，却含有一种截然不同的全新成分——一种灭绝人性、阴险歹毒的东西。我本能地憎恶他们。先前，我的感受犹如跌入深坑之人：所挂虑的无非是深坑本身以及如何脱身。如今，我却觉得自己像一只落入陷阱的野兽，敌人很快就会逼近身前。",
-        "ch-10::1": "“不过，无论那些娇小之人在那神秘的‘恐惧’面前显得多么无能为力，我的体魄与天性却截然不同。我来自我们这个时代，来自人类成熟鼎盛的全盛期；在这里，恐惧尚不至于令人瘫软，神秘之物也已失去其骇人之威。至少，我会奋起自卫。刻不容缓，我决心为自己打造武器，并筑起一处可以安睡的堡垒。有了那处避难所作为据点，我便能重拾部分信心来面对这个陌生的世界——此前在意识到自己夜夜都暴露在何等生物面前时，那点信心早已荡然无存。我觉得，只要睡榻尚不能彻底防范他们，我便断难再度入眠。一想到他们此前必定已经将我仔细打量过一番，我便惊骇得不寒而栗。",
-        "ch-10::2": "“起初我抱起薇娜时，她欣喜万分，但过了一会儿她又想让我把她放下来；她跟在我身旁小跑，不时蹿向左右两边采摘花朵，插进我的口袋里。我的口袋始终令薇娜百思不解，但到头来，她认定了这是一种用来插花装饰的古怪花瓶。至少，她是把它们派上这种用场了。这倒提醒了我！换上衣的时候我发现……”",
-        "ch-10::3": "_时间旅行者停了下来，把手伸进口袋，默默将两朵枯萎的花放在小桌上，那花颇似极为硕大的白色锦葵。随后，他继续讲了下去。_",
-        "ch-10::4": "“于是我们在寂静中继续前行，暮色渐深，化为黑夜。远方澄澈的湛蓝褪去，星辰一颗接一颗地浮现。地面愈发昏暗，树木化作漆黑。薇娜心中的恐惧与倦意也愈发沉重。我将她抱入怀中，轻声同她说话，抚慰着她。随后，随着夜色渐深，她伸出双臂环住我的脖颈，闭上双眼，紧紧地把脸贴在我的肩头。我们就这样顺着一段长坡走入山谷；在昏暗之中，我险些一脚踏进一条小河。我涉水渡过去，登上山谷对面的坡道，经过几栋沉睡的屋舍，又走过一座雕像——那是个半人半羊的牧神，或是某种类似的形象，只是_缺_了脑袋。这里也长着洋槐。到目前为止，我还未曾见到莫洛克人的半点踪影，但此时入夜尚早，残月升起前那段更为昏暗的时刻还在后头。"
+        "ch-10::0": "“如今看来，我的处境确实比先前更为险恶了。此前，除了在丢失时间机器那一夜经受的痛苦折磨，我心中始终存有一线终能脱身的希望支撑着自己；可这些新发现却令那份希望大受动摇。在这之前，我还只道阻碍自己的是那些小人儿孩童般的单纯，以及某些只要弄清便能克服的未知力量；然而在莫洛克人那令人作呕的特质中，却多了一种全然不同的意味——一种非人而险恶之物。出于本能，我憎恶他们。过去，我的感受犹如跌落深坑的人：所操心的无非是那口深坑本身，以及如何脱身爬出。如今我却觉得自己仿佛落入陷阱的困兽，强敌不久便会逼上身来。",
+        "ch-10::1": "“然而，不论那些小人儿在他们那神秘的恐惧面前显得多么无能为力，我的秉赋却与他们全然不同。我来自我们这个时代，这个人类成熟鼎盛的黄金时代——在这里，恐惧不致使人瘫痪，神秘也已失去了威吓之力。我至少会奋起自卫。我决意毫不迟延，立刻为自己制造武器，并构筑一处可供安歇的堡垒。有了那处庇护所作为依托，在面对这个陌生世界时，我便能重拾几分信心——此前因意识到自己夜复一夜暴露在何等生物的窥伺之下，我早已丧失了这份底气。我觉得，在自己的卧榻彻底免受他们侵扰之前，我再也无法安眠。一想到他们想必早已将我浑身上下打量过，我便惊恐得不寒而栗。",
+        "ch-10::2": "“我刚开始抱起威娜时，她欣喜若狂，但过了一会儿，她便示意我放她下来。她伴在我身旁一路小跑，不时闪向两旁采摘花朵，插进我的口袋里。我的衣袋向来令威娜百思不解，不过到头来，她认定了这是一种用来插花点缀的古怪花瓶。至少，她是将其派作此种用途的。对了，这倒提醒了我！刚才换上衣时，我发现……”",
+        "ch-10::3": "_时间旅行者停了下来，将手伸进口袋，默默在小桌上放下了两朵枯萎的花，看着颇似极大的白色锦葵。随后，他又继续讲述下去。_",
+        "ch-10::4": "“我们便在静寂中继续前行，暮色渐深，化为夜色。远方澄澈的蔚蓝退去，星辰一颗颗显露出来。地面愈发昏暗，树影阒黑。威娜心中的恐惧与疲惫愈发沉重。我把她抱在怀里，低声同她说话，抚摩着她。后来，夜色渐深，她伸手搂住我的脖颈，阖上双眼，将脸紧紧贴在我的肩头。我们就这样沿着一处长坡走下山谷。在那幽暗之中，我险些一脚踏进一条小河。我涉水渡过河去，走上山谷对侧，经过几座沉睡的房舍，又路过一座雕像——那是个农牧神，或是诸如此类的形象，只是_缺了_头颅。这里也长着金合欢树。到目前为止，我还不曾见到莫洛克人的踪影，但此时入夜尚早，残月升起前那段更为幽暗的时刻还在后头。"
       },
       "rubric": {
-        "fidelity_restraint": 8.6,
-        "register_era": 8.9,
-        "literary_fluency": 8.7,
-        "coherence": 9.4,
-        "terminology": 9.5,
+        "fidelity_restraint": 8.4,
+        "register_era": 9,
+        "literary_fluency": 8.3,
+        "coherence": 9.1,
+        "terminology": 9.3,
         "defects": [
           {
-            "blockId": "ch-10::0",
-            "issue": "Mistranslation of register/sense: 'inhuman' here denotes non-human/uncanny ('非人的'), whereas '灭绝人性' conveys moral atrocity; additionally '沉重动摇' is a slightly awkward collocation and '截然不同的全新成分' is slightly redundant.",
-            "quote": "一种灭绝人性、阴险歹毒的东西"
+            "blockId": "ch-10::4",
+            "issue": "Malapropism/wrong character: '阒' means silent/quiet, erroneously used instead of '黢黑' (or '黝黑') for 'black'.",
+            "quote": "树影阒黑"
           },
           {
             "blockId": "ch-10::1",
-            "issue": "Pleonasm ('鼎盛' + '全盛') in rendering 'ripe prime'; also '仔细打量过一番' narrows 'examined' to visual inspection, losing the unsettling tactile/investigative nuance of the Morlocks.",
-            "quote": "来自人类成熟鼎盛的全盛期"
+            "issue": "Temporal 'when' is mistranslated as spatial '在这里', and '瘫痪' is overly literal translationese for psychological 'paralyse' (better: 麻痹/僵直/束手无策).",
+            "quote": "在这里，恐惧不致使人瘫痪"
           },
           {
             "blockId": "ch-10::1",
-            "issue": "Slight spatial drift translating temporal 'when' as '在这里' instead of referring to the era.",
-            "quote": "在这里，恐惧尚不至于令人瘫软"
+            "issue": "Mild over-interpretation and unnecessary additions: adds '黄金' to 'ripe prime', '窥伺' to 'lay exposed', and narrows 'examined' to visual '浑身上下打量' (also non-standard variant '秉赋' for '禀赋').",
+            "quote": "这个人类成熟鼎盛的黄金时代……一想到他们想必早已将我浑身上下打量过"
           },
           {
             "blockId": "ch-10::4",
-            "issue": "Minor stylistic echo ('随后，随着'); '轻声同她说话，抚慰着她' adds '轻声' and softens the physical 'caressed her' into emotional '抚慰'.",
-            "quote": "随后，随着夜色渐深"
+            "issue": "Noticeable lexical repetition across adjacent sentences ('暮色渐深，化为夜色' followed shortly by '夜色渐深').",
+            "quote": "暮色渐深，化为夜色……后来，夜色渐深"
+          },
+          {
+            "blockId": "ch-10::2",
+            "issue": "Stiff, translationese phrasing for 'At least she utilised them for that purpose'.",
+            "quote": "至少，她是将其派作此种用途的。"
           }
         ]
       },
-      "totalScore": 45.1
+      "totalScore": 44.1
     },
     {
       "id": "botchan_soseki",
       "title": "坊っちゃん",
       "lang": "ja",
       "sourceChars": 1684,
-      "elapsedMs": 122462,
+      "elapsedMs": 139222,
       "requests": 3,
       "httpErrors": 0,
-      "promptTokens": 8339,
-      "completionTokens": 3315,
-      "totalTokens": 21927,
+      "promptTokens": 10557,
+      "completionTokens": 3006,
+      "totalTokens": 28704,
       "completedBlocks": 6,
       "failedBlocks": 0,
       "checks": {
         "newlineMismatches": 0,
         "jpLeakCount": 0,
-        "dossierTermHits": 20,
-        "dossierTermChecks": 20
+        "dossierTermHits": 14,
+        "dossierTermChecks": 14
       },
       "dossier": {
-        "voice": "本书为日本明治后期的经典讽刺幽默小说，以东京与四国松山乡下中学为背景，借第一人称视角讲述一名东京青年赴偏远小城任教的荒诞见闻。叙事与对白应采用明快泼辣、略带北方口语锋芒的现代白话来还原主人公“江户子”的冲动直率，同时以矫饰酸腐的书卷腔刻画伪善者、以略带乡土质感的口语表现地方师生。",
+        "voice": "A Meiji-era satirical novel set in Tokyo and a provincial Shikoku middle school, narrated in the brisk, hotheaded, blunt first-person voice of a proud Edo-born mathematics teacher clashing with hypocritical colleagues and cunning locals. Translate into crisp, idiomatic Simplified Chinese vernacular with punchy urban colloquialism for the narrator's Edo bravado, sharply contrasted against affected pseudo-literary smoothness for Red Shirt, oily flattery for the sycophant, and earthy regional cadence for the provincial locals.",
         "terms": [
+          {
+            "source": "坊っちゃん",
+            "target": "哥儿"
+          },
           {
             "source": "清",
             "target": "阿清"
@@ -297,6 +297,10 @@
           {
             "source": "山嵐",
             "target": "山岚"
+          },
+          {
+            "source": "堀田",
+            "target": "堀田"
           },
           {
             "source": "赤シャツ",
@@ -307,118 +311,96 @@
             "target": "马屁精"
           },
           {
-            "source": "江戸っ子",
-            "target": "江户子"
+            "source": "うらなり",
+            "target": "绿南瓜"
           },
           {
-            "source": "小使",
-            "target": "校役"
+            "source": "古賀",
+            "target": "古贺"
           },
           {
-            "source": "茶代",
-            "target": "茶钱"
+            "source": "いか銀",
+            "target": "滑头银"
           },
           {
             "source": "山城屋",
             "target": "山城屋"
           },
           {
+            "source": "萩野",
+            "target": "萩野"
+          },
+          {
             "source": "物理学校",
             "target": "物理学校"
-          },
-          {
-            "source": "丸の内",
-            "target": "丸之内"
-          },
-          {
-            "source": "午砲",
-            "target": "午炮"
-          },
-          {
-            "source": "赤手拭",
-            "target": "红手巾"
-          },
-          {
-            "source": "バッタ",
-            "target": "蝗虫"
           },
           {
             "source": "帝国文学",
             "target": "《帝国文学》"
           },
           {
-            "source": "フランクリンの自伝",
-            "target": "《富兰克林自传》"
+            "source": "野芹川",
+            "target": "野芹川"
           },
           {
-            "source": "プッシング、ツー、ゼ、フロント",
-            "target": "《勇往直前》"
+            "source": "丸の内",
+            "target": "丸之内"
           },
           {
             "source": "凌雲閣",
             "target": "凌云阁"
           },
           {
-            "source": "露西亜",
-            "target": "俄罗斯"
+            "source": "多田満仲",
+            "target": "多田满仲"
           }
         ],
         "rules": [
-          "人名、地名与外语借词遵循权威日汉定译：日本姓名地名按标准汉字处理，全书标志性绰号（如“红衬衫”“山岚”“马屁精”）保持统一，片假名西方人名书名采用通行中文译名，对“ゴルキ”（鱼名与俄国作家“高尔基”的双关）须保留谐音笑点并酌加简注。",
-          "严守明治时代风貌与方言层次：准确呈现“午炮”“茶钱”“毛缎洋伞”等时代器物与风俗，杜绝当代网络用语；将主人公利落冲动的东京口语、红衬衫卖弄洋派的腔调与当地师生的方言（如“ぞな”）清晰区分，方言宜借温和的乡土语气词传神，忌生硬套用中国特定地域俚语。",
-          "贯穿全书的意象与冷幽默节奏须前后呼应：如“红手巾”、祖传的“鲁莽”性格以及温泉、蝗虫等反复回扣的线索应保持用词一致，对主人公连珠炮式的内心吐槽与江户式押韵调侃（如“高尔基、丸木、摇钱树”），应善用短句与汉语顺口溜节奏维系夏目漱石轻快辛辣的讽刺张力。"
+          "Retain Japanese kanji directly in Simplified Chinese for authentic surnames, institutions, and place names while rendering satirical nicknames idiomatically so their comic sting lands immediately for Chinese readers.",
+          "Distinguish Meiji-era sociolects and regional speech purely through Chinese register and rhythm: give the narrator clipped, fiery Edo-style urban bluntness, 马屁精 oily obsequiousness, 红衬衫 pompous pseudo-intellectual polish, and the Shikoku locals and students natural rural colloquialisms rather than a specific Chinese provincial dialect.",
+          "Preserve exact recurring phrasing for running motifs and callbacks across chapters—such as the 一钱五厘 (一銭五厘) debt, the hot-spring 红毛巾 (赤手拭), and the repeated fishing joke tying the small fish to 俄国文学家高尔基—keeping the deadpan comedic timing seamless in the prose."
         ],
         "targetLanguage": "Chinese (Simplified)",
-        "updatedAt": "2026-12-10T12:52:38.016Z"
+        "updatedAt": "2026-12-10T13:40:36.156Z"
       },
       "translations": {
-        "ch-5::0": "“你不想去钓鱼吗？”红衬衫问我。红衬衫说话的声音温柔得让人发毛，简直分不清是男是女。是男人就该亮出男人的嗓门来，更何况他还是个大学毕业生。连物理学校出来的我都能亮开嗓门，堂堂文学士这副德行，实在是不成体统。",
-        "ch-5::1": "过了片刻，钓线忽地一颤一颤扯动起来。我想，这准是鱼，要不是活物，哪能这么扑棱。好家伙，上钩了！我一把接一把使劲往回收线。“哎哟，钓着啦？真是后生可畏啊！”马屁精在一旁打趣。这时线已收回大半，只剩五尺左右浸在水里。从船舷探头一瞧，一条带金鱼般条纹的鱼正咬着钩，左右摇摆着，顺着手劲浮了上来。真有意思。提出水面时，那鱼扑通一扑腾，溅了我一脸海水。好不容易抓住了想摘钩，却怎么也摘不下来。抓着鱼的手黏糊糊的，恶心透顶。我嫌麻烦，抖了抖线把它往舱板上狠狠一摔，鱼登时就断了气。红衬衫和马屁精看得目瞪口呆。我在海水里哗啦哗啦洗了手，凑到鼻子跟前一闻，还是腥得要命。真够受的。不管钓上什么，我都不想再用手抓鱼了，鱼大概也不愿被人这么抓。我三两下就把线卷了起来。",
-        "ch-5::2": "“拔得头筹固然立了功，可钓上来的不过是条高尔基鱼【注：当地方言中一种刺多肉涩的小杂鱼，音同俄国作家高尔基】罢了。”马屁精又在卖弄嘴皮子。“说起高尔基，听着倒像是个俄罗斯文学家的名字呢。”红衬衫打趣道。“可不是嘛，简直活脱脱就是俄罗斯文学家呢。”马屁精立刻随声附和。高尔基是俄罗斯的文学家，丸木是芝区的照相师傅，结大米的摇钱树才是救命的亲爹吧！说到底，红衬衫这厮就有这臭毛病，逮着谁都爱搬出一串片假名的洋人名字。人各有各的行当，像我这种教算术的，管他是高尔基还是拉车夫，哪能摸得着门道，好歹也该收敛收敛。真要说，也该提提《富兰克林自传》或是《勇往直前》这种连我也知道的名字才是。红衬衫时常把一本叫什么《帝国文学》的大红封面杂志带到学校，煞有介事地读着。我问过山岚，山岚说红衬衫满嘴的片假名全是从那本杂志里趸来的。《帝国文学》可真是造孽的杂志。",
-        "ch-5::3": "接着红衬衫和马屁精便卯足了劲垂钓，约摸一个钟头里，两人钓上来了十五六条。可笑的是，钓上来的无一例外，全都是高尔基鱼。至于鲷鱼，那是连抓来当药引子都没有一条。“今天俄罗斯文学大丰收啊。”红衬衫对马屁精说。“凭您的身手钓上来的尚且是高尔基，像我这种人钓上高尔基也是没法子的事。理所当然嘛。”马屁精附和道。问了船夫才知道，这种小鱼刺多肉糙，根本没法下咽，据说只能拿来当地肥。红衬衫和马屁精这是在拼命钓肥料呢，真是可怜到家了。我钓了一条就受够了，索性仰面朝天躺在船舱当中，打刚才起就一直望着长空。比起钓鱼，这样可要风雅多了。",
-        "ch-5::4": "跟着那两人交头接耳嘀咕起来。我听不大真切，也懒得去听。我望着天，想起了阿清。要是有了钱，带上阿清来这么漂亮的地方游玩，该有多快活。风景再好，跟马屁精这种货色待在一起也是索然无味。阿清虽是个满脸褶子的小老太太，可不管领她去哪儿，我都不会觉得丢人。像马屁精这种货色，不管是坐马车、坐船，还是登凌云阁，都绝不能让他挨近半步。要是我当教导主任，红衬衫是我这位置，这家伙准保会冲着我谄媚奉承，反过来去挖苦红衬衫。人都说江户子轻薄浮躁，可不是嘛，要是这种货色在乡下转悠，成天把“在下是江户子”挂在嘴边，乡下人自然会认准轻薄浮躁就是江户子、江户子就是轻薄浮躁了。正这么琢磨着，那两人不知怎的嗤嗤笑了起来。笑声夹着话音，断断续续的，全然摸不着头脑。",
-        "ch-5::5": "“哎？难说呢……”“……可不是嘛……蒙在鼓里呢……真造孽啊。”“不至于吧……”“把蝗虫……是真的呀。”"
+        "ch-5::0": "“你不去钓鱼吗？”红衬衫问我。红衬衫这人，嗓门温柔得教人起鸡皮疙瘩，简直雌雄莫辨。是个男人就该亮出男人的嗓门来。况且还是个大学毕业生呢。连念物理学校的我都扯得出我这副嗓门，堂堂文学士这副德行，实在不成体统。",
+        "ch-5::1": "过了一会儿，鱼线上似乎有什么在一抽一抽地扯动。我想，这准是鱼，要不是活物，绝不会这么一抽一颤。好极了，上钩了！我使劲儿一截截往回收线。“哎呀，钓着啦？当真是后生可畏啊。”马屁精在一旁打趣。说话间，鱼线已经收得差不多，浸在水里的只剩五尺光景。探头往船舷外一瞧，一条带着金鱼般条纹的鱼正咬在钩上，忽左忽右地晃晃悠悠，顺着手劲浮了上来。真有意思。提出水面时，它啪嗒翻了个水花，溅得我满脸都是海水。好不容易一把抓住，想把鱼钩取下来，却怎么也弄不脱。抓鱼的手黏糊糊的，恶心极了。嫌麻烦，我索性抖动鱼线往船舱正中狠狠一掼，鱼当即就断了气。红衬衫和马屁精吃惊地看着。我把手浸在海水里哗啦哗啦洗了洗，凑到鼻尖一闻，还是腥臭。真是受够了。不管钓上什么，我都不想再攥鱼了，鱼大概也不想被人攥着吧。我赶忙把线收了。",
+        "ch-5::2": "“拔得头筹立了大功，可惜是条高尔基啊。”马屁精又不知天高地厚地多嘴道。红衬衫顺势凑了个风雅：“说起‘高尔基’，倒像是俄国文学家的名字呢。”“可不是嘛，简直就像俄国文学家。”马屁精立马随声附和。高尔基是俄国文学家，丸木是芝区的照相师，长稻米的树就是救命恩人了吧！说到底，红衬衫这家伙有个坏毛病，逮着谁都爱搬出一长串洋鬼子的片假名。人各有各的本行。对我这种数学教员扯什么高尔基还是苦力车夫，我哪摸得着门道，多少也该收敛点！真要说，也该挑《富兰克林自传》或者《大步向前》这种连我都晓得的名字。红衬衫时不时把一本叫《帝国文学》的大红杂志带到学校，煞有介事地读着。我问过山岚，红衬衫那一肚子片假名全是从那本杂志里趸来的。《帝国文学》也真是造孽的杂志。",
+        "ch-5::3": "之后红衬衫和马屁精铆足了劲钓个不停，大约一个钟头里，两人一共钓上来十五六条。好笑的是，钓上来一条是高尔基，钓上来一条还是高尔基。至于鲷鱼，休想找出一星半点，连拿来当药引子都没有。“今天是俄国文学大丰收啊。”红衬衫对马屁精说。“凭您的手腕尚且是高尔基，像我这样钓上高尔基也是没法子的事。理所当然嘛。”马屁精答道。听船夫说，这种小鱼刺多又难吃，根本下不了嘴，不过倒能拿来当肥料。红衬衫和马屁精原来是在拼死拼活钓肥料呢，真是可怜之至。我钓了一条就受够了，索性在船舱正中仰面朝天躺下，刚才起就只顾眺望晴空。比起钓鱼，这可风雅得多了。",
+        "ch-5::4": "这时，那两人压低声音开始嘀咕。我听不太清，也懒得去听。我望着天空，心里琢磨起阿清来。要是有钱，能带着阿清来这么漂亮的地方游玩，该有多快活啊。景色再好，跟马屁精这种货色待在一块儿也扫兴。阿清虽是个满脸褶子的老婆子，但无论带她去哪儿，我都绝不会觉得丢人。像马屁精这种货色，不管是同乘马车、同坐船，还是同登凌云阁，都休想让我跟他凑一块儿去。要是我当教导主任，红衬衫是我现在的位置，这家伙准保会厚颜无耻地奉承我，回过头去嘲弄红衬衫。人都说江户人轻浮，可要是这种货色在乡下转悠，逢人就念叨“咱可是江户人呐”，乡下人自然会断定轻浮就是江户人、江户人就是轻浮了。我正琢磨着这些，不知怎的那两人嗤嗤笑了起来。笑声夹杂着话音，断断续续的，全然摸不着头脑。",
+        "ch-5::5": "“哎？谁知道呢……”“……可不是嘛……蒙在鼓里呢……真是作孽啊。”“不至于吧……”“把蝗虫……是真的呢。”"
       },
       "rubric": {
-        "fidelity_restraint": 8.1,
-        "register_era": 8.6,
+        "fidelity_restraint": 8.6,
+        "register_era": 9.2,
         "literary_fluency": 8.8,
-        "coherence": 8.7,
-        "terminology": 8.9,
+        "coherence": 9.3,
+        "terminology": 9,
         "defects": [
           {
-            "blockId": "ch-5::2",
-            "issue": "Translating ゴルキ directly as 高尔基鱼 weakens Akashatsu's immediately following pun ('sounds like a Russian writer's name'), and inserting a bracketed translator's note directly inside spoken dialogue breaks narrative flow while prematurely leaking details ('刺多肉涩') revealed by the boatman in ch-5::3.",
-            "quote": "可钓上来的不过是条高尔基鱼【注：当地方言中一种刺多肉涩的小杂鱼，音同俄国作家高尔基】罢了。"
-          },
-          {
-            "blockId": "ch-5::2",
-            "issue": "Fidelity slip: conflates 米のなる木 (literally 'the plant/tree that grows rice', rhyming with ゴルキ and 丸木) with 金のなる木 ('money tree'), producing the awkward hybrid '结大米的摇钱树'.",
-            "quote": "结大米的摇钱树才是救命的亲爹吧！"
-          },
-          {
-            "blockId": "ch-5::1",
-            "issue": "Minor fidelity slip: 糸を振って describes whipping/swinging the fishing line to slam the fish onto the deck, whereas '抖了抖线' (shook/twitched the line) does not match the physical action.",
-            "quote": "抖了抖线把它往舱板上狠狠一摔"
-          },
-          {
-            "blockId": "ch-5::2",
-            "issue": "Minor fidelity slips: 数学の教師 (middle-school mathematics teacher) is downgraded to '教算术的' (arithmetic), and 難有そうに (reverently, as if precious) shifts slightly to '煞有介事地' (pretentiously).",
-            "quote": "像我这种教算术的……煞有介事地读着。"
-          },
-          {
             "blockId": "ch-5::0",
-            "issue": "Minor register/tone slip: '你不想去钓鱼吗？' sounds slightly blunt and interrogative compared to Akashatsu's oily, polite invitation '君釣りに行きませんか'.",
-            "quote": "“你不想去钓鱼吗？”红衬衫问我。"
+            "issue": "搭配略显生硬且有字面重复：“嗓门”多指声音洪亮程度，与“温柔”搭配不如“嗓音/声音”自然；后句“连念物理学校的我都扯得出我这副嗓门”连用两个“我”字略显累赘。",
+            "quote": "嗓门温柔得教人起鸡皮疙瘩……连念物理学校的我都扯得出我这副嗓门"
+          },
+          {
+            "blockId": "ch-5::2",
+            "issue": "双关处理略显生硬：将鱼名“ゴルキ”直接译作俄国作家的通行译名“高尔基”，导致红衬衫随后说“倒像是俄国文学家的名字呢”在中文语境下略失谐音双关之趣（若鱼名作“戈尔基/哥尔基”等谐音字会更妥帖）。",
+            "quote": "说起‘高尔基’，倒像是俄国文学家的名字呢"
+          },
+          {
+            "blockId": "ch-5::3",
+            "issue": "存在轻微重复翻译与衔接略生硬：“薬にしたくってもありゃしない”既意译了“休想找出一星半点”，又直译了“连拿来当药引子都没有”，稍显叠床架屋；另“刚才起”略欠顺口，作“打刚才起”或“从刚才起”更自然。",
+            "quote": "休想找出一星半点，连拿来当药引子都没有"
           },
           {
             "blockId": "ch-5::4",
-            "issue": "Minor register/lexical slips: '在下是江户子' feels overly archaic/literary for Noda's slippery colloquial '私は江戸っ子でげす', and '嗤嗤笑' leans toward scoffing rather than quiet snickering/chuckling ('くすくす笑う', better as '吃吃笑' or '窃笑').",
-            "quote": "成天把“在下是江户子”挂在嘴边……那两人不知怎的嗤嗤笑了起来。"
+            "issue": "增译“同”字导致前后语义矛盾：原文意为不管野太鼓坐马车、坐船还是登凌云阁（无论怎样体面讲究），都远不及阿清（或令人不愿靠近）；译文加了“同乘、同坐、同登”，后接“都休想让我跟他凑一块儿去”，逻辑上自相抵牾。",
+            "quote": "不管是同乘马车、同坐船，还是同登凌云阁，都休想让我跟他凑一块儿去"
           }
         ]
       },
-      "totalScore": 43.1
+      "totalScore": 44.9
     }
   ]
 }

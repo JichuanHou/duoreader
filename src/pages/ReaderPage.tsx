@@ -16,7 +16,7 @@ import { ReaderAppearancePopover } from "../components/ReaderAppearancePopover";
 import { ReaderBlock, type ActivatedLink, type ReviewNote } from "../components/ReaderBlock";
 import { TermPopover, type TermDraft } from "../components/TermPopover";
 import { TermsPanel } from "../components/TermsPanel";
-import { findOpeningChapter, PARSER_VERSION } from "../services/epub";
+import { PARSER_VERSION } from "../services/epub";
 import {
   alignContradictionTarget, createTermEntry, glossaryEntryId,
   guessTargetTermInContext, selectForChapter, type GlossaryConflict, type TermContradiction,
@@ -25,7 +25,7 @@ import { analyzeGlossaryAsync } from "../workers/computeClient";
 import { collectChapterNotes, documentOfBlock, findNote, noteBodyText, type NoteTarget } from "../services/notes";
 import { computeBookProgress, resolveChapterEntryPage, type ChapterEntryIntent } from "../services/pagination";
 import { buildReaderTypographyOverrides, isBookFontFamily } from "../services/readerStyles";
-import { toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
+import { buildDossierInput, toSnapshot, TranslationAdapter, type TranslationContextBlock } from "../services/translation";
 import { resolvePath, safeDecode, sha256Hex, stripFragment, translationKey } from "../services/utils";
 import type { ReaderProgressRepository } from "../storage/repositories";
 import { segmentsStore, useChapterSegments } from "../storage/segmentsStore";
@@ -637,8 +637,8 @@ export function ReaderPage() {
     if (!book || !apiKey || !baseUrl || !model) return book?.dossier;
     if (!force && book.dossier?.targetLanguage === targetLanguage) return book.dossier;
     if (!force && dossierPromiseRef.current) return dossierPromiseRef.current;
-    const excerpt = collectDossierSample(chapters);
-    if (!excerpt) return book.dossier;
+    const dossierInput = buildDossierInput(chapters, book.toc);
+    if (!dossierInput.excerpt) return book.dossier;
     dossierAbortRef.current?.abort();
     const controller = new AbortController();
     dossierAbortRef.current = controller;
@@ -648,7 +648,7 @@ export function ReaderPage() {
         const dossier = await translationAdapter.buildBookDossier({
           baseUrl, apiKey, model: settings.dossierModel?.trim() || model,
           sourceLanguage: book.language, targetLanguage,
-          title: book.title, author: book.author, excerpt,
+          title: book.title, author: book.author, ...dossierInput,
           signal: controller.signal, timeoutMs: 120_000,
         });
         if (!dossier || controller.signal.aborted) return book.dossier;
@@ -1296,23 +1296,6 @@ async function persistProgress(
     intraBlockOffset: top - current.getBoundingClientRect().top,
     updatedAt: new Date().toISOString(),
   });
-}
-
-function collectDossierSample(chapters: ChapterRecord[]): string {
-  const opener = findOpeningChapter(chapters);
-  const startIdx = opener ? Math.max(0, chapters.findIndex(c => c.chapterId === opener.chapterId)) : 0;
-  const parts: string[] = [];
-  let chars = 0;
-  for (const chapter of chapters.slice(startIdx, startIdx + 6)) {
-    const text = chapter.blocks.filter(b => b.translatable && b.sourceText.trim()).map(b => b.sourceText.trim()).join("\n");
-    if (!text) continue;
-    const header = chapter.title ? `## ${chapter.title}\n` : "";
-    const remaining = 12_000 - chars;
-    if (remaining <= 0) break;
-    parts.push((header + text).slice(0, remaining));
-    chars += header.length + text.length;
-  }
-  return parts.join("\n\n").trim();
 }
 
 function statusReadout(i: {

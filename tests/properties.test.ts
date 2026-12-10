@@ -15,7 +15,7 @@ import { analyzeGlossaryAsync } from "../src/workers/computeClient";
 import { services } from "../src/app/AppContext";
 import { computeBookProgress, resolveChapterEntryPage } from "../src/services/pagination";
 import { buildReaderTypographyOverrides } from "../src/services/readerStyles";
-import { deterministicGuard, orderBatchesByPriority, parseAnchored } from "../src/services/translation";
+import { buildDossierInput, deterministicGuard, formatDossierSection, orderBatchesByPriority, parseAnchored } from "../src/services/translation";
 import { alignSentenceSegments, resolvePath, splitSentenceSegments, stripFragment } from "../src/services/utils";
 
 function makeRng(seed: number) {
@@ -384,4 +384,40 @@ test("regression: supportsCustomTemperature omits temperature for Gemini 3.6+ an
   for (const m of ["gpt-4.1-mini", "deepseek-chat", "claude-sonnet-4", "gemini-2.5-flash", "gemini-3.0-pro"]) {
     assert.equal(supportsCustomTemperature(m), true, `expected ${m} to keep custom temperature`);
   }
+});
+
+test("property: buildDossierInput stratifies opening/mid/late chapters and formatDossierSection filters dossier terms per batch", () => {
+  const mkChapter = (idx: number, title: string, text: string): ChapterRecord => ({
+    id: `b1::c${idx}`, bookId: "b1", chapterId: `c${idx}`, href: `c${idx}.xhtml`, title, order: idx, styleText: "",
+    blocks: [
+      { blockId: `c${idx}::0`, kind: "p", tagName: "p", sourceHtml: `<p>${text}</p>`, sourceText: text, translatable: true, order: 0 },
+      { blockId: `c${idx}::1`, kind: "p", tagName: "p", sourceHtml: `<p>${text}</p>`, sourceText: text, translatable: true, order: 1 },
+    ],
+  });
+  const chapters = Array.from({ length: 10 }, (_, i) =>
+    mkChapter(i, `Chapter ${i + 1}`, `Paragraph text in chapter ${i + 1} with sufficient length to pass the prose opening threshold cleanly.`),
+  );
+  const input = buildDossierInput(chapters);
+  assert.ok(input.excerpt.length <= 12_000);
+  assert.ok(input.excerpt.includes("## Chapter 1"));
+  assert.ok(input.excerpt.includes("## Chapter 5"));
+  assert.ok(input.excerpt.includes("## Chapter 9"));
+  assert.equal(input.toc.length, 10);
+
+  const section = formatDossierSection(
+    {
+      voice: "Victorian",
+      terms: [
+        { source: "Filby", target: "菲尔比" },
+        { source: "Weena", target: "薇娜" },
+      ],
+      rules: [],
+      targetLanguage: "Chinese (Simplified)",
+      updatedAt: "2026-01-01T00:00:00Z",
+    },
+    [],
+    ["Weena smiled beside the statue."],
+  );
+  assert.ok(section.includes("Weena => 薇娜"), "present term must be injected");
+  assert.ok(!section.includes("Filby"), "absent term from earlier chapter must not clutter batch prompt");
 });
